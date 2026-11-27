@@ -1,0 +1,1691 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { generateMap, layoutToMap, T, WALKABLE, THEMES } from './mapgen.js';
+import { PROVIDERS, FREE_AIS, getEnabled, setEnabled, generateLayout, getApiKey, setApiKey, buildChatPrompt, parseLayoutText } from './ai.js';
+import { Board } from './board.js';
+import { ICONS, SIZES, KINDS, drawFigure, drawFromImage, drawLabel } from './tokens.js';
+import { rollFormula, describeRoll } from './dice.js';
+import * as store from './storage.js';
+import { ART_AIS, paintCharacter, smartCutout, recutDataURL } from './art.js';
+import { libAll, libPut, libDelete, mapsList, mapGet, mapPut, mapDelete } from './library.js';
+import { Net, hashStr } from './net.js';
+
+const $ = (s) => document.querySelector(s);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const uid = () => Math.random().toString(36).slice(2, 10);
+const randomSeed = () => Math.random().toString(36).slice(2, 8);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtMod = (n) => (n ? (n > 0 ? `+${n}` : `${n}`) : '');
+
+/* ================= Сцена і камера ================= */
+const stage = $('#stage');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+stage.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0f0d14);
+const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 600);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.09;
+controls.maxPolarAngle = Math.PI / 2 - 0.06;
+controls.minDistance = 2;
+controls.maxDistance = 200;
+controls.screenSpacePanning = false;
+controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+
+scene.add(new THREE.HemisphereLight(0xfff4e0, 0x302840, 1.2));
+const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+sun.position.set(8, 20, 6);
+sun.castShadow = true;
+scene.add(sun, sun.target);
+
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / Math.max(1, h);
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(stage);
+resize();
+
+const board = new Board(scene, renderer);
+board.sun = sun;
+let map = null;
+
+/* ---------- Плавні рухи камери ---------- */
+let camAnim = null;
+function animateCamera(target, phi, theta, radius, ms = 450) {
+  const from = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
+  let dTheta = theta - from.theta;
+  dTheta = Math.atan2(Math.sin(dTheta), Math.cos(dTheta));
+  camAnim = {
+    t0: performance.now(), ms: Math.max(1, ms),
+    fromTarget: controls.target.clone(), toTarget: target.clone(),
+    from, to: { phi, theta: from.theta + dTheta, radius },
+  };
+}
+function stepCamera() {
+  if (!camAnim) return;
+  const k = clamp((performance.now() - camAnim.t0) / camAnim.ms, 0, 1);
+  const e = 1 - Math.pow(1 - k, 3);
+  const { from, to } = camAnim;
+  controls.target.lerpVectors(camAnim.fromTarget, camAnim.toTarget, e);
+  const sph = new THREE.Spherical(
+    from.radius + (to.radius - from.radius) * e,
+    from.phi + (to.phi - from.phi) * e,
+    from.theta + (to.theta - from.theta) * e,
+  );
+  camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(sph));
+  if (k >= 1) camAnim = null;
+}
+function currentSpherical() {
+  return new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
+}
+function fitDistance() { return Math.max(map.width, map.height) * 1.05 + 4; }
+
+function setView(name, instant = false) {
+  const cur = currentSpherical();
+  const deg = THREE.MathUtils.degToRad;
+  const origin = new THREE.Vector3();
+  switch (name) {
+    case 'top': animateCamera(controls.target, 0.0001, cur.theta, cur.radius); break;
+    case 'iso': animateCamera(controls.target, deg(52), cur.theta, cur.radius); break;
+    case 'side': animateCamera(controls.target, deg(76), cur.theta, cur.radius); break;
+    case 'fit': animateCamera(origin, cur.phi, cur.theta, fitDistance()); break;
+    case 'reset': animateCamera(origin, deg(50), deg(20), fitDistance(), instant ? 1 : 450); break;
+  }
+}
+function rotateView(degAmount) {
+  const cur = currentSpherical();
+  animateCamera(controls.target, cur.phi, cur.theta + THREE.MathUtils.degToRad(degAmount), cur.radius, 350);
+}
+camera.position.set(0, 20, 20);
+
+/* ================= Стан ================= */
+function defaultState() {
+  return {
+    map: { theme: 'dungeon', width: 30, height: 20, seed: randomSeed(), image: null },
+    wallHeight: 0.8,
+    props3d: true,
+    grid: true,
+    tokens: [],
+    init: { order: [], turn: 0, round: 0 },
+  };
+}
+let state = store.load() || defaultState();
+state = { ...defaultState(), ...state };
+let selectedId = null;
+
+// Мультиплеєр (обробники описані нижче, у розділі «Мультиплеєр»)
+const net = new Net({
+  onClientJoin: (...a) => onClientJoin(...a),
+  onClientLeave: (...a) => onClientLeave(...a),
+  onClientMessage: (...a) => onClientMessage(...a),
+  onHostMessage: (msg) => onHostMessage(msg),
+  onClosed: (reason) => onNetClosed(reason),
+});
+
+let saveTimer = null;
+function save() {
+  if (net.role === 'client') return; // гравець бачить сцену майстра, у себе її не зберігає
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    if (!store.save(state)) toast('Не вдалося зберегти сцену — забагато даних (великі картинки?)', true);
+  }, 300);
+  if (net.role === 'host') scheduleBroadcast();
+}
+
+/* ================= Карта ================= */
+const imgCache = new Map();
+function loadImage(src) {
+  if (!imgCache.has(src)) {
+    imgCache.set(src, new Promise((res, rej) => {
+      const i = new Image();
+      i.onload = () => res(i);
+      i.onerror = rej;
+      i.src = src;
+    }));
+  }
+  return imgCache.get(src);
+}
+
+async function buildMap(resetCamera) {
+  const m = state.map;
+  board.props3d = state.props3d !== false;
+  if (m.theme === 'image' && m.image) {
+    const img = await loadImage(m.image);
+    const cells = new Array(m.width * m.height).fill(T.FLOOR);
+    map = { width: m.width, height: m.height, theme: 'image', seed: 'img', cells, props: [], spawn: { x: m.width >> 1, y: m.height >> 1 } };
+    board.build(map, img);
+  } else if (m.theme === 'ai' && m.layout) {
+    map = layoutToMap(m.layout, m.width, m.height);
+    board.build(map);
+  } else {
+    if (m.theme === 'image' || m.theme === 'ai') m.theme = 'dungeon';
+    map = generateMap(m);
+    m.width = map.width; m.height = map.height;
+    board.build(map);
+  }
+  board.setWallHeight(state.wallHeight);
+  board.setGridVisible(state.grid);
+  for (const t of state.tokens) {
+    t.x = clamp(t.x, 0, map.width - occ(t));
+    t.y = clamp(t.y, 0, map.height - occ(t));
+    const v = views.get(t.id);
+    if (v) v.target.copy(tokenWorld(t));
+  }
+  controls.maxDistance = fitDistance() * 2.5;
+  if (resetCamera) setView('reset', true);
+  renderLore();
+}
+
+// Після зміни карти переносимо всіх персонажів на вільні прохідні клітинки
+function relocateTokens() {
+  const all = state.tokens;
+  const placed = [];
+  for (const t of all) {
+    state.tokens = placed;
+    const p = findFreeCell(occ(t));
+    t.x = p.x; t.y = p.y;
+    placed.push(t);
+  }
+  state.tokens = all;
+  for (const t of all) views.get(t.id)?.target.copy(tokenWorld(t));
+}
+
+/* ---------- Опис локації від ШІ ---------- */
+function renderLore() {
+  const layout = state.map.theme === 'ai' ? state.map.layout : null;
+  $('#lore-panel').classList.toggle('hidden', !layout);
+  if (!layout) return;
+  $('#lore-name').textContent = layout.name || 'Локація';
+  $('#lore-intro').textContent = layout.intro || '';
+  const rooms = (layout.areas || []).map((a, i) => ({ a, i })).filter(({ a }) => a.label || a.notes);
+  $('#lore-rooms').innerHTML = rooms.map(({ a, i }) =>
+    `<li data-i="${i}"><b>${esc(a.label || 'Без назви')}</b>${a.notes ? `<div class="notes">${esc(a.notes)}</div>` : ''}</li>`).join('');
+}
+$('#lore-rooms').addEventListener('click', (e) => {
+  const li = e.target.closest('li');
+  const a = li && state.map.layout?.areas?.[+li.dataset.i];
+  if (!a) return;
+  const cur = currentSpherical();
+  const target = new THREE.Vector3(a.x + a.w / 2 - map.width / 2, 0, a.y + a.h / 2 - map.height / 2);
+  animateCamera(target, cur.phi, cur.theta, Math.min(cur.radius, Math.max(a.w, a.h) * 1.4 + 6));
+});
+
+/* ---------- Генерація з ШІ ---------- */
+const CLAUDE_HELP = 'Платно: console.anthropic.com → API Keys (потрібен поповнений баланс). Одна локація — кілька центів. Ключ зберігається лише в цьому браузері й іде тільки в Anthropic.';
+const AI_PROVIDER_KEY = 'kuznya-svitiv.ai-provider';
+fillSelect($('#ai-provider'), Object.entries(PROVIDERS).map(([k, v]) => [k, v.label]));
+try { $('#ai-provider').value = localStorage.getItem(AI_PROVIDER_KEY) || 'free'; } catch { /* нема сховища */ }
+if (!$('#ai-provider').value) $('#ai-provider').value = 'free';
+
+// Список безкоштовних ШІ з ключами і перемикачами
+function renderFreeAis() {
+  const enabled = getEnabled();
+  $('#free-ais').innerHTML = FREE_AIS.map((ai, i) => {
+    const has = !!getApiKey(ai.id);
+    const ready = enabled[ai.id] && (has || !ai.needsKey);
+    const state = !enabled[ai.id] ? 'вимкнено' : ready ? '✔ готова' : 'потрібен ключ';
+    return `<li data-id="${ai.id}">
+      <div class="fa-head"><span class="num">${i + 1}.</span>
+        <label class="check" style="margin:0"><input type="checkbox" class="fa-on" ${enabled[ai.id] ? 'checked' : ''}> ${esc(ai.name)}</label>
+        <span class="fa-state ${ready ? 'ready' : ''}">${state}</span></div>
+      <div class="fa-key">
+        <input type="password" class="fa-input" autocomplete="off" placeholder="${esc(has ? '•••••••• (збережено)' : ai.keyPh)}">
+        <button class="fa-save">Зберегти</button>${has ? '<button class="fa-clear" title="Стерти ключ">✖</button>' : ''}
+      </div>
+      <p class="note">${esc(ai.keyHelp)}</p>
+    </li>`;
+  }).join('');
+}
+$('#free-ais').addEventListener('click', (e) => {
+  const li = e.target.closest('li');
+  if (!li) return;
+  const id = li.dataset.id;
+  if (e.target.closest('.fa-save')) {
+    const v = li.querySelector('.fa-input').value.trim();
+    if (!v) return toast('Встав ключ у поле');
+    setApiKey(id, v);
+    toast('Ключ збережено в цьому браузері');
+    renderFreeAis();
+  } else if (e.target.closest('.fa-clear')) {
+    setApiKey(id, '');
+    renderFreeAis();
+  }
+});
+$('#free-ais').addEventListener('change', (e) => {
+  if (!e.target.classList.contains('fa-on')) return;
+  setEnabled(e.target.closest('li').dataset.id, e.target.checked);
+  renderFreeAis();
+});
+
+function syncAiMode() {
+  const mode = PROVIDERS[$('#ai-provider').value].mode;
+  $('#ai-chat-mode').classList.toggle('hidden', mode !== 'chat');
+  $('#ai-key-mode').classList.toggle('hidden', mode === 'chat');
+  $('#ai-free-settings').classList.toggle('hidden', mode !== 'free');
+  $('#ai-settings').classList.toggle('hidden', mode !== 'paid');
+  if (mode === 'free') {
+    renderFreeAis();
+    // Якщо ще немає жодного ключа — одразу показуємо, куди їх вставити
+    $('#ai-free-settings').open = !FREE_AIS.some((a) => getApiKey(a.id));
+  }
+  if (mode === 'paid') {
+    $('#ai-key-label').textContent = 'Ключ Anthropic API';
+    $('#ai-key').placeholder = 'sk-ant-...';
+    $('#ai-key-help').textContent = CLAUDE_HELP;
+    $('#ai-key').value = getApiKey('claude') ? '••••••••' : '';
+    $('#ai-settings').open = !getApiKey('claude');
+  }
+  aiStatus('');
+}
+$('#ai-provider').addEventListener('change', () => {
+  try { localStorage.setItem(AI_PROVIDER_KEY, $('#ai-provider').value); } catch { /* нема сховища */ }
+  syncAiMode();
+});
+syncAiMode();
+$('#ai-key-save').addEventListener('click', () => {
+  const v = $('#ai-key').value.trim();
+  if (!v || v.startsWith('•')) return toast('Встав ключ у поле');
+  setApiKey('claude', v);
+  $('#ai-key').value = '••••••••';
+  $('#ai-settings').open = false;
+  toast('Ключ збережено в цьому браузері');
+});
+$('#ai-key-clear').addEventListener('click', () => {
+  setApiKey('claude', '');
+  $('#ai-key').value = '';
+  toast('Ключ стерто');
+});
+
+function aiOptions() {
+  return {
+    description: $('#ai-prompt').value.trim(),
+    width: clamp(parseInt($('#map-w').value, 10) || 30, 8, 80),
+    height: clamp(parseInt($('#map-h').value, 10) || 20, 8, 80),
+    withCreatures: $('#ai-creatures').checked,
+  };
+}
+
+// Режим «будь-який чат»: копіюємо запит, користувач вставляє відповідь
+let chatRequest = null;
+$('#ai-copy').addEventListener('click', async () => {
+  chatRequest = aiOptions();
+  const text = buildChatPrompt(chatRequest);
+  try {
+    await navigator.clipboard.writeText(text);
+    aiStatus('Запит скопійовано ✔ Встав його в чат ШІ (Ctrl+V), дочекайся відповіді й скопіюй її сюди.');
+  } catch {
+    $('#ai-answer').value = text;
+    $('#ai-answer').select();
+    aiStatus('Не вдалося скопіювати автоматично: запит у полі нижче — скопіюй його вручну (Ctrl+C), а потім заміни відповіддю ШІ.', 'err');
+  }
+});
+$('#ai-build').addEventListener('click', async () => {
+  const opts = chatRequest || aiOptions();
+  try {
+    const layout = parseLayoutText($('#ai-answer').value);
+    if (!opts.withCreatures) layout.creatures = [];
+    await applyLayout(layout, opts, 'з чату');
+    $('#ai-answer').value = '';
+  } catch (err) {
+    aiStatus(err.message || String(err), 'err');
+  }
+});
+
+function aiStatus(text, cls = '') {
+  const el = $('#ai-status');
+  el.className = `ai-status ${cls}`;
+  el.textContent = text;
+  el.classList.toggle('hidden', !text);
+  updateBusy();
+}
+
+$('#ai-generate').addEventListener('click', async () => {
+  const btn = $('#ai-generate');
+  const opts = aiOptions();
+  btn.disabled = true;
+  const t0 = performance.now();
+  try {
+    const { layout, info } = await generateLayout($('#ai-provider').value, opts, (s) => aiStatus(s, 'busy'));
+    const secs = Math.round((performance.now() - t0) / 1000);
+    await applyLayout(layout, opts, `за ${secs} с · ${info}`);
+  } catch (err) {
+    aiStatus(err.message || String(err), 'err');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+async function applyLayout(layout, { description, width, height }, info) {
+  {
+    // Істоти з попередньої ШІ-локації прибираємо; героїв і додані вручну фігурки лишаємо
+    for (const t of state.tokens.filter((o) => o.fromAi)) {
+      removeTokenView(t.id);
+      const idx = state.init.order.indexOf(t.id);
+      if (idx >= 0) state.init.order.splice(idx, 1);
+    }
+    state.tokens = state.tokens.filter((o) => !o.fromAi);
+    if (state.init.turn >= state.init.order.length) state.init.turn = 0;
+    if (!state.init.order.length) state.init.round = 0;
+    state.map = { theme: 'ai', width, height, seed: '', image: null, layout, prompt: description };
+    await buildMap(true);
+    relocateTokens();
+    let added = 0;
+    for (const c of layout.creatures || []) {
+      const t = {
+        id: uid(),
+        name: c.name || 'Істота',
+        kind: c.kind === 'npc' ? 'npc' : 'monster',
+        icon: ICONS.some((i) => i.id === c.icon) ? c.icon : 'goblin',
+        color: KINDS[c.kind === 'npc' ? 'npc' : 'monster'].color,
+        size: SIZES[c.size] ? c.size : 'medium',
+        hp: Math.max(0, c.hp | 0),
+        maxHp: Math.max(0, c.hp | 0),
+        initBonus: 0,
+        img: null,
+        fromAi: true,
+        x: c.x | 0,
+        y: c.y | 0,
+      };
+      // Є в бібліотеці істота з таким ім'ям (без номера: «Гоблін 2» → «Гоблін»)? Беремо її вигляд.
+      const bare = (n) => n.toLowerCase().replace(/\s*\d+$/, '').trim();
+      const lib = library.find((e) => bare(e.name) === bare(t.name));
+      if (lib) Object.assign(t, { icon: lib.icon, color: lib.color, img: lib.img || null, desc: lib.desc || '', initBonus: lib.initBonus || 0 });
+      const s = occ(t);
+      let ok = t.x >= 0 && t.y >= 0 && t.x + s <= map.width && t.y + s <= map.height && !occupied(t.x, t.y, s);
+      // Істоти від ШІ можуть стояти й у воді (акули, водяники), але не в стінах
+      for (let j = 0; ok && j < s; j++) for (let i = 0; ok && i < s; i++) {
+        ok = isWalkable(t.x + i, t.y + j) || map.cells[(t.y + j) * map.width + t.x + i] === T.WATER;
+      }
+      if (!ok) { const p = findFreeCell(s); t.x = p.x; t.y = p.y; }
+      state.tokens.push(t);
+      upsertTokenView(t);
+      added++;
+    }
+    syncMapForm();
+    aiStatus(`Готово ✔ «${layout.name}» ${info}`);
+    log(`✨ ШІ створив локацію «${esc(layout.name)}» ${width}×${height}${added ? `, істот: ${added}` : ''}`, 'info');
+    renderInit();
+    save();
+  }
+}
+
+/* ================= Фігурки ================= */
+const tokenGroup = new THREE.Group();
+scene.add(tokenGroup);
+const views = new Map();
+const buildSeq = new Map();
+
+const occ = (t) => SIZES[t.size]?.occ ?? 1;
+const getToken = (id) => state.tokens.find((t) => t.id === id);
+function tokenWorld(t) {
+  const s = occ(t);
+  return new THREE.Vector3(t.x + s / 2 - map.width / 2, 0, t.y + s / 2 - map.height / 2);
+}
+
+function labelTexture(t) {
+  const tex = new THREE.CanvasTexture(drawLabel(t));
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+async function upsertTokenView(t) {
+  const seq = (buildSeq.get(t.id) || 0) + 1;
+  buildSeq.set(t.id, seq);
+  let canvas;
+  try {
+    canvas = t.img ? drawFromImage(await loadImage(t.img), t.color) : drawFigure(t);
+  } catch {
+    canvas = drawFigure(t);
+  }
+  if (buildSeq.get(t.id) !== seq || !getToken(t.id)) return;
+  removeTokenView(t.id);
+
+  const s = occ(t);
+  const scale = SIZES[t.size]?.scale ?? 1;
+  const group = new THREE.Group();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, alphaTest: 0.5 }));
+  sprite.center.set(0.5, 0.03);
+  const hgt = (t.img ? 1.8 : 1.45) * scale; // намальовані ШІ фігурки вищі й тонші — робимо їх більшими
+  sprite.scale.set((hgt * canvas.width) / canvas.height, hgt, 1);
+  sprite.userData.tokenId = t.id;
+
+  const base = new THREE.Mesh(
+    new THREE.CircleGeometry(0.42 * s, 40),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(t.color), transparent: true, opacity: 0.85 }),
+  );
+  base.rotation.x = -Math.PI / 2;
+  base.position.y = 0.012;
+  base.userData.tokenId = t.id;
+
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.42 * s, 0.5 * s, 40),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 }),
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.014;
+
+  const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTexture(t), depthTest: false, transparent: true }));
+  label.center.set(0.5, 0);
+  label.scale.set(1.7, 0.51, 1);
+  label.position.y = hgt + 0.12;
+  label.renderOrder = 10;
+
+  group.add(base, ring, sprite, label);
+  const target = tokenWorld(t);
+  group.position.copy(target);
+  tokenGroup.add(group);
+  views.set(t.id, { group, sprite, base, ring, label, target, thumb: canvas.toDataURL() });
+  renderTokenList();
+}
+
+function removeTokenView(id) {
+  const v = views.get(id);
+  if (!v) return;
+  v.group.traverse((o) => {
+    if (o.geometry) o.geometry.dispose();
+    if (o.material) { o.material.map?.dispose(); o.material.dispose(); }
+  });
+  tokenGroup.remove(v.group);
+  views.delete(id);
+}
+
+function refreshLabel(t) {
+  const v = views.get(t.id);
+  if (!v) return;
+  v.label.material.map.dispose();
+  v.label.material.map = labelTexture(t);
+}
+
+function pickToken(raycaster) {
+  const objs = [];
+  views.forEach((v) => objs.push(v.sprite, v.base));
+  const hit = raycaster.intersectObjects(objs, false)[0];
+  return hit ? hit.object.userData.tokenId : null;
+}
+
+function isWalkable(x, y) {
+  if (x < 0 || y < 0 || x >= map.width || y >= map.height) return false;
+  return WALKABLE.has(map.cells[y * map.width + x]);
+}
+function occupied(x, y, s, ignoreId) {
+  return state.tokens.some((o) => o.id !== ignoreId && x < o.x + occ(o) && x + s > o.x && y < o.y + occ(o) && y + s > o.y);
+}
+function findFreeCell(s) {
+  const start = map.spawn || { x: map.width >> 1, y: map.height >> 1 };
+  const seen = new Set([start.y * map.width + start.x]);
+  const queue = [start];
+  while (queue.length) {
+    const { x, y } = queue.shift();
+    let ok = x + s <= map.width && y + s <= map.height && !occupied(x, y, s);
+    for (let j = 0; ok && j < s; j++) for (let i = 0; ok && i < s; i++) ok = isWalkable(x + i, y + j);
+    if (ok) return { x, y };
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) continue;
+      const k = ny * map.width + nx;
+      if (!seen.has(k)) { seen.add(k); queue.push({ x: nx, y: ny }); }
+    }
+  }
+  return { x: 0, y: 0 };
+}
+
+function selectToken(id) {
+  selectedId = id;
+  renderTokenList();
+  const t = id && getToken(id);
+  $('#dice-who').textContent = t ? `кидає: ${t.name}` : '';
+}
+
+function focusToken(id) {
+  const t = getToken(id);
+  if (!t) return;
+  const cur = currentSpherical();
+  animateCamera(tokenWorld(t), cur.phi, cur.theta, Math.min(cur.radius, 14));
+}
+
+function removeToken(id) {
+  const t = getToken(id);
+  if (!t) return;
+  state.tokens = state.tokens.filter((o) => o.id !== id);
+  const order = state.init.order;
+  const idx = order.indexOf(id);
+  if (idx >= 0) {
+    order.splice(idx, 1);
+    if (idx < state.init.turn) state.init.turn--;
+    if (state.init.turn >= order.length) state.init.turn = 0;
+  }
+  removeTokenView(id);
+  if (selectedId === id) selectToken(null);
+  renderTokenList();
+  renderInit();
+  log(`✖ ${esc(t.name)} прибрано з карти`, 'info');
+  save();
+}
+
+/* ---------- Мишка: перетягування фігурок ---------- */
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+let drag = null;
+let downPos = null;
+
+function setRay(e) {
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+}
+
+// capture на батьківському елементі → спрацьовує раніше за OrbitControls
+stage.addEventListener('pointerdown', (e) => {
+  if (e.target !== renderer.domElement) return;
+  downPos = { x: e.clientX, y: e.clientY };
+  if (e.button !== 0) return;
+  setRay(e);
+  const id = pickToken(raycaster);
+  if (!id) return;
+  e.stopPropagation();
+  selectToken(id);
+  if (!canMove(getToken(id))) { toast('Це не твоя фігурка — рухати її може майстер'); return; }
+  drag = { id, moved: false };
+  renderer.domElement.style.cursor = 'grabbing';
+}, true);
+
+window.addEventListener('pointermove', (e) => {
+  if (!drag) {
+    if (e.target === renderer.domElement && e.buttons === 0) {
+      setRay(e);
+      renderer.domElement.style.cursor = pickToken(raycaster) ? 'grab' : '';
+    }
+    return;
+  }
+  setRay(e);
+  const p = new THREE.Vector3();
+  if (!raycaster.ray.intersectPlane(groundPlane, p)) return;
+  const t = getToken(drag.id);
+  if (!t) return;
+  const s = occ(t);
+  const nx = clamp(Math.round(p.x + map.width / 2 - s / 2), 0, map.width - s);
+  const ny = clamp(Math.round(p.z + map.height / 2 - s / 2), 0, map.height - s);
+  if (nx !== t.x || ny !== t.y) {
+    t.x = nx; t.y = ny;
+    views.get(t.id)?.target.copy(tokenWorld(t));
+    drag.moved = true;
+    if (net.role === 'client') net.send({ t: 'move', id: t.id, x: nx, y: ny });
+    else if (net.role === 'host') net.broadcast({ t: 'move', id: t.id, x: nx, y: ny });
+  }
+});
+
+window.addEventListener('pointerup', (e) => {
+  if (drag) {
+    if (drag.moved) save();
+    drag = null;
+    renderer.domElement.style.cursor = '';
+    return;
+  }
+  // Клік по порожньому місцю (без перетягування камери) знімає вибір
+  if (downPos && e.target === renderer.domElement && e.button === 0 && Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) < 4) {
+    selectToken(null);
+  }
+  downPos = null;
+});
+
+/* ================= Інтерфейс: персонажі ================= */
+function fillSelect(sel, entries) {
+  sel.innerHTML = entries.map(([v, label]) => `<option value="${v}">${esc(label)}</option>`).join('');
+}
+fillSelect($('#map-theme'), Object.entries(THEMES));
+fillSelect($('#tok-kind'), Object.entries(KINDS).map(([k, v]) => [k, v.label]));
+fillSelect($('#tok-icon'), ICONS.map((i) => [i.id, `${i.emoji} ${i.label}`]));
+fillSelect($('#tok-size'), Object.entries(SIZES).map(([k, v]) => [k, v.label]));
+$('#tok-size').value = 'medium';
+
+$('#tok-kind').addEventListener('change', () => {
+  $('#tok-color').value = KINDS[$('#tok-kind').value].color;
+  if ($('#tok-kind').value === 'monster') $('#tok-icon').value = 'goblin';
+});
+
+let pendingImg = null;
+let editingLibId = null;
+
+async function fileToDataURL(file, maxSide, type, quality) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const k = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * k);
+    c.height = Math.round(img.naturalHeight * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return { dataURL: c.toDataURL(type, quality), w: img.naturalWidth, h: img.naturalHeight };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+// Будь-яка картинка → фігурка: фон вирізається, якщо він однотонний (як у ШІ-артів)
+async function imageFileToFigure(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const probe = document.createElement('canvas');
+    probe.width = probe.height = 8;
+    const pc = probe.getContext('2d', { willReadFrequently: true });
+    pc.drawImage(img, 0, 0, 8, 8);
+    const alreadyTransparent = pc.getImageData(0, 0, 1, 1).data[3] < 16;
+    if (alreadyTransparent) return (await fileToDataURL(file, 512, 'image/webp', 0.9)).dataURL;
+    const cv = await smartCutout(img, (s) => artStatus(`✂️ ${s}`, 'busy'));
+    artStatus('');
+    return cv.toDataURL('image/webp', 0.88);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function setPendingImg(dataURL) {
+  pendingImg = dataURL;
+  $('#tok-preview img').src = dataURL || '';
+  $('#tok-preview').classList.toggle('hidden', !dataURL);
+}
+
+$('#tok-image').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  try { setPendingImg(await imageFileToFigure(f)); } catch { toast('Не вдалося прочитати картинку', true); }
+});
+$('#tok-image-clear').addEventListener('click', () => setPendingImg(null));
+
+// Ctrl+V картинки з будь-якого чату ШІ
+window.addEventListener('paste', async (e) => {
+  const file = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith('image/'))?.getAsFile();
+  if (!file) return;
+  e.preventDefault();
+  try {
+    setPendingImg(await imageFileToFigure(file));
+    toast('Картинку вставлено у форму персонажа ✔');
+  } catch {
+    toast('Не вдалося вставити картинку', true);
+  }
+});
+
+// Дані з форми персонажа
+function readForm() {
+  const icon = $('#tok-icon').value;
+  const maxHp = Math.max(0, parseInt($('#tok-hp').value, 10) || 0);
+  return {
+    name: $('#tok-name').value.trim() || ICONS.find((i) => i.id === icon)?.label || 'Персонаж',
+    kind: $('#tok-kind').value,
+    icon,
+    color: $('#tok-color').value,
+    size: $('#tok-size').value,
+    maxHp,
+    initBonus: parseInt($('#tok-init').value, 10) || 0,
+    desc: $('#art-desc').value.trim(),
+    img: pendingImg,
+  };
+}
+function fillForm(e) {
+  $('#tok-name').value = e.name || '';
+  $('#tok-kind').value = e.kind || 'hero';
+  $('#tok-icon').value = e.icon || 'warrior';
+  $('#tok-color').value = e.color || KINDS[e.kind || 'hero'].color;
+  $('#tok-size').value = e.size || 'medium';
+  $('#tok-hp').value = e.maxHp ?? 10;
+  $('#tok-init').value = e.initBonus || 0;
+  $('#art-desc').value = e.desc || '';
+  setPendingImg(e.img || null);
+}
+function resetForm() {
+  editingLibId = null;
+  $('#tok-name').value = '';
+  $('#art-desc').value = '';
+  setPendingImg(null);
+  $('#lib-save-label').textContent = 'В бібліотеку';
+  $('#form-reset').classList.add('hidden');
+  renderLibrary();
+}
+$('#form-reset').addEventListener('click', resetForm);
+
+// Поставити фігурку на карту (з форми чи з бібліотеки)
+function placeToken(src) {
+  const t = {
+    id: uid(),
+    name: src.name, kind: src.kind, icon: src.icon, color: src.color, size: src.size,
+    hp: src.maxHp, maxHp: src.maxHp, initBonus: src.initBonus || 0,
+    desc: src.desc || '', img: src.img || null,
+    x: 0, y: 0,
+  };
+  const p = findFreeCell(occ(t));
+  t.x = p.x; t.y = p.y;
+  state.tokens.push(t);
+  upsertTokenView(t);
+  selectToken(t.id);
+  log(`➕ ${esc(t.name)} з'являється на карті`, 'info');
+  save();
+  return t;
+}
+
+$('#tok-add').addEventListener('click', () => {
+  placeToken(readForm());
+  if (!editingLibId) { $('#tok-name').value = ''; setPendingImg(null); }
+});
+
+/* ---------- ШІ-художник ---------- */
+function renderArtAis() {
+  $('#art-ais').innerHTML = ART_AIS.map((ai) => {
+    const has = !!getApiKey(ai.id);
+    const ready = has || !ai.needsKey;
+    return `<li data-id="${ai.id}">
+      <div class="fa-head">${esc(ai.name)}<span class="fa-state ${ready ? 'ready' : ''}">${ready ? (has ? '✔ ключ є' : '✔ готовий') : 'потрібен ключ'}</span></div>
+      <div class="fa-key">
+        <input type="password" class="fa-input" autocomplete="off" placeholder="${esc(has ? '•••••••• (збережено)' : ai.keyPh)}">
+        <button class="fa-save">Зберегти</button>${has ? '<button class="fa-clear" title="Стерти ключ">✖</button>' : ''}
+      </div>
+      <p class="note">${esc(ai.keyHelp)}</p>
+    </li>`;
+  }).join('');
+}
+$('#art-ais').addEventListener('click', (e) => {
+  const li = e.target.closest('li');
+  if (!li) return;
+  if (e.target.closest('.fa-save')) {
+    const v = li.querySelector('.fa-input').value.trim();
+    if (!v) return toast('Встав ключ у поле');
+    setApiKey(li.dataset.id, v);
+    toast('Ключ збережено в цьому браузері');
+  } else if (e.target.closest('.fa-clear')) {
+    setApiKey(li.dataset.id, '');
+  } else return;
+  renderArtAis();
+});
+renderArtAis();
+
+function artStatus(text, cls = '') {
+  const el = $('#art-status');
+  el.className = `ai-status ${cls}`;
+  el.textContent = text;
+  el.classList.toggle('hidden', !text);
+  updateBusy();
+}
+
+// Плашка з колом над картою, поки йде довга операція (ШІ, малювання, вирізання фону)
+function updateBusy() {
+  const src = ['#art-status', '#ai-status'].map((s) => $(s)).find((el) => el.classList.contains('busy') && !el.classList.contains('hidden'));
+  const box = $('#busy');
+  box.classList.toggle('hidden', !src);
+  if (!src) return;
+  const text = src.textContent;
+  box.querySelector('.busy-text').textContent = text;
+  box.querySelector('.busy-text').title = text;
+  const pct = text.match(/(\d{1,3})%/);
+  box.querySelector('.busy-bar').classList.toggle('hidden', !pct);
+  if (pct) box.querySelector('.busy-bar i').style.width = `${Math.min(100, +pct[1])}%`;
+}
+
+// Черга малювання: художник працює по одній картинці
+const paintQueue = [];
+let painting = null;
+function queuePaint(job) {
+  paintQueue.push(job);
+  runPaintQueue();
+}
+async function runPaintQueue() {
+  if (painting || !paintQueue.length) return;
+  const job = paintQueue.shift();
+  painting = { job, ctrl: new AbortController() };
+  $('#art-cancel').classList.remove('hidden');
+  $('#art-paint').disabled = true;
+  renderLibrary();
+  const left = paintQueue.length ? ` (ще в черзі: ${paintQueue.length})` : '';
+  try {
+    const onStatus = (s) => artStatus(`${job.icon || '🎨'} ${job.label}: ${s}${left}`, 'busy');
+    if (job.run) {
+      await job.done(await job.run(onStatus));
+      artStatus(`✔ ${job.label} — фон вирізано`);
+    } else {
+      const res = await paintCharacter(job.info, onStatus, painting.ctrl.signal);
+      await job.done(res.dataURL);
+      artStatus(`✔ ${job.label} — намальовано (${res.by})`);
+    }
+  } catch (e) {
+    artStatus(painting.ctrl.signal.aborted ? 'Малювання скасовано' : `${job.label}: ${e.message}`, painting.ctrl.signal.aborted ? '' : 'err');
+    if (painting.ctrl.signal.aborted) paintQueue.length = 0;
+  } finally {
+    painting = null;
+    $('#art-cancel').classList.add('hidden');
+    $('#art-paint').disabled = false;
+    renderLibrary();
+    runPaintQueue();
+  }
+}
+$('#art-cancel').addEventListener('click', () => painting?.ctrl.abort());
+
+$('#art-paint').addEventListener('click', () => {
+  const f = readForm();
+  if (!f.desc && !$('#tok-name').value.trim()) return toast('Опиши, як виглядає персонаж, або дай йому ім\'я');
+  queuePaint({ label: f.name, info: f, done: (url) => setPendingImg(url) });
+});
+
+function paintToken(t) {
+  queuePaint({
+    label: t.name, info: t,
+    done: (url) => {
+      const cur = getToken(t.id);
+      if (!cur) return;
+      cur.img = url;
+      upsertTokenView(cur);
+      save();
+    },
+  });
+}
+function recutToken(t) {
+  if (!t.img) return toast('У цієї фігурки ще немає картинки — спершу 🎨');
+  queuePaint({
+    label: t.name, icon: '✂️',
+    run: (onStatus) => recutDataURL(t.img, onStatus),
+    done: (url) => {
+      const cur = getToken(t.id);
+      if (!cur) return;
+      cur.img = url;
+      upsertTokenView(cur);
+      save();
+    },
+  });
+}
+$('#art-all').addEventListener('click', () => {
+  const todo = state.tokens.filter((t) => !t.img);
+  if (!todo.length) return toast('Усі фігурки вже мають картинки');
+  todo.forEach(paintToken);
+});
+
+/* ---------- Список фігурок на карті ---------- */
+function renderTokenList() {
+  const active = state.init.order[state.init.turn];
+  $('#token-list').innerHTML = state.tokens.map((t) => `
+    <li class="token-item ${t.id === selectedId ? 'selected' : ''} ${t.id === active && state.init.round ? 'active' : ''}" data-id="${t.id}">
+      <img class="thumb" src="${views.get(t.id)?.thumb || ''}" alt="">
+      <div class="ti-main">
+        <div class="ti-name">${esc(t.name)}<span class="kind">${esc(KINDS[t.kind]?.label || '')}${t.initBonus ? ` · ініц. ${fmtMod(t.initBonus)}` : ''}</span></div>
+        <div class="ti-hp">❤
+          <input class="hp" type="number" value="${t.hp}" title="Поточні HP" ${net.role === 'client' ? 'disabled' : ''}>/
+          <input class="maxhp" type="number" min="0" value="${t.maxHp}" title="Макс. HP" ${net.role === 'client' ? 'disabled' : ''}>
+          <span class="host-only"><button class="hp-btn" data-d="-1" title="−1 HP">−</button><button class="hp-btn" data-d="1" title="+1 HP">+</button></span>
+        </div>
+        ${net.role === 'host' && net.players.length ? `<select class="ti-owner" title="Хто з гравців керує фігуркою">
+          <option value="">Гравець: —</option>${net.players.map((p) => `<option ${t.owner === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}
+        </select>` : t.owner ? `<div class="kind">🎮 ${esc(t.owner)}</div>` : ''}
+      </div>
+      <div class="ti-actions">
+        <button class="focus" title="Показати на карті">🎯</button>
+        <button class="paint host-only" title="Намалювати ШІ">🎨</button>
+        <button class="recut host-only" title="Довирізати фон нейромережею">✂️</button>
+        <button class="to-lib host-only" title="Зберегти в бібліотеку">📚</button>
+        <button class="del host-only" title="Прибрати з карти">✖</button>
+      </div>
+    </li>`).join('');
+  $('#art-all').classList.toggle('hidden', !state.tokens.some((t) => !t.img));
+}
+
+$('#token-list').addEventListener('click', async (e) => {
+  const li = e.target.closest('li');
+  if (!li) return;
+  const id = li.dataset.id;
+  const t = getToken(id);
+  if (!t) return;
+  if (net.role === 'client' && !e.target.closest('.focus')) { if (!e.target.closest('input, select')) selectToken(id); return; }
+  if (e.target.closest('.del')) return removeToken(id);
+  if (e.target.closest('.focus')) { selectToken(id); return focusToken(id); }
+  if (e.target.closest('.paint')) return paintToken(t);
+  if (e.target.closest('.recut')) return recutToken(t);
+  if (e.target.closest('.to-lib')) {
+    await libPut({ id: uid(), name: t.name, kind: t.kind, icon: t.icon, color: t.color, size: t.size, maxHp: t.maxHp, initBonus: t.initBonus || 0, desc: t.desc || '', img: t.img || null });
+    toast(`${t.name} — збережено в бібліотеку 📚`);
+    return renderLibrary();
+  }
+  const hb = e.target.closest('.hp-btn');
+  if (hb) {
+    t.hp += +hb.dataset.d;
+    li.querySelector('.hp').value = t.hp;
+    refreshLabel(t);
+    save();
+    return;
+  }
+  if (!e.target.closest('input') && selectedId !== id) selectToken(id);
+});
+$('#token-list').addEventListener('change', (e) => {
+  const li = e.target.closest('li');
+  const t = li && getToken(li.dataset.id);
+  if (!t || net.role === 'client') return;
+  if (e.target.classList.contains('ti-owner')) { t.owner = e.target.value || null; save(); return; }
+  if (e.target.classList.contains('hp')) t.hp = parseInt(e.target.value, 10) || 0;
+  if (e.target.classList.contains('maxhp')) t.maxHp = Math.max(0, parseInt(e.target.value, 10) || 0);
+  refreshLabel(t);
+  save();
+});
+
+/* ---------- 📚 Бібліотека ---------- */
+let library = [];
+const libThumbs = new Map();
+function libThumb(e) {
+  if (e.img) return e.img;
+  const key = `${e.icon}|${e.color}`;
+  if (!libThumbs.has(key)) libThumbs.set(key, drawFigure(e).toDataURL());
+  return libThumbs.get(key);
+}
+async function reloadLibrary() {
+  try { library = await libAll(); } catch { library = []; toast('Бібліотека недоступна в цьому браузері', true); }
+  renderLibrary();
+}
+function renderLibrary() {
+  const q = $('#lib-search').value.trim().toLowerCase();
+  const kind = $('#lib-filter').value;
+  const paintingId = painting?.job?.libId;
+  const queued = new Set(paintQueue.map((j) => j.libId).filter(Boolean));
+  const list = library.filter((e) => (!kind || e.kind === kind) && (!q || e.name.toLowerCase().includes(q) || (e.desc || '').toLowerCase().includes(q)));
+  $('#lib-count').textContent = library.length ? `(${library.length})` : '';
+  $('#lib-empty').classList.toggle('hidden', library.length > 0);
+  $('#lib-grid').innerHTML = list.map((e) => `
+    <div class="lib-card ${e.id === paintingId || queued.has(e.id) ? 'painting' : ''} ${e.id === editingLibId ? 'editing' : ''}" data-id="${e.id}" title="${esc(e.desc || e.name)}">
+      <img src="${libThumb(e)}" alt="" class="lc-place-img">
+      <div class="lc-name">${esc(e.name)}</div>
+      <div class="lc-meta">${esc(KINDS[e.kind]?.label || '')}${e.maxHp ? ` · ❤${e.maxHp}` : ''}${e.id === paintingId ? ' · 🎨…' : queued.has(e.id) ? ' · ⏳' : ''}</div>
+      <div class="lc-actions">
+        <button class="lc-place" title="Поставити на карту">➕</button>
+        <button class="lc-edit" title="Редагувати у формі">✏️</button>
+        <button class="lc-paint" title="Намалювати ШІ">🎨</button>
+        <button class="lc-recut" title="Довирізати фон">✂️</button>
+        <button class="lc-del" title="Видалити з бібліотеки">✖</button>
+      </div>
+    </div>`).join('');
+}
+$('#lib-search').addEventListener('input', renderLibrary);
+$('#lib-filter').addEventListener('change', renderLibrary);
+
+$('#lib-save').addEventListener('click', async () => {
+  const f = readForm();
+  const id = editingLibId || uid();
+  await libPut({ id, ...f });
+  toast(editingLibId ? `${f.name} — оновлено в бібліотеці 📚` : `${f.name} — додано в бібліотеку 📚`);
+  resetForm();
+  await reloadLibrary();
+});
+
+$('#lib-grid').addEventListener('click', async (ev) => {
+  const card = ev.target.closest('.lib-card');
+  const e = card && library.find((x) => x.id === card.dataset.id);
+  if (!e) return;
+  if (ev.target.closest('.lc-place') || ev.target.closest('.lc-place-img')) return placeToken(e);
+  if (ev.target.closest('.lc-edit')) {
+    editingLibId = e.id;
+    fillForm(e);
+    $('#lib-save-label').textContent = 'Оновити';
+    $('#form-reset').classList.remove('hidden');
+    $('#tok-name').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return renderLibrary();
+  }
+  if (ev.target.closest('.lc-paint')) {
+    return queuePaint({
+      label: e.name, libId: e.id, info: e,
+      done: async (url) => {
+        await libPut({ ...e, img: url });
+        if (editingLibId === e.id) setPendingImg(url);
+        await reloadLibrary();
+      },
+    });
+  }
+  if (ev.target.closest('.lc-recut')) {
+    if (!e.img) return toast('Спершу намалюй картинку 🎨');
+    return queuePaint({
+      label: e.name, libId: e.id, icon: '✂️',
+      run: (onStatus) => recutDataURL(e.img, onStatus),
+      done: async (url) => {
+        await libPut({ ...e, img: url });
+        if (editingLibId === e.id) setPendingImg(url);
+        await reloadLibrary();
+      },
+    });
+  }
+  if (ev.target.closest('.lc-del')) {
+    if (!confirm(`Видалити «${e.name}» з бібліотеки?`)) return;
+    await libDelete(e.id);
+    if (editingLibId === e.id) resetForm();
+    await reloadLibrary();
+  }
+});
+
+$('#lib-export').addEventListener('click', () => {
+  if (!library.length) return toast('Бібліотека порожня');
+  store.exportFile({ kind: 'kuznya-library', version: 1, entries: library }, 'biblioteka.json');
+});
+$('#lib-import').addEventListener('change', async (ev) => {
+  const f = ev.target.files[0];
+  ev.target.value = '';
+  if (!f) return;
+  try {
+    const data = await store.importFile(f);
+    const entries = Array.isArray(data) ? data : data.entries;
+    if (!Array.isArray(entries)) throw new Error();
+    let n = 0;
+    for (const e of entries) {
+      if (!e || !e.name) continue;
+      await libPut({ ...e, id: e.id || uid() });
+      n++;
+    }
+    toast(`Імпортовано в бібліотеку: ${n}`);
+    await reloadLibrary();
+  } catch {
+    toast('Це не схоже на файл бібліотеки', true);
+  }
+});
+reloadLibrary();
+
+/* ================= Ініціатива ================= */
+function renderInit() {
+  const { order, turn, round } = state.init;
+  $('#init-round').textContent = round ? `раунд ${round}` : '';
+  $('#init-list').innerHTML = order.map((id, i) => {
+    const t = getToken(id);
+    if (!t) return '';
+    return `<li data-id="${id}" class="${i === turn && round ? 'active' : ''}"><span class="score">${t.initRoll ?? '–'}</span> ${esc(t.name)}</li>`;
+  }).join('');
+  renderTokenList();
+}
+$('#init-roll').addEventListener('click', () => {
+  if (!state.tokens.length) return toast('Спершу додай персонажів на карту');
+  const lines = [];
+  for (const t of state.tokens) {
+    const r = rollFormula(`1d20${fmtMod(t.initBonus)}`);
+    t.initRoll = r.total;
+    lines.push(`${esc(t.name)} <b>${r.total}</b>`);
+  }
+  const sorted = [...state.tokens].sort((a, b) => b.initRoll - a.initRoll || (b.initBonus || 0) - (a.initBonus || 0));
+  state.init = { order: sorted.map((t) => t.id), turn: 0, round: 1 };
+  log(`⚔️ Ініціатива: ${lines.join(', ')}`);
+  renderInit();
+  const first = getToken(state.init.order[0]);
+  if (first) { selectToken(first.id); toast(`Перший хід: ${first.name}`); }
+  save();
+});
+$('#init-next').addEventListener('click', () => {
+  const init = state.init;
+  if (!init.order.length) return toast('Спершу кинь ініціативу');
+  init.turn++;
+  if (init.turn >= init.order.length) {
+    init.turn = 0;
+    init.round++;
+    log(`— Раунд ${init.round} —`, 'info');
+  }
+  const t = getToken(init.order[init.turn]);
+  renderInit();
+  if (t) { selectToken(t.id); focusToken(t.id); toast(`Хід: ${t.name}`); }
+  save();
+});
+$('#init-clear').addEventListener('click', () => {
+  state.init = { order: [], turn: 0, round: 0 };
+  state.tokens.forEach((t) => delete t.initRoll);
+  renderInit();
+  save();
+});
+$('#init-list').addEventListener('click', (e) => {
+  const li = e.target.closest('li');
+  if (li) { selectToken(li.dataset.id); focusToken(li.dataset.id); }
+});
+
+/* ================= Кубики ================= */
+let rollAnim = null;
+function showRoll(res) {
+  const el = $('#roll-toast');
+  const num = el.querySelector('.num');
+  el.querySelector('.sub').textContent = res.formula;
+  el.className = 'show';
+  clearInterval(rollAnim);
+  const t0 = performance.now();
+  rollAnim = setInterval(() => {
+    if (performance.now() - t0 > 450) {
+      clearInterval(rollAnim);
+      num.textContent = res.total;
+      el.className = `show ${res.nat === 20 ? 'crit' : res.nat === 1 ? 'fail' : ''}`;
+      clearTimeout(el._hide);
+      el._hide = setTimeout(() => { el.className = ''; }, 1400);
+      return;
+    }
+    num.textContent = res.min + Math.floor(Math.random() * (res.max - res.min + 1));
+  }, 40);
+}
+function doRoll(formula) {
+  const mode = document.querySelector('input[name=adv]:checked').value;
+  let res;
+  try {
+    res = rollFormula(formula, mode);
+  } catch (err) {
+    return toast(err.message, true);
+  }
+  showRoll(res);
+  const who = getToken(selectedId)?.name || (net.role === 'client' ? net.name : 'Майстер');
+  const tag = mode === 'adv' && /d20/i.test(formula) ? ' (перевага)' : mode === 'dis' && /d20/i.test(formula) ? ' (перешкода)' : '';
+  const extra = res.nat === 20 ? ' 🎉 Крит!' : res.nat === 1 ? ' 💀 Провал!' : '';
+  const html = `${esc(who)}: ${esc(res.formula)}${tag} → <b>${res.total}</b>${extra} <span class="det">${describeRoll(res)}</span>`;
+  const cls = res.nat === 20 ? 'crit' : res.nat === 1 ? 'fail' : '';
+  log(html, cls);
+  if (net.role === 'client') net.send({ t: 'roll', html, cls });
+}
+document.querySelectorAll('.dice-buttons button').forEach((b) => b.addEventListener('click', () => doRoll(b.dataset.f)));
+$('#dice-roll').addEventListener('click', () => doRoll($('#dice-formula').value));
+$('#dice-formula').addEventListener('keydown', (e) => { if (e.key === 'Enter') doRoll(e.target.value); });
+
+function log(html, cls = '', fromPeer = null) {
+  if (net.role === 'host') net.broadcast({ t: 'log', html, cls }, fromPeer);
+  const li = document.createElement('li');
+  li.className = cls;
+  li.innerHTML = html;
+  const ul = $('#dice-log');
+  ul.prepend(li);
+  while (ul.children.length > 60) ul.lastChild.remove();
+}
+
+let toastTimer = null;
+function toast(text, isErr = false) {
+  const el = $('#toast');
+  el.textContent = text;
+  el.className = `show ${isErr ? 'err' : ''}`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = ''; }, 2200);
+}
+
+/* ================= Інтерфейс: карта ================= */
+function syncMapForm() {
+  const m = state.map;
+  if (m.theme in THEMES) $('#map-theme').value = m.theme;
+  $('#map-w').value = m.width;
+  $('#map-h').value = m.height;
+  $('#map-seed').value = m.theme in THEMES ? m.seed : '';
+  if (m.theme === 'ai' && m.prompt != null) $('#ai-prompt').value = m.prompt;
+  $('#wall-h').value = state.wallHeight;
+  $('#grid-toggle').checked = state.grid;
+  $('#props3d-toggle').checked = state.props3d !== false;
+}
+
+$('#map-seed-rand').addEventListener('click', () => { $('#map-seed').value = randomSeed(); });
+$('#map-generate').addEventListener('click', async () => {
+  const seed = $('#map-seed').value.trim() || randomSeed();
+  state.map = {
+    theme: $('#map-theme').value,
+    width: parseInt($('#map-w').value, 10) || 30,
+    height: parseInt($('#map-h').value, 10) || 20,
+    seed,
+    image: null,
+  };
+  await buildMap(true);
+  relocateTokens();
+  syncMapForm();
+  log(`🗺️ Нова локація: ${THEMES[state.map.theme]} ${map.width}×${map.height} (зерно «${esc(seed)}»)`, 'info');
+  save();
+});
+$('#wall-h').addEventListener('input', (e) => {
+  state.wallHeight = parseFloat(e.target.value);
+  board.setWallHeight(state.wallHeight);
+  save();
+});
+$('#props3d-toggle').addEventListener('change', async (e) => {
+  state.props3d = e.target.checked;
+  await buildMap(false);
+  save();
+});
+$('#grid-toggle').addEventListener('change', (e) => {
+  state.grid = e.target.checked;
+  board.setGridVisible(state.grid);
+  save();
+});
+$('#map-image').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  try {
+    const { dataURL, w, h } = await fileToDataURL(f, 4096, 'image/jpeg', 0.88);
+    const width = clamp(parseInt($('#map-w').value, 10) || 30, 8, 80);
+    const height = clamp(Math.round((width * h) / w), 4, 80);
+    state.map = { theme: 'image', width, height, seed: '', image: dataURL };
+    await buildMap(true);
+    syncMapForm();
+    log(`🖼️ Завантажено карту-картинку ${width}×${height}`, 'info');
+    save();
+  } catch {
+    toast('Не вдалося завантажити карту', true);
+  }
+});
+
+/* ================= Камера: кнопки й клавіші ================= */
+document.querySelectorAll('#cam-bar button').forEach((b) => b.addEventListener('click', () => {
+  if (b.dataset.view) setView(b.dataset.view);
+  if (b.dataset.rot) rotateView(+b.dataset.rot);
+}));
+window.addEventListener('keydown', (e) => {
+  if (e.target.closest('input, select, textarea')) return;
+  const k = e.key.toLowerCase();
+  if (k === 'q' || k === 'й') rotateView(-45);
+  else if (k === 'e' || k === 'у') rotateView(45);
+  else if (k === 't' || k === 'е') setView('top');
+  else if (k === 'i' || k === 'ш') setView('iso');
+  else if (k === 's' || k === 'і' || k === 'ы') setView('side');
+  else if (k === 'f' || k === 'а') setView('fit');
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId && net.role !== 'client') removeToken(selectedId);
+});
+
+/* ================= Сцена: збереження ================= */
+$('#scene-export').addEventListener('click', () => store.exportFile(state));
+$('#scene-import').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  try {
+    const data = await store.importFile(f);
+    if (!data.map || !Array.isArray(data.tokens)) throw new Error();
+    await loadScene({ ...defaultState(), ...data });
+    toast('Сцену завантажено');
+  } catch {
+    toast('Це не схоже на файл сцени', true);
+  }
+});
+$('#scene-new').addEventListener('click', async () => {
+  if (!confirm('Почати нову сцену? Поточна карта й персонажі зникнуть (якщо не зробиш експорт).')) return;
+  await loadScene(defaultState());
+});
+
+async function loadScene(s) {
+  [...views.keys()].forEach(removeTokenView);
+  state = s;
+  selectedId = null;
+  syncMapForm();
+  await buildMap(true);
+  state.tokens.forEach(upsertTokenView);
+  renderInit();
+  save();
+}
+
+/* ================= Цикл рендеру ================= */
+const clock = new THREE.Clock();
+const GOLD = new THREE.Color(0xffd54a), CYAN = new THREE.Color(0x5fd0ff), WHITE = new THREE.Color(0xffffff);
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.1);
+  const time = clock.elapsedTime;
+  stepCamera();
+  const activeId = state.init.round ? state.init.order[state.init.turn] : null;
+  const k = 1 - Math.pow(0.0005, dt);
+  views.forEach((v, id) => {
+    v.group.position.lerp(v.target, k);
+    const sel = id === selectedId, act = id === activeId;
+    v.ring.material.color.copy(sel ? GOLD : act ? CYAN : WHITE);
+    v.ring.material.opacity = sel || act ? 1 : 0.55;
+    const pulse = act ? 1 + Math.sin(time * 5) * 0.08 : 1;
+    v.ring.scale.setScalar(pulse);
+    // Вибрана фігурка злегка "підстрибує"
+    v.sprite.position.y = sel ? Math.abs(Math.sin(time * 4)) * 0.08 : 0;
+  });
+  controls.update();
+  renderer.render(scene, camera);
+});
+
+/* ================= 🗺️ Мої карти ================= */
+function captureThumb() {
+  renderer.render(scene, camera);
+  const src = renderer.domElement;
+  const w = 320, h = Math.round((320 * src.height) / Math.max(1, src.width));
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  c.getContext('2d').drawImage(src, 0, 0, w, h);
+  return c.toDataURL('image/webp', 0.8);
+}
+const mapInfo = () => `${state.map.width}×${state.map.height} · фігурок: ${state.tokens.length}`;
+const fmtDate = (ts) => new Date(ts).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+
+async function renderMaps() {
+  let list = [];
+  try { list = await mapsList(); } catch { /* немає IndexedDB */ }
+  $('#maps-count').textContent = list.length ? `(${list.length})` : '';
+  $('#maps-empty').classList.toggle('hidden', list.length > 0);
+  $('#maps-grid').innerHTML = list.map((m) => `
+    <div class="map-card" data-id="${m.id}">
+      <img src="${m.thumb || ''}" alt="" class="mc-open-img" title="Відкрити">
+      <div class="mc-body">
+        <div class="mc-name" title="${esc(m.name)}">${esc(m.name)}</div>
+        <div class="mc-meta">${esc(m.info || '')} · ${fmtDate(m.updated)}</div>
+        <div class="mc-actions">
+          <button class="mc-open">Відкрити</button>
+          <button class="mc-overwrite" title="Перезаписати поточною сценою">⟳</button>
+          <button class="mc-del" title="Видалити">✖</button>
+        </div>
+      </div>
+    </div>`).join('');
+}
+
+$('#map-save').addEventListener('click', async () => {
+  const name = $('#map-save-name').value.trim() || state.map.layout?.name || `${THEMES[state.map.theme] || 'Карта'} ${state.map.width}×${state.map.height}`;
+  try {
+    await mapPut({ id: uid(), name, thumb: captureThumb(), info: mapInfo(), state: structuredClone(state) });
+    $('#map-save-name').value = '';
+    toast(`Карту «${name}» збережено 🗺️`);
+  } catch {
+    toast('Не вдалося зберегти карту', true);
+  }
+  renderMaps();
+});
+
+$('#maps-grid').addEventListener('click', async (e) => {
+  const card = e.target.closest('.map-card');
+  if (!card) return;
+  const id = card.dataset.id;
+  const entry = await mapGet(id);
+  if (!entry) return renderMaps();
+  if (e.target.closest('.mc-open') || e.target.closest('.mc-open-img')) {
+    await loadScene({ ...defaultState(), ...structuredClone(entry.state) });
+    toast(`Відкрито «${entry.name}»`);
+    log(`🗺️ Відкрито карту «${esc(entry.name)}»`, 'info');
+  } else if (e.target.closest('.mc-overwrite')) {
+    if (!confirm(`Перезаписати «${entry.name}» поточною сценою?`)) return;
+    await mapPut({ ...entry, thumb: captureThumb(), info: mapInfo(), state: structuredClone(state) });
+    toast(`«${entry.name}» оновлено`);
+  } else if (e.target.closest('.mc-del')) {
+    if (!confirm(`Видалити карту «${entry.name}»? Це не можна скасувати.`)) return;
+    await mapDelete(id);
+  }
+  renderMaps();
+});
+renderMaps();
+
+/* ================= 🌐 Мультиплеєр ================= */
+const NAME_KEY = 'kuznya-svitiv.net-name';
+try { $('#net-name').value = localStorage.getItem(NAME_KEY) || ''; } catch { /* нема сховища */ }
+
+function netStatus(text, cls = '') {
+  const el = $('#net-status');
+  el.className = `ai-status ${cls}`;
+  el.textContent = text;
+  el.classList.toggle('hidden', !text);
+}
+function myNetName() {
+  const n = $('#net-name').value.trim();
+  try { if (n) localStorage.setItem(NAME_KEY, n); } catch { /* нема сховища */ }
+  return n;
+}
+function roomLink() {
+  return `${location.origin}${location.pathname}?room=${net.code}`;
+}
+
+function renderNet() {
+  const on = !!net.role;
+  $('#net-off').classList.toggle('hidden', on);
+  $('#net-on').classList.toggle('hidden', !on);
+  document.body.classList.toggle('net-client', net.role === 'client');
+  let badge = $('#net-badge');
+  if (!on) { badge?.remove(); return; }
+  $('#net-role').textContent = net.role === 'host' ? 'Ти майстер. Код кімнати:' : `Ти в грі як «${net.name}». Кімната:`;
+  $('#net-room-code').textContent = net.code;
+  const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
+  $('#net-link').innerHTML = net.role === 'host'
+    ? `${esc(roomLink())}${local ? '<br>⚠️ Програма зараз відкрита лише на цьому комп\'ютері, тож друзі не зможуть відкрити посилання, доки її не опубліковано в інтернеті. Для перевірки відкрий посилання в іншій вкладці.' : ''}`
+    : '';
+  $('#net-copy').classList.toggle('hidden', net.role !== 'host');
+  const players = net.role === 'host' ? net.players : remotePlayers;
+  $('#net-players').innerHTML = [`<li><span class="dot"></span>${esc(net.role === 'host' ? `${net.name} (майстер, ти)` : remoteHostName ? `${remoteHostName} (майстер)` : 'Майстер')}</li>`,
+    ...players.map((p) => `<li><span class="dot"></span>${esc(p)}${p === net.name && net.role === 'client' ? ' (ти)' : ''}</li>`)].join('');
+  $('#net-free-move').checked = !!state.netFreeMove;
+  if (!badge) {
+    badge = document.createElement('div');
+    badge.id = 'net-badge';
+    stage.appendChild(badge);
+  }
+  badge.textContent = `🌐 ${net.code} · ${net.role === 'host' ? 'майстер' : net.name} · гравців: ${players.length}`;
+}
+
+/* ----- Майстер ----- */
+let bcTimer = null;
+function scheduleBroadcast() {
+  clearTimeout(bcTimer);
+  bcTimer = setTimeout(broadcastState, 150);
+}
+// Картинки (фігурки, карта) пересилаємо кожному гравцю лише один раз
+function packState(peerId) {
+  const sent = net.clientAssets(peerId) || new Set();
+  const assets = [];
+  const pack = (data) => {
+    if (!data) return null;
+    const key = hashStr(data);
+    if (!sent.has(key)) { sent.add(key); assets.push({ key, data }); }
+    return `#${key}`;
+  };
+  return {
+    assets,
+    state: {
+      ...state,
+      map: { ...state.map, image: pack(state.map.image) },
+      tokens: state.tokens.map((t) => ({ ...t, img: pack(t.img) })),
+      players: net.players,
+      hostName: net.name,
+    },
+  };
+}
+function sendStateTo(id) {
+  const { assets, state: s } = packState(id);
+  for (const a of assets) net.sendTo(id, { t: 'asset', ...a });
+  net.sendTo(id, { t: 'state', state: s });
+}
+function broadcastState() {
+  for (const id of net.clients.keys()) sendStateTo(id);
+}
+// Гравці не можуть підсунути у журнал довільний HTML — лишаємо тільки наше форматування
+const cleanLogHtml = (html) => String(html).slice(0, 600).replace(/<(?!\/?(b|s|span)( class="det")?>)[^>]*>/g, '');
+
+function onClientJoin(id, name) {
+  toast(`🎮 ${name} приєднався до гри`);
+  log(`🎮 ${esc(name)} приєднався до гри`, 'info');
+  renderNet();
+  renderTokenList();
+  sendStateTo(id);
+  scheduleBroadcast(); // інші гравці теж побачать оновлений список
+}
+function onClientLeave(id, name) {
+  toast(`${name} вийшов із гри`);
+  log(`🚪 ${esc(name)} вийшов із гри`, 'info');
+  renderNet();
+  renderTokenList();
+  scheduleBroadcast();
+}
+function onClientMessage(id, name, msg) {
+  if (msg.t === 'move') {
+    const t = getToken(msg.id);
+    if (!t || !(state.netFreeMove || t.owner === name)) return sendStateTo(id); // повертаємо як було
+    t.x = clamp(msg.x | 0, 0, map.width - occ(t));
+    t.y = clamp(msg.y | 0, 0, map.height - occ(t));
+    views.get(t.id)?.target.copy(tokenWorld(t));
+    net.broadcast({ t: 'move', id: t.id, x: t.x, y: t.y }, id);
+    save();
+  } else if (msg.t === 'roll') {
+    log(cleanLogHtml(msg.html), ['crit', 'fail'].includes(msg.cls) ? msg.cls : '', id);
+  }
+}
+
+$('#net-host').addEventListener('click', async () => {
+  const name = myNetName() || 'Майстер';
+  netStatus('Створюю кімнату…', 'busy');
+  try {
+    await net.host(name);
+    state.netFreeMove = !!state.netFreeMove;
+    netStatus('');
+    renderNet();
+    renderTokenList();
+    log(`🌐 Кімнату ${net.code} створено. Надішли гравцям посилання.`, 'info');
+  } catch (e) {
+    netStatus(e.message, 'err');
+  }
+});
+$('#net-copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(roomLink()); toast('Посилання скопійовано — надішли його гравцям'); } catch { toast(roomLink()); }
+});
+$('#net-free-move').addEventListener('change', (e) => {
+  state.netFreeMove = e.target.checked;
+  save();
+});
+
+/* ----- Гравець ----- */
+const assetCache = new Map();
+let remoteSig = null;
+let remotePlayers = [];
+let remoteHostName = '';
+const tokenSigs = new Map();
+let applyChain = Promise.resolve();
+let localProps3d = true;
+
+function onHostMessage(msg) {
+  if (msg.t === 'asset') assetCache.set(`#${msg.key}`, msg.data);
+  else if (msg.t === 'state') applyChain = applyChain.then(() => applyRemoteState(msg.state)).catch((e) => console.error(e));
+  else if (msg.t === 'move') {
+    const t = getToken(msg.id);
+    if (t && !(drag && drag.id === t.id)) {
+      t.x = msg.x; t.y = msg.y;
+      views.get(t.id)?.target.copy(tokenWorld(t));
+    }
+  } else if (msg.t === 'log') log(cleanLogHtml(msg.html), msg.cls);
+}
+
+const tokenSig = (t) => JSON.stringify([t.name, t.kind, t.icon, t.color, t.size, t.hp, t.maxHp, t.owner, t.img ? t.img.length : 0]);
+
+async function applyRemoteState(s) {
+  const unpack = (v) => (typeof v === 'string' && v.startsWith('#') ? assetCache.get(v) || null : v);
+  remotePlayers = s.players || [];
+  remoteHostName = s.hostName || '';
+  s.map.image = unpack(s.map.image);
+  s.tokens.forEach((t) => { t.img = unpack(t.img); });
+  s.props3d = localProps3d;
+  delete s.players;
+  delete s.hostName;
+  const sig = JSON.stringify([s.map.theme, s.map.width, s.map.height, s.map.seed, s.map.layout?.name, s.map.layout?.areas?.length, s.map.image ? hashStr(s.map.image) : '']);
+  state = { ...defaultState(), ...s };
+  if (sig !== remoteSig) {
+    const first = !remoteSig;
+    remoteSig = sig;
+    await buildMap(first);
+  } else {
+    board.setWallHeight(state.wallHeight);
+    board.setGridVisible(state.grid);
+  }
+  const ids = new Set(state.tokens.map((t) => t.id));
+  for (const id of [...views.keys()]) if (!ids.has(id)) { removeTokenView(id); tokenSigs.delete(id); }
+  for (const t of state.tokens) {
+    const sigT = tokenSig(t);
+    if (!views.has(t.id) || tokenSigs.get(t.id) !== sigT) {
+      tokenSigs.set(t.id, sigT);
+      upsertTokenView(t);
+    } else if (!(drag && drag.id === t.id)) {
+      views.get(t.id).target.copy(tokenWorld(t));
+    }
+  }
+  if (selectedId && !getToken(selectedId)) selectedId = null;
+  renderInit();
+  renderNet();
+}
+
+async function joinRoom(code) {
+  const name = myNetName();
+  if (!name) { netStatus('Спершу введи своє ім\'я в грі', 'err'); $('#net-name').focus(); return; }
+  if (!code) { netStatus('Введи код кімнати від майстра', 'err'); return; }
+  netStatus('Під\'єднуюсь до майстра…', 'busy');
+  localProps3d = state.props3d !== false;
+  try {
+    await net.join(code, name);
+    netStatus('');
+    remoteSig = null;
+    tokenSigs.clear();
+    [...views.keys()].forEach(removeTokenView);
+    renderNet();
+    showTab('scene');
+    toast(`Ти в грі! Кімната ${net.code}`);
+  } catch (e) {
+    net.leave();
+    netStatus(e.message, 'err');
+  }
+}
+$('#net-join').addEventListener('click', () => joinRoom($('#net-code').value.trim()));
+$('#net-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinRoom(e.target.value.trim()); });
+
+async function backToOwnScene() {
+  remoteSig = null;
+  tokenSigs.clear();
+  await loadScene({ ...defaultState(), ...(store.load() || {}) });
+}
+function onNetClosed(reason) {
+  toast(reason, true);
+  netStatus(reason, 'err');
+  renderNet();
+  backToOwnScene();
+}
+$('#net-leave').addEventListener('click', async () => {
+  const wasClient = net.role === 'client';
+  if (net.role === 'host' && !confirm('Завершити гру? Усі гравці від\'єднаються.')) return;
+  net.leave();
+  renderNet();
+  renderTokenList();
+  if (wasClient) await backToOwnScene();
+  netStatus('');
+});
+
+// Хто може рухати фігурку: майстер — будь-яку, гравець — свою (або всі, якщо майстер дозволив)
+function canMove(t) {
+  if (net.role !== 'client') return true;
+  return !!t && (state.netFreeMove || t.owner === net.name);
+}
+
+/* ================= Вкладки меню ================= */
+const TAB_KEY = 'kuznya-svitiv.tab';
+function showTab(name) {
+  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
+  document.querySelectorAll('#sidebar section[data-tab]').forEach((s) => s.classList.toggle('tab-on', s.dataset.tab === name));
+  $('#sidebar').scrollTop = 0;
+  try { localStorage.setItem(TAB_KEY, name); } catch { /* нема сховища */ }
+}
+$('#tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (b) showTab(b.dataset.tab);
+});
+let startTab = 'map';
+try { startTab = localStorage.getItem(TAB_KEY) || 'map'; } catch { /* нема сховища */ }
+showTab(startTab);
+// Під час бою зручно одразу бачити ініціативу
+$('#init-roll').addEventListener('click', () => showTab('fight'));
+
+// Згортання панелі кубиків
+const DICE_KEY = 'kuznya-svitiv.dice-collapsed';
+function setDiceCollapsed(on) {
+  $('#dice-panel').classList.toggle('collapsed', on);
+  $('#dice-toggle').textContent = on ? '▴' : '▾';
+  try { localStorage.setItem(DICE_KEY, on ? '1' : ''); } catch { /* нема сховища */ }
+}
+$('#dice-toggle').addEventListener('click', () => setDiceCollapsed(!$('#dice-panel').classList.contains('collapsed')));
+try { setDiceCollapsed(localStorage.getItem(DICE_KEY) === '1'); } catch { /* нема сховища */ }
+
+/* ================= Старт ================= */
+syncMapForm();
+await buildMap(true);
+state.tokens.forEach(upsertTokenView);
+renderInit();
+if (!state.tokens.length) log('Ласкаво просимо! Згенеруй локацію зліва й додай персонажів 🎲', 'info');
+
+// Вхід за посиланням від майстра: ...?room=KZ-XXXX
+const roomParam = new URLSearchParams(location.search).get('room');
+if (roomParam) {
+  showTab('scene');
+  $('#net-code').value = roomParam;
+  if ($('#net-name').value.trim()) joinRoom(roomParam);
+  else { netStatus('Введи своє ім’я в грі й натисни «Увійти»'); $('#net-name').focus(); }
+}

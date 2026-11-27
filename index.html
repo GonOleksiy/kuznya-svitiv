@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Кузня Світів</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&display=swap">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+        "@anthropic-ai/sdk": "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.8.0/+esm"
+      }
+    }
+  </script>
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar">
+    <div class="brand">⚒ Кузня Світів</div>
+    <nav id="tabs">
+      <button data-tab="map" class="host-only" title="Карта й локації">🗺️<span>Карта</span></button>
+      <button data-tab="chars" title="Персонажі на карті">🧝<span>Персонажі</span></button>
+      <button data-tab="lib" class="host-only" title="Бібліотека персонажів і монстрів">📚<span>Бібліотека</span></button>
+      <button data-tab="fight" title="Ініціатива й бій">⚔️<span>Бій</span></button>
+      <button data-tab="scene" title="Мої карти й гра з друзями">🌐<span>Гра</span></button>
+    </nav>
+
+    <section data-tab="map" class="panel ai-panel">
+      <h2>✨ Локація з ШІ</h2>
+      <label>Опиши, що потрібно
+        <textarea id="ai-prompt" rows="3" placeholder="Напр.: затоплений склеп культистів з вівтарем, двома пастками і скелетами-вартовими"></textarea>
+      </label>
+      <p class="note">Розмір береться з полів «Ширина» і «Висота» нижче.</p>
+      <label class="check"><input type="checkbox" id="ai-creatures" checked> Розставити істот з опису</label>
+      <label>Який ШІ використати
+        <select id="ai-provider"></select>
+      </label>
+
+      <div id="ai-chat-mode">
+        <button id="ai-copy" class="primary">1. Скопіювати запит для ШІ</button>
+        <p class="note">Встав його в будь-який безкоштовний чат: chatgpt.com, gemini.google.com, claude.ai, copilot.microsoft.com. Потім скопіюй відповідь (увесь код) і встав нижче.</p>
+        <label>2. Відповідь ШІ
+          <textarea id="ai-answer" rows="3" placeholder='Встав сюди відповідь, що починається з { "name": ...'></textarea>
+        </label>
+        <button id="ai-build" class="primary">3. Побудувати карту</button>
+      </div>
+
+      <div id="ai-key-mode" class="hidden">
+        <button id="ai-generate" class="primary">✨ Згенерувати з ШІ</button>
+        <details id="ai-free-settings">
+          <summary>⚙️ Безкоштовні ШІ та ключі</summary>
+          <p class="note">Програма пробує ШІ зверху вниз: якщо одна вичерпала безкоштовний ліміт або не відповіла, бере наступну. Кожній потрібен безкоштовний ключ без картки (реєстрація 1–2 хв) — достатньо хоча б одного, найкраще почати з Google Gemini. Чим більше ключів, тим рідше все впирається в ліміти. Ключі зберігаються лише в цьому браузері.</p>
+          <ul id="free-ais"></ul>
+        </details>
+        <details id="ai-settings">
+          <summary>⚙️ Ключ</summary>
+          <label><span id="ai-key-label">Ключ</span>
+            <input id="ai-key" type="password" autocomplete="off">
+          </label>
+          <div class="row">
+            <button id="ai-key-save">Зберегти ключ</button>
+            <button id="ai-key-clear" class="shrink">Стерти</button>
+          </div>
+          <p class="note" id="ai-key-help"></p>
+        </details>
+      </div>
+      <div id="ai-status" class="ai-status hidden"></div>
+    </section>
+
+    <section data-tab="map" class="panel hidden" id="lore-panel">
+      <h2>📜 <span id="lore-name"></span></h2>
+      <p id="lore-intro" class="lore-intro"></p>
+      <ul id="lore-rooms"></ul>
+    </section>
+
+    <section data-tab="map" class="panel">
+      <h2>🗺️ Локація</h2>
+      <label>Тип місцевості
+        <select id="map-theme"></select>
+      </label>
+      <div class="row">
+        <label>Ширина (клітинок)<input id="map-w" type="number" min="8" max="80" value="30"></label>
+        <label>Висота (клітинок)<input id="map-h" type="number" min="8" max="80" value="20"></label>
+      </div>
+      <div class="row">
+        <label>Зерно (однакове зерно = та сама карта)<input id="map-seed" type="text"></label>
+        <button id="map-seed-rand" class="shrink icon" title="Випадкове зерно">🎲</button>
+      </div>
+      <button id="map-generate" class="primary">Згенерувати локацію</button>
+      <div class="sep"></div>
+      <label>Висота стін <input id="wall-h" type="range" min="0" max="2" step="0.1" value="0.8"></label>
+      <label class="check"><input type="checkbox" id="grid-toggle" checked> Показувати сітку</label>
+      <label class="check"><input type="checkbox" id="props3d-toggle" checked> 3D-предмети й тіні</label>
+      <label class="file">🖼️ Своя карта-картинка (напр. згенерована ШІ)
+        <input type="file" id="map-image" accept="image/*">
+      </label>
+      <p class="note">Розмір у клітинках береться з полів «Ширина» (висота підбирається за пропорцією картинки).</p>
+    </section>
+
+    <section data-tab="chars" class="panel">
+      <h2>🧝 Персонажі</h2>
+      <div class="host-only">
+      <div class="row">
+        <label>Ім'я<input id="tok-name" type="text" placeholder="Напр. Арвен"></label>
+        <label class="shrink">Колір<input id="tok-color" type="color" value="#3d7bd9"></label>
+      </div>
+      <div class="row">
+        <label>Хто це<select id="tok-kind"></select></label>
+        <label>Вигляд<select id="tok-icon"></select></label>
+      </div>
+      <div class="row">
+        <label>Розмір<select id="tok-size"></select></label>
+        <label>Макс. HP<input id="tok-hp" type="number" min="0" value="10"></label>
+        <label>Ініц.<input id="tok-init" type="number" value="0"></label>
+      </div>
+      <div class="art-box">
+        <label>🎨 Як виглядає (для ШІ-художника)
+          <textarea id="art-desc" rows="2" placeholder="Напр.: ельфійка-лучниця в зеленому плащі з довгим луком"></textarea>
+        </label>
+        <div class="row">
+          <button id="art-paint">🎨 Намалювати</button>
+          <button id="art-cancel" class="shrink hidden">Стоп</button>
+        </div>
+        <div id="art-status" class="ai-status hidden"></div>
+        <p class="note">Безкоштовно, ~15–60 с. Або встав готову картинку з будь-якого чату ШІ: <b>Ctrl+V</b>, чи обери файл:</p>
+        <label class="file">🖼️ Своя картинка
+          <input type="file" id="tok-image" accept="image/*">
+        </label>
+        <details id="art-settings">
+          <summary>⚙️ Художники та ключі</summary>
+          <ul id="art-ais" class="key-list"></ul>
+        </details>
+      </div>
+      <div id="tok-preview" class="tok-preview hidden"><img alt=""><span class="note">Картинка готова ✔</span><button id="tok-image-clear" class="icon" title="Прибрати картинку">✖</button></div>
+      <div class="row">
+        <button id="tok-add" class="primary">Додати на карту</button>
+        <button id="lib-save">📚 <span id="lib-save-label">В бібліотеку</span></button>
+      </div>
+      <button id="form-reset" class="hidden link-btn">Скасувати редагування</button>
+      </div>
+      <h3 class="sub-h">На карті</h3>
+      <ul id="token-list"></ul>
+      <button id="art-all" class="hidden">🎨 Намалювати всіх без картинок</button>
+    </section>
+
+    <section data-tab="lib" class="panel" id="lib-panel">
+      <h2>📚 Бібліотека <span id="lib-count" class="muted"></span></h2>
+      <div class="row">
+        <input id="lib-search" type="text" placeholder="Пошук за назвою…">
+        <select id="lib-filter" class="shrink">
+          <option value="">Усі</option>
+          <option value="hero">Герої</option>
+          <option value="monster">Монстри</option>
+          <option value="npc">NPC</option>
+        </select>
+      </div>
+      <div id="lib-grid" class="lib-grid"></div>
+      <p id="lib-empty" class="note">Тут зберігаються персонажі й монстри, підготовлені заздалегідь. Заповни форму вище (і намалюй 🎨) та натисни «📚 В бібліотеку». Потім ➕ виставляє фігурку на будь-яку карту.</p>
+      <div class="row">
+        <button id="lib-export">Експорт</button>
+        <label class="file btn">Імпорт<input type="file" id="lib-import" accept="application/json"></label>
+      </div>
+    </section>
+
+    <section data-tab="fight" class="panel">
+      <h2>⚔️ Ініціатива <span id="init-round" class="muted"></span></h2>
+      <div class="row host-only">
+        <button id="init-roll">🎲 Кинути</button>
+        <button id="init-next">Наступний ▶</button>
+        <button id="init-clear" class="shrink icon" title="Завершити бій">✖</button>
+      </div>
+      <ol id="init-list"></ol>
+    </section>
+
+    <section data-tab="scene" class="panel net-panel">
+      <h2>🌐 Гра з друзями</h2>
+      <div id="net-off">
+        <label>Твоє ім'я в грі
+          <input id="net-name" type="text" maxlength="24" placeholder="Напр. Майстер Олексій">
+        </label>
+        <button id="net-host" class="primary">🎲 Створити кімнату (я — майстер)</button>
+        <div class="sep"></div>
+        <label>Або приєднатися за кодом кімнати
+          <div class="row"><input id="net-code" type="text" maxlength="12" placeholder="напр. KZ-7F3Q"><button id="net-join" class="shrink">Увійти</button></div>
+        </label>
+        <p class="note">Гравці заходять за посиланням від майстра. З'єднання пряме між браузерами — сервер не потрібен.</p>
+      </div>
+      <div id="net-on" class="hidden">
+        <div class="net-room">
+          <div><span class="muted" id="net-role"></span><div class="net-code" id="net-room-code"></div></div>
+          <button id="net-copy" class="shrink" title="Скопіювати посилання для гравців">🔗 Посилання</button>
+        </div>
+        <div id="net-link" class="note net-link"></div>
+        <h3 class="sub-h">У грі</h3>
+        <ul id="net-players"></ul>
+        <label class="check host-only"><input type="checkbox" id="net-free-move"> Гравці можуть рухати будь-які фігурки</label>
+        <p class="note host-only">Щоб гравець керував своїм героєм, у вкладці «Персонажі» обери його в полі «Гравець» біля фігурки.</p>
+        <button id="net-leave">Вийти з гри</button>
+      </div>
+      <div id="net-status" class="ai-status hidden"></div>
+    </section>
+
+    <section data-tab="scene" class="panel host-only">
+      <h2>🗺️ Мої карти <span id="maps-count" class="muted"></span></h2>
+      <div class="row">
+        <input id="map-save-name" type="text" placeholder="Назва (напр. Склеп культистів)">
+        <button id="map-save" class="shrink">💾 Зберегти</button>
+      </div>
+      <div id="maps-grid" class="maps-grid"></div>
+      <p id="maps-empty" class="note">Тут зберігаються готові сцени: карта, фігурки, опис кімнат і бій. Підготуй кілька локацій до гри й відкривай потрібну одним кліком.</p>
+    </section>
+
+    <section data-tab="scene" class="panel host-only">
+      <h2>📁 Файл сцени</h2>
+      <div class="row">
+        <button id="scene-export">Експорт</button>
+        <label class="file btn">Імпорт<input type="file" id="scene-import" accept="application/json"></label>
+        <button id="scene-new">Нова</button>
+      </div>
+      <p class="note">Поточна сцена автоматично зберігається в цьому браузері. Експорт — щоб перенести на інший комп'ютер.</p>
+    </section>
+  </aside>
+
+  <main id="stage">
+    <div id="cam-bar">
+      <button data-view="top" title="Вид зверху (T)">⬇ Зверху</button>
+      <button data-view="iso" title="Ізометрія (I)">◩ Ізометрія</button>
+      <button data-view="side" title="Вид збоку (S)">➡ Збоку</button>
+      <button data-rot="-45" title="Повернути (Q)">⟲</button>
+      <button data-rot="45" title="Повернути (E)">⟳</button>
+      <button data-view="fit" title="Вся карта (F)">⌖</button>
+    </div>
+    <div id="hint">ЛКМ — крутити камеру · ПКМ — рухати · Колесо — зум · Q/E — поворот · Тягни фігурку мишкою · Del — видалити вибрану</div>
+
+    <div id="dice-panel">
+      <div class="dice-head"><span>🎲 Кубики</span><span id="dice-who" class="muted"></span><button id="dice-toggle" class="icon" title="Згорнути / розгорнути">▾</button></div>
+      <div class="dice-buttons">
+        <button data-f="1d4">d4</button><button data-f="1d6">d6</button><button data-f="1d8">d8</button>
+        <button data-f="1d10">d10</button><button data-f="1d12">d12</button><button data-f="1d20" class="d20">d20</button>
+        <button data-f="1d100">d%</button>
+      </div>
+      <div class="row tight">
+        <input id="dice-formula" type="text" placeholder="2d6+3, 4d6kh3, 1d20-1">
+        <button id="dice-roll" class="shrink">Кинути</button>
+      </div>
+      <div class="adv">
+        <label><input type="radio" name="adv" value="normal" checked> Звичайно</label>
+        <label><input type="radio" name="adv" value="adv"> Перевага</label>
+        <label><input type="radio" name="adv" value="dis"> Перешкода</label>
+      </div>
+      <ul id="dice-log"></ul>
+    </div>
+
+    <div id="busy" class="hidden" role="status" aria-live="polite">
+      <div class="spin"></div>
+      <div class="busy-main">
+        <div class="busy-text"></div>
+        <div class="busy-bar hidden"><i></i></div>
+      </div>
+    </div>
+    <div id="roll-toast"><div class="num"></div><div class="sub"></div></div>
+    <div id="toast"></div>
+  </main>
+</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

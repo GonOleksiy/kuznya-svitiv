@@ -1,0 +1,469 @@
+// Генератор локацій. Видає чисті дані: сітку клітинок + список предметів.
+// Той самий формат зможе видавати ШІ, а рендер намалює його однаково.
+
+export const T = { VOID: 0, FLOOR: 1, WALL: 2, DOOR: 3, WATER: 4, GRASS: 5, PATH: 6 };
+export const WALKABLE = new Set([T.FLOOR, T.DOOR, T.GRASS, T.PATH]);
+
+export const THEMES = {
+  dungeon: 'Підземелля',
+  cave: 'Печера',
+  tavern: 'Таверна',
+  forest: 'Ліс',
+};
+
+const DIRS4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// Детермінований генератор випадкових чисел (однакове зерно → однакова карта)
+export function makeRng(seedStr) {
+  let h = 1779033703 ^ seedStr.length;
+  for (let i = 0; i < seedStr.length; i++) {
+    h = Math.imul(h ^ seedStr.charCodeAt(i), 3432918353);
+    h = (h << 13) | (h >>> 19);
+  }
+  let a = h >>> 0;
+  const next = () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  return {
+    next,
+    int: (min, max) => min + Math.floor(next() * (max - min + 1)),
+    range: (min, max) => min + next() * (max - min),
+    pick: (arr) => arr[Math.floor(next() * arr.length)],
+    chance: (p) => next() < p,
+  };
+}
+
+class Grid {
+  constructor(w, h, fill) { this.w = w; this.h = h; this.c = new Uint8Array(w * h).fill(fill); }
+  in(x, y) { return x >= 0 && y >= 0 && x < this.w && y < this.h; }
+  get(x, y) { return this.in(x, y) ? this.c[y * this.w + x] : T.VOID; }
+  set(x, y, v) { if (this.in(x, y)) this.c[y * this.w + x] = v; }
+  fillRect(x, y, w, h, v) { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) this.set(i, j, v); }
+}
+
+function propPlacer(grid) {
+  const used = new Set();
+  const props = [];
+  const key = (x, y) => y * grid.w + x;
+  return {
+    props,
+    free(x, y, w = 1, h = 1) {
+      for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) {
+        if (!grid.in(i, j) || used.has(key(i, j))) return false;
+      }
+      return true;
+    },
+    add(type, x, y, extra = {}) {
+      const w = extra.w || 1, h = extra.h || 1;
+      if (!this.free(x, y, w, h)) return false;
+      for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) used.add(key(i, j));
+      props.push({ type, x, y, ...extra });
+      return true;
+    },
+  };
+}
+
+function near(g, x, y, type, rad) {
+  for (let j = -rad; j <= rad; j++) for (let i = -rad; i <= rad; i++) {
+    if ((i || j) && g.get(x + i, y + j) === type) return true;
+  }
+  return false;
+}
+
+// Порожнеча поруч із підлогою стає стіною
+function addWalls(g) {
+  for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) {
+    if (g.get(x, y) !== T.VOID) continue;
+    let touch = false;
+    for (let j = -1; j <= 1 && !touch; j++) for (let i = -1; i <= 1; i++) {
+      const t = g.get(x + i, y + j);
+      if (t === T.FLOOR || t === T.DOOR || t === T.WATER) { touch = true; break; }
+    }
+    if (touch) g.set(x, y, T.WALL);
+  }
+}
+
+export function generateMap({ width, height, theme, seed }) {
+  const w = clamp(Math.round(width) || 20, 8, 80);
+  const h = clamp(Math.round(height) || 20, 8, 80);
+  const rng = makeRng(`${theme}|${seed}|${w}x${h}`);
+  const fn = { dungeon: genDungeon, cave: genCave, tavern: genTavern, forest: genForest }[theme] || genDungeon;
+  const { grid, props, spawn } = fn(w, h, rng);
+  return { width: w, height: h, theme, seed: String(seed), cells: Array.from(grid.c), props, spawn };
+}
+
+/* ---------------- План від ШІ → карта ---------------- */
+export const PROP_TYPES = [
+  'barrel', 'crate', 'chest', 'sack', 'bones', 'rubble', 'rock', 'pillar', 'table', 'chair', 'counter',
+  'fireplace', 'stove', 'rug', 'bed', 'mushroom', 'crystal', 'campfire', 'log', 'bush', 'flowers',
+  'bridge', 'well', 'altar', 'statue', 'tree',
+];
+const PROP_SET = new Set(PROP_TYPES);
+
+export function layoutToMap(layout, width, height) {
+  const w = clamp(Math.round(width) || 20, 8, 80);
+  const h = clamp(Math.round(height) || 20, 8, 80);
+  const g = new Grid(w, h, layout.outside === 'grass' ? T.GRASS : T.VOID);
+  const clipRect = (a) => {
+    const x0 = clamp(a.x | 0, 0, w - 1), y0 = clamp(a.y | 0, 0, h - 1);
+    const x1 = clamp((a.x | 0) + Math.max(1, a.w | 0) - 1, 0, w - 1);
+    const y1 = clamp((a.y | 0) + Math.max(1, a.h | 0) - 1, 0, h - 1);
+    return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+  };
+  const PAINT = { room: T.FLOOR, corridor: T.FLOOR, wall: T.WALL, water: T.WATER, path: T.PATH, grass: T.GRASS, void: T.VOID };
+  for (const a of layout.areas || []) {
+    const r = clipRect(a);
+    if (a.type === 'building') {
+      g.fillRect(r.x, r.y, r.w, r.h, T.WALL);
+      if (r.w >= 3 && r.h >= 3) g.fillRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, T.FLOOR);
+    } else if (a.type in PAINT) {
+      g.fillRect(r.x, r.y, r.w, r.h, PAINT[a.type]);
+    }
+  }
+  addWalls(g);
+  for (const d of layout.doors || []) if (g.in(d.x, d.y)) g.set(d.x, d.y, T.DOOR);
+
+  const pp = propPlacer(g);
+  for (const p of layout.props || []) {
+    if (!PROP_SET.has(p.type) || !g.in(p.x, p.y)) continue;
+    const r = clipRect(p);
+    const t = g.get(r.x, r.y);
+    if (t === T.WALL || t === T.VOID || t === T.DOOR) continue;
+    const extra = { w: r.w, h: r.h };
+    if (p.type === 'tree') Object.assign(extra, { v: (r.x * 7 + r.y * 13) % 4, s: 1.9 + ((r.x * 31 + r.y * 17) % 10) / 10 });
+    pp.add(p.type, r.x, r.y, extra);
+  }
+
+  // Де з'являться герої: біля дверей, що ведуть назовні, або в першій кімнаті
+  let spawn = null;
+  const walk = (x, y) => WALKABLE.has(g.get(x, y));
+  for (const d of layout.doors || []) {
+    for (const [dx, dy] of DIRS4) {
+      if (!spawn && walk(d.x + dx, d.y + dy) && (g.get(d.x - dx, d.y - dy) === T.GRASS || g.get(d.x - dx, d.y - dy) === T.PATH)) spawn = { x: d.x + dx, y: d.y + dy };
+    }
+  }
+  if (!spawn) {
+    const first = (layout.areas || []).find((a) => a.type === 'room' || a.type === 'building') || layout.areas?.[0];
+    spawn = first ? { x: clamp((first.x | 0) + ((first.w | 0) >> 1), 0, w - 1), y: clamp((first.y | 0) + ((first.h | 0) >> 1), 0, h - 1) } : { x: w >> 1, y: h >> 1 };
+  }
+  return {
+    width: w,
+    height: h,
+    theme: ['dungeon', 'cave', 'tavern', 'forest'].includes(layout.style) ? layout.style : 'dungeon',
+    seed: layout.name || 'ai',
+    cells: Array.from(g.c),
+    props: pp.props,
+    spawn,
+  };
+}
+
+/* ---------------- Підземелля: кімнати + коридори ---------------- */
+function genDungeon(w, h, r) {
+  const g = new Grid(w, h, T.VOID);
+  const rooms = [];
+  const target = clamp(Math.round((w * h) / 70), 2, 30);
+  for (let i = 0; i < target * 30 && rooms.length < target; i++) {
+    const rw = r.int(3, Math.min(9, w - 4));
+    const rh = r.int(3, Math.min(8, h - 4));
+    const x = r.int(1, w - rw - 1);
+    const y = r.int(1, h - rh - 1);
+    if (rooms.some((o) => x - 2 < o.x + o.w && x + rw + 2 > o.x && y - 2 < o.y + o.h && y + rh + 2 > o.y)) continue;
+    rooms.push({ x, y, w: rw, h: rh, cx: x + (rw >> 1), cy: y + (rh >> 1) });
+  }
+  if (!rooms.length) rooms.push({ x: 1, y: 1, w: w - 2, h: h - 2, cx: w >> 1, cy: h >> 1 });
+  rooms.forEach((o) => g.fillRect(o.x, o.y, o.w, o.h, T.FLOOR));
+
+  const corridor = (a, b) => {
+    let x = a.cx, y = a.cy;
+    const sx = () => { while (x !== b.cx) { x += Math.sign(b.cx - x); g.set(x, y, T.FLOOR); } };
+    const sy = () => { while (y !== b.cy) { y += Math.sign(b.cy - y); g.set(x, y, T.FLOOR); } };
+    if (r.chance(0.5)) { sx(); sy(); } else { sy(); sx(); }
+  };
+  // З'єднуємо найближчі кімнати (дерево), щоб усе було досяжним
+  const linked = [rooms[0]];
+  const rest = rooms.slice(1);
+  while (rest.length) {
+    let bi = 0, best = linked[0], bd = Infinity;
+    rest.forEach((o, i) => linked.forEach((c) => {
+      const d = Math.abs(o.cx - c.cx) + Math.abs(o.cy - c.cy);
+      if (d < bd) { bd = d; bi = i; best = c; }
+    }));
+    const room = rest.splice(bi, 1)[0];
+    corridor(best, room);
+    linked.push(room);
+  }
+  // Кілька петель, щоб не було лише тупиків
+  for (let i = 0; i < Math.floor(rooms.length / 4); i++) {
+    const a = r.pick(rooms), b = r.pick(rooms);
+    if (a !== b) corridor(a, b);
+  }
+  addWalls(g);
+
+  // Двері там, де коридор входить у кімнату
+  const solid = (t) => t === T.WALL || t === T.VOID;
+  for (const o of rooms) {
+    for (let x = o.x - 1; x <= o.x + o.w; x++) for (let y = o.y - 1; y <= o.y + o.h; y++) {
+      const ring = x === o.x - 1 || x === o.x + o.w || y === o.y - 1 || y === o.y + o.h;
+      if (!ring || g.get(x, y) !== T.FLOOR) continue;
+      const l = solid(g.get(x - 1, y)), rr = solid(g.get(x + 1, y));
+      const u = solid(g.get(x, y - 1)), d = solid(g.get(x, y + 1));
+      if (((l && rr && !u && !d) || (u && d && !l && !rr)) && r.chance(0.7)) g.set(x, y, T.DOOR);
+    }
+  }
+
+  const pp = propPlacer(g);
+  rooms.forEach((o, idx) => {
+    const edge = [], inner = [];
+    for (let y = o.y; y < o.y + o.h; y++) for (let x = o.x; x < o.x + o.w; x++) {
+      const onEdge = x === o.x || y === o.y || x === o.x + o.w - 1 || y === o.y + o.h - 1;
+      if (!onEdge) { inner.push([x, y]); continue; }
+      let opening = false;
+      for (const [dx, dy] of DIRS4) {
+        const nx = x + dx, ny = y + dy;
+        const inside = nx >= o.x && ny >= o.y && nx < o.x + o.w && ny < o.y + o.h;
+        const t = g.get(nx, ny);
+        if (!inside && (t === T.FLOOR || t === T.DOOR)) opening = true;
+      }
+      if (!opening) edge.push([x, y]);
+    }
+    if (idx > 0 && edge.length && r.chance(0.35)) { const [x, y] = r.pick(edge); pp.add('chest', x, y); }
+    if (o.w >= 6 && o.h >= 5 && r.chance(0.55)) {
+      for (const [x, y] of [[o.x + 1, o.y + 1], [o.x + o.w - 2, o.y + 1], [o.x + 1, o.y + o.h - 2], [o.x + o.w - 2, o.y + o.h - 2]]) pp.add('pillar', x, y);
+    }
+    if (o.w >= 5 && o.h >= 4 && r.chance(0.3) && pp.add('table', o.cx, o.cy)) {
+      for (const [dx, dy] of DIRS4) if (r.chance(0.6)) pp.add('chair', o.cx + dx, o.cy + dy);
+    }
+    const n = Math.floor((o.w * o.h) / 8);
+    for (let k = 0; k < n && edge.length; k++) {
+      const [x, y] = r.pick(edge);
+      pp.add(r.pick(['barrel', 'barrel', 'crate', 'crate', 'sack', 'bones', 'rubble']), x, y);
+    }
+    if (inner.length && r.chance(0.3)) { const [x, y] = r.pick(inner); pp.add(r.pick(['bones', 'rubble']), x, y); }
+  });
+
+  return { grid: g, props: pp.props, spawn: { x: rooms[0].cx, y: rooms[0].cy } };
+}
+
+/* ---------------- Печера: клітинний автомат ---------------- */
+function largestRegion(solid, w, h) {
+  const seen = new Uint8Array(w * h);
+  let best = [];
+  for (let i = 0; i < w * h; i++) {
+    if (solid[i] || seen[i]) continue;
+    const region = [], stack = [i];
+    seen[i] = 1;
+    while (stack.length) {
+      const c = stack.pop();
+      region.push(c);
+      const x = c % w, y = (c / w) | 0;
+      for (const [dx, dy] of DIRS4) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const n = ny * w + nx;
+        if (!solid[n] && !seen[n]) { seen[n] = 1; stack.push(n); }
+      }
+    }
+    if (region.length > best.length) best = region;
+  }
+  return best;
+}
+
+function genCave(w, h, r) {
+  let best = [];
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const fill = 0.45 - attempt * 0.03;
+    const border = (x, y) => x === 0 || y === 0 || x === w - 1 || y === h - 1;
+    let solid = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) solid[y * w + x] = border(x, y) || r.chance(fill) ? 1 : 0;
+    for (let it = 0; it < 5; it++) {
+      const nx = new Uint8Array(w * h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        let n = 0;
+        for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+          if (!i && !j) continue;
+          const xx = x + i, yy = y + j;
+          if (xx < 0 || yy < 0 || xx >= w || yy >= h || solid[yy * w + xx]) n++;
+        }
+        const idx = y * w + x;
+        nx[idx] = border(x, y) ? 1 : n >= 5 ? 1 : n <= 3 ? 0 : solid[idx];
+      }
+      solid = nx;
+    }
+    best = largestRegion(solid, w, h);
+    if (best.length >= w * h * 0.25) break;
+  }
+
+  const g = new Grid(w, h, T.VOID);
+  for (const i of best) g.c[i] = T.FLOOR;
+  addWalls(g);
+
+  // Підземні озерця
+  const pools = r.int(0, 2) + (w * h > 600 ? 1 : 0);
+  for (let p = 0; p < pools; p++) {
+    const start = r.pick(best);
+    const size = r.int(4, Math.max(5, Math.floor((w * h) / 60)));
+    const queue = [start];
+    let done = 0;
+    while (queue.length && done < size) {
+      const c = queue.splice(r.int(0, queue.length - 1), 1)[0];
+      if (g.c[c] !== T.FLOOR) continue;
+      g.c[c] = T.WATER;
+      done++;
+      const x = c % w, y = (c / w) | 0;
+      for (const [dx, dy] of DIRS4) if (g.get(x + dx, y + dy) === T.FLOOR) queue.push((y + dy) * w + x + dx);
+    }
+  }
+
+  const floors = best.filter((i) => g.c[i] === T.FLOOR);
+  const pp = propPlacer(g);
+  const count = Math.floor(floors.length / 14);
+  for (let k = 0; k < count; k++) {
+    const c = r.pick(floors);
+    const x = c % w, y = (c / w) | 0;
+    const byWall = near(g, x, y, T.WALL, 1);
+    const type = byWall ? r.pick(['rock', 'rock', 'mushroom', 'crystal', 'rubble']) : r.pick(['rock', 'bones', 'mushroom']);
+    pp.add(type, x, y);
+  }
+
+  let spawn = { x: w >> 1, y: h >> 1 }, bd = Infinity;
+  for (const c of floors) {
+    const x = c % w, y = (c / w) | 0;
+    const d = (x - w / 2) ** 2 + (y - h / 2) ** 2;
+    if (d < bd) { bd = d; spawn = { x, y }; }
+  }
+  return { grid: g, props: pp.props, spawn };
+}
+
+/* ---------------- Таверна: будівля з залом, кухнею, коморою ---------------- */
+function genTavern(w, h, r) {
+  const g = new Grid(w, h, T.GRASS);
+  const pp = propPlacer(g);
+  const m = w >= 18 && h >= 14 ? 2 : 1;
+  const bx = m, by = m;
+  const bw = w - 2 * m;
+  const bh = h - 2 * m - (h >= 12 ? 2 : 0);
+  g.fillRect(bx, by, bw, bh, T.WALL);
+  g.fillRect(bx + 1, by + 1, bw - 2, bh - 2, T.FLOOR);
+  const ix0 = bx + 1, iy0 = by + 1, ix1 = bx + bw - 2, iy1 = by + bh - 2;
+  let hx1 = ix1;
+
+  if (bw >= 16 && bh >= 8) {
+    const k = clamp(Math.round((bw - 2) * 0.3), 4, 8);
+    const wx = ix1 - k;
+    for (let y = iy0; y <= iy1; y++) g.set(wx, y, T.WALL);
+    hx1 = wx - 1;
+    const two = bh >= 11;
+    const midY = Math.floor((iy0 + iy1) / 2);
+    if (two) for (let x = wx + 1; x <= ix1; x++) g.set(x, midY, T.WALL);
+    const kTop = iy0, kBot = two ? midY - 1 : iy1;
+    g.set(wx, r.int(kTop + 1, kBot), T.DOOR);
+    // Кухня
+    pp.add('stove', ix1, kTop);
+    pp.add('table', wx + 2, kTop + 2, { w: 2, h: 1 });
+    pp.add('barrel', ix1, kBot);
+    pp.add('sack', ix1 - 1, kBot);
+    // Комора
+    if (two) {
+      const sTop = midY + 1, sBot = iy1;
+      g.set(wx, r.int(sTop, sBot), T.DOOR);
+      for (let x = wx + 2; x <= ix1; x++) {
+        if (r.chance(0.75)) pp.add(r.pick(['crate', 'barrel', 'sack']), x, sBot);
+        if (sBot - sTop >= 2 && r.chance(0.4)) pp.add(r.pick(['crate', 'sack']), x, sTop);
+      }
+    }
+  }
+
+  const hallW = hx1 - ix0 + 1;
+  const doorX = ix0 + Math.floor(hallW / 2);
+  g.set(doorX, by + bh - 1, T.DOOR);
+  for (let y = by + bh; y < h; y++) { g.set(doorX, y, T.PATH); g.set(doorX + 1, y, T.PATH); }
+
+  if (iy1 - iy0 >= 5 && hallW >= 5) {
+    const len = clamp(Math.floor(hallW * 0.5), 2, 8);
+    pp.add('counter', ix0 + 1, iy0 + 2, { w: len, h: 1 });
+    for (let x = ix0 + 1; x < ix0 + 1 + len; x += 2) pp.add('barrel', x, iy0);
+  }
+  const fy = Math.floor((iy0 + iy1) / 2) + 1;
+  pp.add('fireplace', ix0, fy);
+  pp.props.unshift({ type: 'rug', x: ix0 + 1, y: fy - 1, w: 2, h: 3 });
+
+  for (let ty = iy0 + 4; ty <= iy1 - 1; ty += 3) {
+    for (let tx = ix0 + 3; tx <= hx1 - 1; tx += 3) {
+      if (Math.abs(tx - doorX) <= 1 && ty >= iy1 - 2) continue;
+      if (!r.chance(0.85) || !pp.add('table', tx, ty)) continue;
+      for (const [dx, dy] of DIRS4) if (r.chance(0.7) && g.get(tx + dx, ty + dy) === T.FLOOR) pp.add('chair', tx + dx, ty + dy);
+    }
+  }
+
+  // Навколо таверни
+  const want = Math.floor((w * h) / 30);
+  let placed = 0;
+  for (let i = 0; i < want * 6 && placed < want; i++) {
+    const x = r.int(0, w - 1), y = r.int(0, h - 1);
+    if (g.get(x, y) !== T.GRASS || near(g, x, y, T.WALL, 1) || near(g, x, y, T.PATH, 1)) continue;
+    const isTree = r.chance(0.45);
+    const ok = isTree
+      ? pp.add('tree', x, y, { v: r.int(0, 3), s: r.range(1.8, 2.8) })
+      : pp.add(r.pick(['bush', 'bush', 'flowers', 'rock']), x, y);
+    if (ok) placed++;
+  }
+  return { grid: g, props: pp.props, spawn: { x: doorX, y: iy1 } };
+}
+
+/* ---------------- Ліс: стежка, струмок, галявина ---------------- */
+function genForest(w, h, r) {
+  const g = new Grid(w, h, T.GRASS);
+  const pp = propPlacer(g);
+
+  if (w >= 12 && r.chance(0.6)) {
+    let x = r.int(Math.floor(w * 0.3), Math.floor(w * 0.65));
+    for (let y = 0; y < h; y++) {
+      if (r.chance(0.4)) x = clamp(x + r.int(-1, 1), 2, w - 4);
+      g.set(x, y, T.WATER);
+      g.set(x + 1, y, T.WATER);
+    }
+  }
+
+  let py = r.int(Math.floor(h * 0.3), Math.floor(h * 0.65));
+  for (let x = 0; x < w; x++) {
+    if (x % 2 === 0 && r.chance(0.5)) py = clamp(py + r.int(-1, 1), 1, h - 3);
+    for (const yy of [py, py + 1]) {
+      if (g.get(x, yy) === T.WATER) pp.add('bridge', x, yy);
+      else g.set(x, yy, T.PATH);
+    }
+  }
+
+  const rad = Math.max(2, Math.floor(Math.min(w, h) / 6));
+  const cx = r.int(Math.floor(w * 0.25), Math.floor(w * 0.75));
+  const cy = r.int(Math.floor(h * 0.25), Math.floor(h * 0.75));
+  if (g.get(cx, cy) !== T.WATER) {
+    pp.add('campfire', cx, cy);
+    for (const [dx, dy, rot] of [[2, 0, 1.57], [-2, 0, 1.57], [0, 2, 0]]) {
+      if (g.get(cx + dx, cy + dy) !== T.WATER) pp.add('log', cx + dx, cy + dy, { rot });
+    }
+  }
+
+  const trees = [];
+  const maxTrees = Math.floor(w * h * 0.16);
+  for (let i = 0; i < w * h * 2 && trees.length < maxTrees; i++) {
+    const x = r.int(0, w - 1), y = r.int(0, h - 1);
+    if (g.get(x, y) !== T.GRASS) continue;
+    if ((x - cx) ** 2 + (y - cy) ** 2 <= (rad + 1) ** 2) continue;
+    if (near(g, x, y, T.PATH, 1)) continue;
+    if (trees.some((t) => (t.x - x) ** 2 + (t.y - y) ** 2 < 3.2)) continue;
+    if (pp.add('tree', x, y, { v: r.int(0, 3), s: r.range(1.9, 3.0) })) trees.push({ x, y });
+  }
+  const extras = Math.floor((w * h) / 12);
+  for (let i = 0; i < extras; i++) {
+    const x = r.int(0, w - 1), y = r.int(0, h - 1);
+    if (g.get(x, y) !== T.GRASS) continue;
+    pp.add(r.pick(['bush', 'bush', 'flowers', 'flowers', 'rock', 'mushroom']), x, y);
+  }
+
+  const spawnOk = g.get(cx, cy + 1) !== T.WATER;
+  return { grid: g, props: pp.props, spawn: spawnOk ? { x: cx, y: cy + 1 } : { x: 0, y: py } };
+}

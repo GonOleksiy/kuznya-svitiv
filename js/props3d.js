@@ -1,0 +1,310 @@
+// Низькополігональні 3D-предмети для карти, зібрані з простих фігур Three.js.
+// 1 одиниця = 1 клітинка (5 футів). Усі геометрії й матеріали спільні — так швидше.
+import * as THREE from 'three';
+
+// Ці типи малюються в 3D; решта (килими, кістки, квіти, міст) лишаються на підлозі
+export const PROP3D = new Set([
+  'barrel', 'crate', 'chest', 'sack', 'rubble', 'rock', 'pillar', 'table', 'chair', 'counter',
+  'fireplace', 'stove', 'bed', 'mushroom', 'crystal', 'campfire', 'log', 'bush', 'well', 'altar', 'statue', 'tree',
+]);
+
+const mats = new Map();
+function mat(color, opts = {}) {
+  const key = color + JSON.stringify(opts);
+  if (!mats.has(key)) {
+    const m = new THREE.MeshLambertMaterial({ color, flatShading: true, ...opts });
+    m.userData.shared = true; // спільний — не знищувати при перебудові карти
+    mats.set(key, m);
+  }
+  return mats.get(key);
+}
+const glow = (color) => mat(color, { emissive: color, emissiveIntensity: 1 });
+
+const geos = new Map();
+function geo(key, make) {
+  if (!geos.has(key)) {
+    const g = make();
+    g.userData.shared = true;
+    geos.set(key, g);
+  }
+  return geos.get(key);
+}
+
+const WOOD = '#8a5a2e', WOOD_DARK = '#5c3a1c', WOOD_LIGHT = '#a8743f', STONE = '#8b8781', STONE_DARK = '#5e5a55', GOLD = '#d4a63a';
+
+function mesh(g, m, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
+  const o = new THREE.Mesh(g, m);
+  o.position.set(x, y, z);
+  o.rotation.set(rx, ry, rz);
+  o.castShadow = true;
+  o.receiveShadow = true;
+  return o;
+}
+const box = (w, h, d) => geo(`box${w}|${h}|${d}`, () => new THREE.BoxGeometry(w, h, d));
+const cyl = (rt, rb, h, seg = 10) => geo(`cyl${rt}|${rb}|${h}|${seg}`, () => new THREE.CylinderGeometry(rt, rb, h, seg));
+
+// Детермінований "випадок" за координатами, щоб предмети не змінювались при перебудові
+const hash = (x, y, k = 0) => {
+  const s = Math.sin(x * 127.1 + y * 311.7 + k * 74.7) * 43758.5453;
+  return s - Math.floor(s);
+};
+
+/* ---------------- Окремі предмети ---------------- */
+const BUILD = {
+  barrel() {
+    const g = new THREE.Group();
+    const body = geo('barrel', () => {
+      const pts = [];
+      for (let i = 0; i <= 8; i++) { const t = i / 8; pts.push(new THREE.Vector2(0.24 + Math.sin(t * Math.PI) * 0.06, t * 0.55)); }
+      return new THREE.LatheGeometry(pts, 12);
+    });
+    g.add(mesh(body, mat(WOOD)));
+    for (const y of [0.1, 0.45]) g.add(mesh(cyl(0.29, 0.29, 0.04, 12), mat('#3b3b3b'), 0, y, 0));
+    g.add(mesh(cyl(0.25, 0.25, 0.02, 12), mat(WOOD_LIGHT), 0, 0.55, 0));
+    return g;
+  },
+  crate() {
+    const g = new THREE.Group();
+    g.add(mesh(box(0.62, 0.55, 0.62), mat('#a37a48'), 0, 0.275, 0));
+    for (const [x, z] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]) g.add(mesh(box(0.06, 0.57, 0.06), mat(WOOD_DARK), x, 0.285, z));
+    return g;
+  },
+  chest() {
+    const g = new THREE.Group();
+    g.add(mesh(box(0.66, 0.32, 0.44), mat('#6b3f1f'), 0, 0.16, 0));
+    const lid = geo('chestlid', () => new THREE.CylinderGeometry(0.22, 0.22, 0.66, 10, 1, false, 0, Math.PI));
+    g.add(mesh(lid, mat('#7a4924'), 0, 0.32, 0, 0, 0, Math.PI / 2));
+    g.add(mesh(box(0.08, 0.56, 0.46), mat(GOLD), 0, 0.27, 0));
+    g.add(mesh(box(0.1, 0.1, 0.05), mat('#f2d06b'), 0, 0.3, 0.24));
+    return g;
+  },
+  sack() {
+    const g = new THREE.Group();
+    const s = mesh(geo('sack', () => new THREE.IcosahedronGeometry(0.26, 1)), mat('#c9b38a'), 0, 0.22, 0);
+    s.scale.set(1, 0.9, 0.85);
+    g.add(s);
+    g.add(mesh(cyl(0.05, 0.09, 0.12, 6), mat('#a8916a'), 0, 0.47, 0));
+    return g;
+  },
+  rock(p) {
+    const g = new THREE.Group();
+    const r = mesh(geo('rock', () => new THREE.DodecahedronGeometry(0.33, 0)), mat(STONE), 0, 0.18, 0, hash(p.x, p.y) * 3, hash(p.x, p.y, 1) * 3, 0);
+    r.scale.set(1, 0.6 + hash(p.x, p.y, 2) * 0.4, 0.9);
+    g.add(r);
+    return g;
+  },
+  rubble(p) {
+    const g = new THREE.Group();
+    for (let i = 0; i < 4; i++) {
+      const s = 0.1 + hash(p.x, p.y, i) * 0.1;
+      const r = mesh(geo('rubble', () => new THREE.DodecahedronGeometry(1, 0)), mat(i % 2 ? STONE : STONE_DARK),
+        (hash(p.x, p.y, i + 5) - 0.5) * 0.6, s * 0.6, (hash(p.x, p.y, i + 9) - 0.5) * 0.6, i, i * 2, 0);
+      r.scale.setScalar(s);
+      g.add(r);
+    }
+    return g;
+  },
+  pillar() {
+    const g = new THREE.Group();
+    g.add(mesh(box(0.8, 0.14, 0.8), mat(STONE_DARK), 0, 0.07, 0));
+    g.add(mesh(cyl(0.27, 0.3, 1.5, 12), mat('#a39e96'), 0, 0.89, 0));
+    g.add(mesh(box(0.74, 0.14, 0.74), mat(STONE_DARK), 0, 1.71, 0));
+    return g;
+  },
+  table(p) {
+    const g = new THREE.Group();
+    const w = (p.w || 1), d = (p.h || 1);
+    if (w > 1 || d > 1) {
+      const tw = w - 0.2, td = d - 0.25;
+      g.add(mesh(box(tw, 0.07, td), mat(WOOD), 0, 0.45, 0));
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.add(mesh(box(0.07, 0.42, 0.07), mat(WOOD_DARK), sx * (tw / 2 - 0.08), 0.21, sz * (td / 2 - 0.08)));
+    } else {
+      g.add(mesh(cyl(0.4, 0.4, 0.06, 14), mat(WOOD), 0, 0.45, 0));
+      g.add(mesh(cyl(0.06, 0.08, 0.42, 8), mat(WOOD_DARK), 0, 0.21, 0));
+      g.add(mesh(cyl(0.22, 0.22, 0.04, 10), mat(WOOD_DARK), 0, 0.02, 0));
+      g.add(mesh(cyl(0.05, 0.04, 0.1, 8), mat('#d9c9a0'), 0.12, 0.53, 0.05)); // кухоль
+    }
+    return g;
+  },
+  chair(p) {
+    const g = new THREE.Group();
+    g.add(mesh(box(0.34, 0.05, 0.34), mat(WOOD_LIGHT), 0, 0.27, 0));
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.add(mesh(box(0.04, 0.27, 0.04), mat(WOOD_DARK), sx * 0.14, 0.135, sz * 0.14));
+    g.add(mesh(box(0.34, 0.3, 0.04), mat(WOOD_LIGHT), 0, 0.44, -0.15));
+    g.rotation.y = Math.floor(hash(p.x, p.y) * 4) * (Math.PI / 2);
+    return g;
+  },
+  counter(p) {
+    const g = new THREE.Group();
+    const w = (p.w || 1) - 0.1, d = (p.h || 1) - 0.3;
+    g.add(mesh(box(w, 0.5, d), mat('#5e3a1d'), 0, 0.25, 0));
+    g.add(mesh(box(w + 0.06, 0.06, d + 0.08), mat(WOOD_LIGHT), 0, 0.53, 0));
+    for (let i = 0; i < (p.w || 1); i++) g.add(mesh(cyl(0.05, 0.04, 0.1, 8), mat('#d9c9a0'), -w / 2 + 0.5 + i, 0.61, 0));
+    return g;
+  },
+  fireplace() {
+    const g = new THREE.Group();
+    g.add(mesh(box(0.9, 0.9, 0.6), mat(STONE), 0, 0.45, -0.1));
+    g.add(mesh(box(0.5, 0.45, 0.3), mat('#1e140e'), 0, 0.25, 0.08));
+    g.add(mesh(geo('flame', () => new THREE.ConeGeometry(0.12, 0.3, 6)), glow('#ff8a1e'), 0, 0.17, 0.12));
+    g.add(mesh(geo('flame2', () => new THREE.ConeGeometry(0.07, 0.2, 6)), glow('#ffd24a'), 0.08, 0.12, 0.15));
+    g.add(mesh(box(1.0, 0.08, 0.7), mat(STONE_DARK), 0, 0.94, -0.1));
+    g.userData.light = { color: 0xff8a2a, intensity: 1.6, distance: 4, y: 0.4 };
+    return g;
+  },
+  stove() {
+    const g = BUILD.fireplace();
+    g.add(mesh(cyl(0.18, 0.15, 0.2, 10), mat('#2b2b2b'), 0, 1.08, -0.1));
+    return g;
+  },
+  bed(p) {
+    const g = new THREE.Group();
+    const d = (p.h || 1) > 1 ? (p.h - 0.15) : 0.9;
+    g.add(mesh(box(0.7, 0.25, d), mat(WOOD_DARK), 0, 0.125, 0));
+    g.add(mesh(box(0.64, 0.08, d - 0.25), mat('#3d5a99'), 0, 0.29, 0.1));
+    g.add(mesh(box(0.5, 0.1, 0.2), mat('#f1ece0'), 0, 0.31, -d / 2 + 0.15));
+    return g;
+  },
+  mushroom(p) {
+    const g = new THREE.Group();
+    for (let i = 0; i < 3; i++) {
+      const x = (hash(p.x, p.y, i) - 0.5) * 0.5, z = (hash(p.x, p.y, i + 3) - 0.5) * 0.5, s = 0.6 + hash(p.x, p.y, i + 6) * 0.6;
+      const stem = mesh(cyl(0.03 * s, 0.04 * s, 0.16 * s, 6), mat('#efe6d2'), x, 0.08 * s, z);
+      const cap = mesh(geo('cap', () => new THREE.SphereGeometry(0.1, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2)), glow('#45c4d8'), x, 0.15 * s, z);
+      cap.scale.setScalar(s);
+      g.add(stem, cap);
+    }
+    return g;
+  },
+  crystal(p) {
+    const g = new THREE.Group();
+    for (let i = 0; i < 3; i++) {
+      const c = mesh(geo('crystal', () => new THREE.OctahedronGeometry(0.14, 0)), mat('#a882ff', { emissive: '#6a3fd0', emissiveIntensity: 0.6 }),
+        (i - 1) * 0.15, 0.2 + i * 0.05, (hash(p.x, p.y, i) - 0.5) * 0.2, 0, i, (i - 1) * 0.3);
+      c.scale.set(0.8, 2 + i * 0.4, 0.8);
+      g.add(c);
+    }
+    g.userData.light = { color: 0x9c6cff, intensity: 0.6, distance: 2.5, y: 0.4 };
+    return g;
+  },
+  campfire() {
+    const g = new THREE.Group();
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const s = mesh(geo('stone', () => new THREE.DodecahedronGeometry(0.08, 0)), mat(STONE), Math.cos(a) * 0.3, 0.05, Math.sin(a) * 0.3, i, i, 0);
+      g.add(s);
+    }
+    for (let i = 0; i < 3; i++) g.add(mesh(cyl(0.035, 0.035, 0.45, 6), mat(WOOD_DARK), 0, 0.06, 0, Math.PI / 2, (i * Math.PI) / 3, 0));
+    g.add(mesh(geo('flameB', () => new THREE.ConeGeometry(0.15, 0.42, 6)), glow('#ff7a1a'), 0, 0.25, 0));
+    g.add(mesh(geo('flameS', () => new THREE.ConeGeometry(0.08, 0.28, 6)), glow('#ffd84a'), 0.05, 0.2, 0.04));
+    g.userData.light = { color: 0xff8a2a, intensity: 2, distance: 5, y: 0.5 };
+    return g;
+  },
+  log(p) {
+    const g = new THREE.Group();
+    g.add(mesh(cyl(0.13, 0.13, 0.9, 8), mat('#6b4423'), 0, 0.13, 0, 0, 0, Math.PI / 2));
+    g.rotation.y = p.rot || 0;
+    return g;
+  },
+  bush(p) {
+    const g = new THREE.Group();
+    for (let i = 0; i < 4; i++) {
+      const s = 0.18 + hash(p.x, p.y, i) * 0.12;
+      const b = mesh(geo('bush', () => new THREE.IcosahedronGeometry(1, 0)), mat(i % 2 ? '#3f6e2c' : '#4f8a36'),
+        (hash(p.x, p.y, i + 4) - 0.5) * 0.4, s * 0.9, (hash(p.x, p.y, i + 8) - 0.5) * 0.4);
+      b.scale.setScalar(s);
+      g.add(b);
+    }
+    return g;
+  },
+  well() {
+    const g = new THREE.Group();
+    const ring = geo('wellring', () => new THREE.CylinderGeometry(0.42, 0.42, 0.5, 12, 1, true));
+    const m = mat(STONE).clone(); m.side = THREE.DoubleSide;
+    g.add(mesh(ring, m, 0, 0.25, 0));
+    g.add(mesh(cyl(0.38, 0.38, 0.02, 12), mat('#1d3d55'), 0, 0.2, 0));
+    for (const x of [-0.38, 0.38]) g.add(mesh(box(0.06, 1.0, 0.06), mat(WOOD_DARK), x, 0.5, 0));
+    g.add(mesh(geo('wellroof', () => new THREE.ConeGeometry(0.6, 0.35, 4)), mat('#7a3a2a'), 0, 1.15, 0, 0, Math.PI / 4, 0));
+    return g;
+  },
+  altar(p) {
+    const g = new THREE.Group();
+    const w = (p.w || 1) - 0.15;
+    g.add(mesh(box(w, 0.5, 0.6), mat('#5b5560'), 0, 0.25, 0));
+    g.add(mesh(box(w + 0.1, 0.06, 0.7), mat('#47424c'), 0, 0.53, 0));
+    g.add(mesh(box(w * 0.8, 0.01, 0.2), mat('#8b1e2b'), 0, 0.565, 0));
+    for (const x of [-w / 2 + 0.12, w / 2 - 0.12]) {
+      g.add(mesh(cyl(0.03, 0.03, 0.16, 6), mat('#efe6d2'), x, 0.64, -0.18));
+      g.add(mesh(geo('candle', () => new THREE.ConeGeometry(0.025, 0.06, 5)), glow('#ffcc55'), x, 0.75, -0.18));
+    }
+    g.userData.light = { color: 0xffb347, intensity: 0.8, distance: 3, y: 0.9 };
+    return g;
+  },
+  statue() {
+    const g = new THREE.Group();
+    g.add(mesh(box(0.7, 0.3, 0.7), mat(STONE_DARK), 0, 0.15, 0));
+    g.add(mesh(geo('statuebody', () => new THREE.CapsuleGeometry(0.18, 0.7, 4, 8)), mat('#a9a7ad'), 0, 0.85, 0));
+    g.add(mesh(geo('statuehead', () => new THREE.IcosahedronGeometry(0.13, 1)), mat('#b8b6bc'), 0, 1.42, 0));
+    return g;
+  },
+  tree(p) {
+    const g = new THREE.Group();
+    const h = p.s || 2.4;
+    const v = (p.v || 0) % 4;
+    g.add(mesh(cyl(0.07 * h * 0.5, 0.12 * h * 0.5, h * 0.45, 7), mat('#5b3a22'), 0, h * 0.225, 0));
+    if (v === 3) {
+      for (let i = 0; i < 3; i++) {
+        const cone = mesh(geo(`pine${i}`, () => new THREE.ConeGeometry(0.55 - i * 0.13, 0.75, 7)), mat(['#2c5a33', '#346b3b', '#3d7a43'][i]),
+          0, h * 0.4 + i * h * 0.2, 0, 0, i, 0);
+        cone.scale.setScalar(h / 2.4);
+        g.add(cone);
+      }
+    } else {
+      const greens = [['#3f7a34', '#4f8f3c'], ['#4f8f3c', '#5da047'], ['#5d8a2e', '#6e9c36']][v];
+      for (let i = 0; i < 4; i++) {
+        const s = (0.32 + hash(p.x, p.y, i) * 0.18) * (h / 2.4);
+        const c = mesh(geo('leaf', () => new THREE.IcosahedronGeometry(1, 0)), mat(greens[i % 2]),
+          (hash(p.x, p.y, i + 2) - 0.5) * 0.45 * (h / 2.4), h * (0.6 + hash(p.x, p.y, i + 5) * 0.25), (hash(p.x, p.y, i + 7) - 0.5) * 0.45 * (h / 2.4));
+        c.scale.setScalar(s);
+        g.add(c);
+      }
+    }
+    return g;
+  },
+};
+
+/* ---------------- Побудова для карти ---------------- */
+export function buildProps3D(map, parent, { maxLights = 6 } = {}) {
+  const group = new THREE.Group();
+  let lights = 0;
+  for (const p of map.props) {
+    const make = BUILD[p.type];
+    if (!make) continue;
+    const o = make(p);
+    const w = p.w || 1, h = p.h || 1;
+    o.position.set(p.x + w / 2 - map.width / 2, 0, p.y + h / 2 - map.height / 2);
+    // Легкий випадковий поворот, щоб усе не стояло "по лінійці" (крім довгих меблів)
+    if (!['table', 'counter', 'altar', 'bed', 'chair', 'log', 'fireplace', 'stove'].includes(p.type) || (p.type === 'table' && w === 1 && h === 1)) {
+      o.rotation.y += hash(p.x, p.y, 42) * Math.PI * 2;
+    }
+    // Камін/піч біля стіни: розвертаємо "обличчям" до кімнати
+    if (p.type === 'fireplace' || p.type === 'stove') {
+      const at = (x, y) => map.cells[y * map.width + x];
+      const WALL = 2;
+      if (at(p.x - 1, p.y) === WALL) o.rotation.y = Math.PI / 2;
+      else if (at(p.x + 1, p.y) === WALL) o.rotation.y = -Math.PI / 2;
+      else if (at(p.x, p.y + 1) === WALL) o.rotation.y = Math.PI;
+    }
+    // Вогонь світить (обмежуємо кількість ламп заради швидкості)
+    if (o.userData.light && lights < maxLights) {
+      const L = o.userData.light;
+      const light = new THREE.PointLight(L.color, L.intensity, L.distance, 2);
+      light.position.set(0, L.y, 0);
+      o.add(light);
+      lights++;
+    }
+    group.add(o);
+  }
+  parent.add(group);
+  return group;
+}
