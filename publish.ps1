@@ -1,0 +1,23 @@
+# Публікація оновлення «Кузні Світів» на GitHub Pages.
+# Ставить файлам новий номер версії (щоб браузери не брали старі з кешу), робить коміт і push.
+# Використання:  .\publish.ps1 "Що змінилось"
+param([string]$Message = "Оновлення")
+$ErrorActionPreference = 'Stop'
+Set-Location $PSScriptRoot
+
+$v = Get-Date -Format 'yyyyMMddHHmm'
+$html = [IO.File]::ReadAllText("$PSScriptRoot\index.html", [Text.Encoding]::UTF8)
+$html = [regex]::Replace($html, '\?v=\d+', "?v=$v")
+
+# Кожен модуль з папки js має бути в import map, інакше браузер може взяти його старий варіант
+foreach ($f in Get-ChildItem "$PSScriptRoot\js" -Filter *.js) {
+  if ($html -notmatch [regex]::Escape("`"./js/$($f.Name)`"")) {
+    Write-Warning "Модуля js/$($f.Name) немає в import map у index.html — додай рядок: `"./js/$($f.Name)`": `"./js/$($f.Name)?v=$v`""
+  }
+}
+[IO.File]::WriteAllText("$PSScriptRoot\index.html", $html, (New-Object Text.UTF8Encoding $false))
+
+git add -A
+git commit -m $Message
+git push
+Write-Host "Опубліковано версію $v. Сайт оновиться приблизно за хвилину: https://gonoleksiy.github.io/kuznya-svitiv/"
