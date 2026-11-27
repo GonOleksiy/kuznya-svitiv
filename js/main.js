@@ -1404,6 +1404,50 @@ $('#maps-grid').addEventListener('click', async (e) => {
 });
 renderMaps();
 
+/* ================= 🔑 Експорт / імпорт ключів ШІ ================= */
+const KEY_PREFIX = 'kuznya-svitiv.key.';
+function storedKeys() {
+  const out = {};
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k?.startsWith(KEY_PREFIX) && localStorage.getItem(k)) out[k.slice(KEY_PREFIX.length)] = localStorage.getItem(k);
+    }
+  } catch { /* нема сховища */ }
+  return out;
+}
+function renderKeysCount() {
+  const n = Object.keys(storedKeys()).length;
+  $('#keys-count').textContent = n ? `(збережено: ${n})` : '';
+}
+$('#keys-export').addEventListener('click', () => {
+  const keys = storedKeys();
+  if (!Object.keys(keys).length) return toast('У цьому браузері ще немає збережених ключів');
+  store.exportFile({ kind: 'kuznya-keys', version: 1, keys }, 'kuznya-kluchi.json');
+  toast('Файл з ключами збережено — не публікуй його 🔒');
+});
+$('#keys-import').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  try {
+    const data = await store.importFile(f);
+    if (data?.kind !== 'kuznya-keys' || typeof data.keys !== 'object') throw new Error();
+    const known = new Set([...FREE_AIS.map((a) => a.id), ...ART_AIS.map((a) => a.id), 'claude']);
+    let n = 0;
+    for (const [id, val] of Object.entries(data.keys)) {
+      if (known.has(id) && typeof val === 'string' && val.length < 500) { setApiKey(id, val); n++; }
+    }
+    toast(`Імпортовано ключів: ${n}`);
+    renderKeysCount();
+    renderArtAis();
+    syncAiMode();
+  } catch {
+    toast('Це не схоже на файл ключів «Кузні Світів»', true);
+  }
+});
+renderKeysCount();
+
 /* ================= 🌐 Мультиплеєр ================= */
 const NAME_KEY = 'kuznya-svitiv.net-name';
 try { $('#net-name').value = localStorage.getItem(NAME_KEY) || ''; } catch { /* нема сховища */ }
