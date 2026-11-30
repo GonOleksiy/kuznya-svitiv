@@ -8,6 +8,54 @@ export const PALETTES = {
   forest:  { void: '#141119', floor: '#7a6a50', wall: '#4f463d', grass: '#4c7b37', path: '#a2835b', water: '#2f6f9a' },
 };
 
+// Стилі оформлення: перефарбовують підлогу, стіни, траву, воду; освітлення сцени задає STYLE_LIGHT
+export const MAP_STYLES = {
+  classic: 'Класичний',
+  gothic: 'Готика',
+  cartoon: 'Мультяшний',
+  infernal: 'Пекло',
+  frozen: 'Крига',
+  swamp: 'Болото',
+  desert: 'Пустеля',
+  elven: 'Ельфійський',
+};
+const STYLE_PAL = {
+  gothic: { void: '#0c0a10', floor: '#4a4652', wall: '#2e2a36', grass: '#3a4a34', path: '#5a5048', water: '#1c2a3a' },
+  infernal: { void: '#1a0806', floor: '#4a2a22', wall: '#3a1a16', grass: '#4a3a20', path: '#6a3a22', water: '#d4520f' },
+  frozen: { void: '#0e1822', floor: '#a9c4d6', wall: '#6f8fa8', grass: '#d8e6ef', path: '#b9ccd8', water: '#7fb6d9' },
+  swamp: { void: '#0f140c', floor: '#5a5a3a', wall: '#3a4030', grass: '#3f5a2a', path: '#5f5038', water: '#3f5a36' },
+  desert: { void: '#2a1e12', floor: '#c9a66b', wall: '#a0703f', grass: '#c7b077', path: '#d9b884', water: '#3f8fa8' },
+  elven: { void: '#14201a', floor: '#b8b29a', wall: '#8a9a7a', grass: '#5f9a4a', path: '#c9b98a', water: '#4fa0b8' },
+};
+export const STYLE_LIGHT = {
+  classic: { bg: 0x0f0d14, sky: 0xfff4e0, ground: 0x302840, hemi: 1.2, sun: 0xffffff, sunInt: 1.4 },
+  gothic: { bg: 0x08060c, sky: 0x8a86a8, ground: 0x1a1424, hemi: 0.8, sun: 0xb8b0d8, sunInt: 0.9 },
+  cartoon: { bg: 0x1d2440, sky: 0xffffff, ground: 0x6a6a9a, hemi: 1.5, sun: 0xfff2d0, sunInt: 1.6 },
+  infernal: { bg: 0x140504, sky: 0xff9a6a, ground: 0x401008, hemi: 0.9, sun: 0xff7a4a, sunInt: 1.2 },
+  frozen: { bg: 0x0c1620, sky: 0xdff2ff, ground: 0x4a6a8a, hemi: 1.3, sun: 0xe8f4ff, sunInt: 1.4 },
+  swamp: { bg: 0x0a0f08, sky: 0xb8c8a0, ground: 0x2a3420, hemi: 0.9, sun: 0xd8e0b0, sunInt: 1.0 },
+  desert: { bg: 0x241a10, sky: 0xfff0d0, ground: 0x806040, hemi: 1.3, sun: 0xfff0c8, sunInt: 1.7 },
+  elven: { bg: 0x0e1a14, sky: 0xe8ffe8, ground: 0x3a5a40, hemi: 1.2, sun: 0xfffbe0, sunInt: 1.4 },
+};
+
+// Яскравіша версія кольору (для мультяшного стилю)
+function brighten(hex, amt) {
+  const [r, g, b] = hexToRgb(hex);
+  const avg = (r + g + b) / 3;
+  const f = (v) => Math.max(0, Math.min(255, Math.round(v + (v - avg) * 0.5 + (255 - v) * amt)));
+  return `#${[f(r), f(g), f(b)].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+}
+
+export function getPalette(theme, style) {
+  const base = PALETTES[theme] || PALETTES.dungeon;
+  let pal = { ...base };
+  if (style === 'cartoon') pal = Object.fromEntries(Object.entries(base).map(([k, v]) => [k, brighten(v, 0.18)]));
+  else if (STYLE_PAL[style]) pal = { ...base, ...STYLE_PAL[style] };
+  pal.isCave = theme === 'cave';
+  pal.style = style || 'classic';
+  return pal;
+}
+
 function hexToRgb(hex) {
   const n = parseInt(hex.slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
@@ -49,7 +97,7 @@ export function renderMapCanvas(map, { skip3d = null } = {}) {
   const px = Math.max(16, Math.min(64, Math.floor(4096 / Math.max(w, h))));
   const cv = makeCanvas(w * px, h * px);
   const ctx = cv.getContext('2d');
-  const pal = PALETTES[theme] || PALETTES.dungeon;
+  const pal = getPalette(theme, map.style);
   const r = makeRng(`tex|${theme}|${map.seed}`);
   const at = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? T.VOID : cells[y * w + x]);
 
@@ -311,7 +359,7 @@ function drawProp(ctx, p, s, r, pal) {
     case 'mushroom':
       for (let i = 0; i < 3; i++) {
         const mx = cx + r.range(-0.25, 0.25) * s, my = cy + r.range(-0.25, 0.25) * s;
-        const glow = pal === PALETTES.cave;
+        const glow = pal.isCave;
         ctx.fillStyle = glow ? '#5fd0e0' : '#c8433a';
         if (glow) { ctx.shadowColor = '#5fd0e0'; ctx.shadowBlur = s * 0.3; }
         circle(ctx, mx, my, s * r.range(0.07, 0.12)); ctx.fill(); shadowOff();
@@ -386,6 +434,21 @@ function drawProp(ctx, p, s, r, pal) {
       ctx.fillStyle = '#a9a7ad'; circle(ctx, cx, cy, s * 0.26); ctx.fill();
       ctx.fillStyle = '#c8c6cc'; circle(ctx, cx - s * 0.06, cy - s * 0.06, s * 0.1); ctx.fill();
       break;
+    case 'stairs': {
+      // Запасне 2D-зображення сходів (коли 3D вимкнено)
+      const up = p.dir !== 'down';
+      ctx.fillStyle = up ? '#8b8781' : '#1a1612';
+      ctx.fillRect(X + s * 0.06, Y + s * 0.06, s * 0.88, s * 0.88);
+      for (let i = 0; i < 5; i++) {
+        ctx.fillStyle = up ? shade('#a39e96', -i * 0.08) : shade('#5e5a55', -i * 0.12);
+        ctx.fillRect(X + s * 0.1, Y + s * (0.1 + i * 0.16), s * 0.8, s * 0.12);
+      }
+      ctx.fillStyle = '#ffd54a';
+      ctx.font = `bold ${Math.round(s * 0.4)}px sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(up ? '▲' : '▼', cx, cy);
+      break;
+    }
     case 'tree':
       ctx.fillStyle = 'rgba(0,0,0,0.3)';
       ctx.beginPath(); ctx.ellipse(cx + s * 0.1, cy + s * 0.05, s * 0.55, s * 0.42, 0, 0, Math.PI * 2); ctx.fill();

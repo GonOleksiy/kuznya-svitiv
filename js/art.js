@@ -15,8 +15,25 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /* ---------------- Промпт ---------------- */
 // Вага (…:1.4) підсилює слова для моделей Stable Diffusion у AI Horde
 const BG = '(isolated on plain pure white background:1.4), (empty white backdrop:1.2)';
-const STYLE_CHAR = `full body, standing pose, single character, whole figure visible from head to feet, dungeons and dragons fantasy character art, painterly digital illustration, highly detailed, vivid colors, soft studio lighting, centered, ${BG}`;
-const STYLE_BEAST = `full body, single creature, whole creature visible, dungeons and dragons monster manual illustration, painterly digital art, highly detailed, vivid colors, soft studio lighting, centered, ${BG}`;
+// Стилі малювання (обираються в панелі «Персонажі»)
+export const ART_STYLES = {
+  painterly: { label: 'Класика D&D (мальований)', words: 'painterly digital illustration, highly detailed, vivid colors' },
+  dark: { label: 'Темне фентезі', words: 'dark fantasy art, gritty, grim, moody, detailed oil painting, muted colors' },
+  anime: { label: 'Аніме', words: 'anime style, cel shading, clean lineart, vibrant colors' },
+  cartoon: { label: 'Мультяшний', words: 'cartoon style, bold outlines, flat bright colors, cute proportions' },
+  watercolor: { label: 'Акварель', words: 'watercolor illustration, soft washes, ink outlines' },
+  comic: { label: 'Комікс', words: 'comic book art, bold inked lines, cel shaded' },
+  pixel: { label: 'Піксель-арт', words: 'pixel art, 16-bit retro game sprite, crisp pixels' },
+};
+const ART_STYLE_KEY = 'kuznya-svitiv.art-style';
+export function getArtStyle() {
+  try { return ART_STYLES[localStorage.getItem(ART_STYLE_KEY)] ? localStorage.getItem(ART_STYLE_KEY) : 'painterly'; } catch { return 'painterly'; }
+}
+export function setArtStyle(id) {
+  try { localStorage.setItem(ART_STYLE_KEY, id); } catch { /* нема сховища */ }
+}
+const styleChar = (w) => `full body, standing pose, single character, whole figure visible from head to feet, dungeons and dragons fantasy character art, ${w}, soft studio lighting, centered, ${BG}`;
+const styleBeast = (w) => `full body, single creature, whole creature visible, dungeons and dragons monster manual illustration, ${w}, soft studio lighting, centered, ${BG}`;
 const NEGATIVE = 'text, watermark, signature, logo, frame, border, cropped, cut off, multiple characters, blurry, deformed, extra limbs, (dark background:1.3), background scenery, landscape, room, interior, floor, cast shadow';
 
 // Опис будь-якою мовою (українська, російська, суржик, мікс) → короткий англійський опис для моделі малювання.
@@ -46,7 +63,8 @@ export async function buildArtPrompt({ desc, name, kind, size, icon }) {
   const beast = BEAST_ICONS.has(icon) || BEAST_WORDS.test(eng);
   const extra = beast ? '' : kind === 'monster' ? ', menacing villain' : kind === 'npc' ? ', townsfolk' : ', heroic adventurer';
   const big = ['large', 'huge', 'gargantuan'].includes(size) ? ', huge massive' : '';
-  return { positive: `${eng}${extra}${big}, ${beast ? STYLE_BEAST : STYLE_CHAR}`, negative: NEGATIVE, english: eng };
+  const words = ART_STYLES[getArtStyle()].words;
+  return { positive: `${eng}${extra}${big}, ${beast ? styleBeast(words) : styleChar(words)}`, negative: NEGATIVE, english: eng };
 }
 
 /* ---------------- AI Horde ---------------- */

@@ -1,7 +1,7 @@
 // Ігрове поле в сцені: картинка карти на "столі", низькі стіни, сітка, дерева-фігурки.
 import * as THREE from 'three';
 import { T } from './mapgen.js';
-import { renderMapCanvas, treeCanvases, PALETTES, shade, makeCanvas } from './maprender.js';
+import { renderMapCanvas, treeCanvases, getPalette, shade, makeCanvas } from './maprender.js';
 import { PROP3D, buildProps3D } from './props3d.js';
 
 let treeTextures = null;
@@ -71,7 +71,7 @@ export class Board {
 
     // Основа-"стіл" під картою, щоб збоку карта мала товщину
     const slab = new THREE.Mesh(new THREE.BoxGeometry(w + 0.6, 0.5, h + 0.6), new THREE.MeshLambertMaterial({ color: 0x3a2a1e }));
-    slab.position.y = -0.251;
+    slab.position.y = -0.28; // трохи нижче підлоги, щоб на відстані не "мерехтіла" смуга (z-fighting)
     this.group.add(slab);
 
     // Сітка
@@ -87,7 +87,7 @@ export class Board {
     const wallCells = [];
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (map.cells[y * w + x] === T.WALL) wallCells.push([x, y]);
     if (wallCells.length) {
-      const pal = PALETTES[map.theme] || PALETTES.dungeon;
+      const pal = getPalette(map.theme, map.style);
       const side = new THREE.MeshLambertMaterial({ map: brickTexture(pal.wall) });
       const top = new THREE.MeshLambertMaterial({ color: new THREE.Color(shade(pal.wall, 0.15)) });
       const geo = new THREE.BoxGeometry(1, 1, 1);
@@ -142,10 +142,12 @@ export class Board {
     this.wallHeight = v;
     if (!this.wallMesh) return;
     const { width: w, height: h } = this.map;
-    this.wallMesh.visible = v > 0.02;
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, Math.max(v, 0.01), 1), p = new THREE.Vector3();
+    const heights = this.map.heights; // своя висота стін окремих кімнат (у клітинках), якщо задана в редакторі
+    this.wallMesh.visible = v > 0.02 || !!heights?.some((x) => x > 0);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
     this.wallCells.forEach(([x, y], i) => {
       p.set(x - w / 2 + 0.5, 0, y - h / 2 + 0.5);
+      s.y = Math.max(heights?.[y * w + x] || v, 0.01);
       m.compose(p, q, s);
       this.wallMesh.setMatrixAt(i, m);
     });

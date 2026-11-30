@@ -5,7 +5,7 @@ import * as THREE from 'three';
 // Ці типи малюються в 3D; решта (килими, кістки, квіти, міст) лишаються на підлозі
 export const PROP3D = new Set([
   'barrel', 'crate', 'chest', 'sack', 'rubble', 'rock', 'pillar', 'table', 'chair', 'counter',
-  'fireplace', 'stove', 'bed', 'mushroom', 'crystal', 'campfire', 'log', 'bush', 'well', 'altar', 'statue', 'tree',
+  'fireplace', 'stove', 'bed', 'mushroom', 'crystal', 'campfire', 'log', 'bush', 'well', 'altar', 'statue', 'tree', 'stairs',
 ]);
 
 const mats = new Map();
@@ -19,6 +19,8 @@ function mat(color, opts = {}) {
   return mats.get(key);
 }
 const glow = (color) => mat(color, { emissive: color, emissiveIntensity: 1 });
+// Темніший відтінок для кожної наступної сходинки вниз
+const shadeHex = (hex, i) => `#${new THREE.Color(hex).multiplyScalar(1 - i * 0.18).getHexString()}`;
 
 const geos = new Map();
 function geo(key, make) {
@@ -247,6 +249,27 @@ const BUILD = {
     g.add(mesh(geo('statuehead', () => new THREE.IcosahedronGeometry(0.13, 1)), mat('#b8b6bc'), 0, 1.42, 0));
     return g;
   },
+  // Сходи між поверхами: up — проліт угору, down — отвір униз. Над ними світиться стрілка-підказка.
+  stairs(p) {
+    const g = new THREE.Group();
+    const up = p.dir !== 'down';
+    if (up) {
+      for (let i = 0; i < 5; i++) {
+        const h = 0.12 * (i + 1);
+        g.add(mesh(box(0.9, h, 0.18), mat(i % 2 ? '#a39e96' : '#97928a'), 0, h / 2, 0.36 - i * 0.18));
+      }
+      for (const x of [-0.47, 0.47]) g.add(mesh(box(0.05, 0.75, 0.05), mat(WOOD_DARK), x, 0.6, -0.3));
+    } else {
+      g.add(mesh(box(0.96, 0.04, 0.96), mat('#0d0a08'), 0, 0.02, 0));
+      for (let i = 0; i < 4; i++) g.add(mesh(box(0.8, 0.03, 0.16), mat(shadeHex('#6a655e', i)), 0, 0.03, 0.3 - i * 0.2));
+      for (const [x, z, w, d] of [[0, -0.48, 1, 0.08], [0, 0.48, 1, 0.08], [-0.48, 0, 0.08, 1], [0.48, 0, 0.08, 1]]) g.add(mesh(box(w, 0.12, d), mat(STONE_DARK), x, 0.06, z));
+    }
+    const arrow = mesh(geo(up ? 'arrowUp' : 'arrowDown', () => new THREE.ConeGeometry(0.14, 0.26, 4)), glow(up ? '#ffd54a' : '#5fd0ff'), 0, up ? 1.05 : 0.45, 0, up ? 0 : Math.PI, 0, 0);
+    arrow.castShadow = false;
+    g.add(arrow);
+    g.userData.noRandomTurn = true;
+    return g;
+  },
   tree(p) {
     const g = new THREE.Group();
     const h = p.s || 2.4;
@@ -284,7 +307,7 @@ export function buildProps3D(map, parent, { maxLights = 6 } = {}) {
     const w = p.w || 1, h = p.h || 1;
     o.position.set(p.x + w / 2 - map.width / 2, 0, p.y + h / 2 - map.height / 2);
     // Легкий випадковий поворот, щоб усе не стояло "по лінійці" (крім довгих меблів)
-    if (!['table', 'counter', 'altar', 'bed', 'chair', 'log', 'fireplace', 'stove'].includes(p.type) || (p.type === 'table' && w === 1 && h === 1)) {
+    if (!o.userData.noRandomTurn && (!['table', 'counter', 'altar', 'bed', 'chair', 'log', 'fireplace', 'stove'].includes(p.type) || (p.type === 'table' && w === 1 && h === 1))) {
       o.rotation.y += hash(p.x, p.y, 42) * Math.PI * 2;
     }
     // Камін/піч біля стіни: розвертаємо "обличчям" до кімнати

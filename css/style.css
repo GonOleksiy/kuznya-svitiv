@@ -170,6 +170,25 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12.5px; margi
 #roll-toast.crit .num { color: #ffd54a; }
 #roll-toast.fail .num { color: #ff6a5a; }
 
+/* ---------- Редактор карти ---------- */
+.editor-panel { border-color: #6a5a2a; }
+.edit-tools { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 6px; }
+.edit-tools button { margin: 0; padding: 6px 2px 4px; display: flex; flex-direction: column; align-items: center; gap: 1px; font-size: 17px; line-height: 1.1; }
+.edit-tools button span { font-size: 10.5px; color: var(--muted); }
+.edit-tools button.on { background: #3a2f1a; border-color: var(--accent); }
+.edit-tools button.on span { color: var(--accent); }
+#stage.editing #hint { display: none; }
+
+/* ---------- Поверхи ---------- */
+#levels-bar { position: absolute; left: 12px; bottom: 52px; display: flex; flex-direction: column; gap: 4px; align-items: stretch; z-index: 6; max-width: 170px; }
+#levels-bar.single { display: none; }
+#levels-bar .lv-title { font-size: 12px; color: var(--muted); padding-left: 2px; }
+#levels-bar button { margin: 0; padding: 5px 10px; font-size: 12.5px; background: rgba(20, 16, 28, .9); white-space: nowrap; text-align: left; }
+#levels-bar button.on { border-color: var(--accent); color: var(--accent); background: #2f2540; }
+#levels-bar button small { color: var(--active); margin-left: 4px; }
+#levels-bar .lv-add, #levels-bar .lv-del { font-size: 12px; text-align: center; color: var(--muted); }
+#token-list li.note { padding: 4px 6px; }
+
 /* ---------- Мої карти ---------- */
 .maps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; margin: 8px 0; max-height: 460px; overflow-y: auto; }
 .map-card { background: #1a1523; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }

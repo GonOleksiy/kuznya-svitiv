@@ -92,9 +92,14 @@
 
     <section data-tab="map" class="panel">
       <h2>🗺️ Локація</h2>
-      <label>Тип місцевості
-        <select id="map-theme"></select>
-      </label>
+      <div class="row">
+        <label>Тип місцевості
+          <select id="map-theme"></select>
+        </label>
+        <label>Стиль оформлення
+          <select id="map-style"></select>
+        </label>
+      </div>
       <div class="row">
         <label>Ширина (клітинок)<input id="map-w" type="number" min="8" max="80" value="30"></label>
         <label>Висота (клітинок)<input id="map-h" type="number" min="8" max="80" value="20"></label>
@@ -112,6 +117,34 @@
         <input type="file" id="map-image" accept="image/*">
       </label>
       <p class="note">Розмір у клітинках береться з полів «Ширина» (висота підбирається за пропорцією картинки).</p>
+    </section>
+
+    <section data-tab="map" class="panel editor-panel">
+      <h2>✏️ Редактор карти</h2>
+      <div id="edit-tools" class="edit-tools">
+        <button data-tool="room" title="Кімната зі стінами">▭<span>Кімната</span></button>
+        <button data-tool="paint" title="Пензель матеріалу">🖌️<span>Пензель</span></button>
+        <button data-tool="erase" title="Гумка">🧽<span>Гумка</span></button>
+        <button data-tool="door" title="Двері у стіні">🚪<span>Двері</span></button>
+        <button data-tool="height" title="Висота стін кімнати">↕️<span>Висота</span></button>
+        <button data-tool="gen" title="Згенерувати локацію в області">✨<span>Генерація</span></button>
+        <button data-tool="stairs" title="Сходи на інший поверх">🪜<span>Сходи</span></button>
+        <button data-tool="resize" title="Змінити розмір карти">⤢<span>Розмір</span></button>
+      </div>
+      <p id="edit-hint" class="note">Обери інструмент. Права кнопка миші — рухати камеру, колесо — зум.</p>
+      <label class="edit-opt hidden" data-for="room paint height">Висота стін (у клітинках)
+        <input id="edit-height" type="number" min="0.2" max="4" step="0.1" value="1">
+      </label>
+      <label class="edit-opt hidden" data-for="paint">Матеріал
+        <select id="edit-material"></select>
+      </label>
+      <label class="edit-opt hidden" data-for="gen">Що згенерувати в області
+        <select id="edit-gen-theme"></select>
+      </label>
+      <label class="edit-opt hidden" data-for="stairs">Куди ведуть
+        <select id="edit-stairs-dir"><option value="up">▲ Нагору (поверх вище)</option><option value="down">▼ Униз (поверх нижче)</option></select>
+      </label>
+      <p class="note">Esc — вийти з редактора. Поверхи перемикаються на смужці 🏰 над картою.</p>
     </section>
 
     <section data-tab="chars" class="panel">
@@ -133,6 +166,9 @@
       <div class="art-box">
         <label>🎨 Як виглядає (для ШІ-художника)
           <textarea id="art-desc" rows="2" placeholder="Напр.: ельфійка-лучниця в зеленому плащі з довгим луком"></textarea>
+        </label>
+        <label>Стиль малювання
+          <select id="art-style"></select>
         </label>
         <div class="row">
           <button id="art-paint">🎨 Намалювати</button>
@@ -256,6 +292,7 @@
       <button data-rot="45" title="Повернути (E)">⟳</button>
       <button data-view="fit" title="Вся карта (F)">⌖</button>
     </div>
+    <div id="levels-bar"></div>
     <div id="hint">ЛКМ — крутити камеру · ПКМ — рухати · Колесо — зум · Q/E — поворот · Тягни фігурку мишкою · Del — видалити вибрану</div>
 
     <div id="dice-panel">

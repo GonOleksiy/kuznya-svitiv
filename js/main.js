@@ -3,10 +3,11 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { generateMap, layoutToMap, T, WALKABLE, THEMES } from './mapgen.js';
 import { PROVIDERS, FREE_AIS, getEnabled, setEnabled, generateLayout, getApiKey, setApiKey, buildChatPrompt, parseLayoutText } from './ai.js';
 import { Board } from './board.js';
+import { MAP_STYLES, STYLE_LIGHT } from './maprender.js';
 import { ICONS, SIZES, KINDS, drawFigure, drawFromImage, drawLabel } from './tokens.js';
 import { rollFormula, describeRoll } from './dice.js';
 import * as store from './storage.js';
-import { ART_AIS, paintCharacter, smartCutout, recutDataURL } from './art.js';
+import { ART_AIS, ART_STYLES, getArtStyle, setArtStyle, paintCharacter, smartCutout, recutDataURL } from './art.js';
 import { libAll, libPut, libDelete, mapsList, mapGet, mapPut, mapDelete } from './library.js';
 import { Net, hashStr } from './net.js';
 
@@ -38,7 +39,8 @@ controls.maxDistance = 200;
 controls.screenSpacePanning = false;
 controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
 
-scene.add(new THREE.HemisphereLight(0xfff4e0, 0x302840, 1.2));
+const hemi = new THREE.HemisphereLight(0xfff4e0, 0x302840, 1.2);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffffff, 1.4);
 sun.position.set(8, 20, 6);
 sun.castShadow = true;
@@ -121,6 +123,17 @@ let state = store.load() || defaultState();
 state = { ...defaultState(), ...state };
 let selectedId = null;
 
+// Поверхи: старі сцени без поверхів отримують один «Поверх 1»
+let viewLevel = 0;
+function ensureLevels(s) {
+  if (!Array.isArray(s.levels) || !s.levels.length) s.levels = [{ id: uid(), name: 'Поверх 1', map: s.map }];
+  s.level = clamp(s.level | 0, 0, s.levels.length - 1);
+  for (const t of s.tokens) t.level = clamp(t.level ?? s.level, 0, s.levels.length - 1);
+}
+ensureLevels(state);
+viewLevel = state.level;
+state.map = state.levels[viewLevel].map;
+
 // Мультиплеєр (обробники описані нижче, у розділі «Мультиплеєр»)
 const net = new Net({
   onClientJoin: (...a) => onClientJoin(...a),
@@ -154,26 +167,40 @@ function loadImage(src) {
   return imgCache.get(src);
 }
 
+// Готові дані карти (клітинки + предмети) з її опису: намальована, від ШІ або за зерном генератора
+function computeMap(m) {
+  if (m.cells) {
+    return {
+      width: m.width, height: m.height, theme: m.base || 'dungeon', style: m.style, seed: m.seed || 'custom',
+      cells: m.cells, props: m.props || [], heights: m.heights || null, spawn: m.spawn || { x: m.width >> 1, y: m.height >> 1 },
+    };
+  }
+  if (m.theme === 'ai' && m.layout) return { ...layoutToMap(m.layout, m.width, m.height), style: m.style };
+  if (m.theme === 'image' || m.theme === 'ai') m.theme = 'dungeon';
+  const g = generateMap(m);
+  m.width = g.width; m.height = g.height;
+  return { ...g, style: m.style };
+}
+
 async function buildMap(resetCamera) {
+  state.levels[viewLevel].map = state.map;
   const m = state.map;
   board.props3d = state.props3d !== false;
+  applyStyleLight(m.style);
   if (m.theme === 'image' && m.image) {
     const img = await loadImage(m.image);
     const cells = new Array(m.width * m.height).fill(T.FLOOR);
     map = { width: m.width, height: m.height, theme: 'image', seed: 'img', cells, props: [], spawn: { x: m.width >> 1, y: m.height >> 1 } };
     board.build(map, img);
-  } else if (m.theme === 'ai' && m.layout) {
-    map = layoutToMap(m.layout, m.width, m.height);
-    board.build(map);
   } else {
-    if (m.theme === 'image' || m.theme === 'ai') m.theme = 'dungeon';
-    map = generateMap(m);
-    m.width = map.width; m.height = map.height;
+    map = computeMap(m);
     board.build(map);
   }
   board.setWallHeight(state.wallHeight);
   board.setGridVisible(state.grid);
-  for (const t of state.tokens) {
+  syncLevelTokens();
+  renderLevels();
+  for (const t of state.tokens.filter((o) => (o.level ?? 0) === viewLevel)) {
     t.x = clamp(t.x, 0, map.width - occ(t));
     t.y = clamp(t.y, 0, map.height - occ(t));
     const v = views.get(t.id);
@@ -187,8 +214,8 @@ async function buildMap(resetCamera) {
 // Після зміни карти переносимо всіх персонажів на вільні прохідні клітинки
 function relocateTokens() {
   const all = state.tokens;
-  const placed = [];
-  for (const t of all) {
+  const placed = all.filter((t) => (t.level ?? 0) !== viewLevel);
+  for (const t of all.filter((o) => (o.level ?? 0) === viewLevel)) {
     state.tokens = placed;
     const p = findFreeCell(occ(t));
     t.x = p.x; t.y = p.y;
@@ -200,7 +227,7 @@ function relocateTokens() {
 
 /* ---------- Опис локації від ШІ ---------- */
 function renderLore() {
-  const layout = state.map.theme === 'ai' ? state.map.layout : null;
+  const layout = state.map.layout || null;
   $('#lore-panel').classList.toggle('hidden', !layout);
   if (!layout) return;
   $('#lore-name').textContent = layout.name || 'Локація';
@@ -366,15 +393,16 @@ $('#ai-generate').addEventListener('click', async () => {
 async function applyLayout(layout, { description, width, height }, info) {
   {
     // Істоти з попередньої ШІ-локації прибираємо; героїв і додані вручну фігурки лишаємо
-    for (const t of state.tokens.filter((o) => o.fromAi)) {
+    const aiHere = (o) => o.fromAi && (o.level ?? 0) === viewLevel;
+    for (const t of state.tokens.filter(aiHere)) {
       removeTokenView(t.id);
       const idx = state.init.order.indexOf(t.id);
       if (idx >= 0) state.init.order.splice(idx, 1);
     }
-    state.tokens = state.tokens.filter((o) => !o.fromAi);
+    state.tokens = state.tokens.filter((o) => !aiHere(o));
     if (state.init.turn >= state.init.order.length) state.init.turn = 0;
     if (!state.init.order.length) state.init.round = 0;
-    state.map = { theme: 'ai', width, height, seed: '', image: null, layout, prompt: description };
+    state.map = { theme: 'ai', width, height, seed: '', image: null, layout, prompt: description, style: $('#map-style').value };
     await buildMap(true);
     relocateTokens();
     let added = 0;
@@ -391,6 +419,7 @@ async function applyLayout(layout, { description, width, height }, info) {
         initBonus: 0,
         img: null,
         fromAi: true,
+        level: viewLevel,
         x: c.x | 0,
         y: c.y | 0,
       };
@@ -447,6 +476,7 @@ async function upsertTokenView(t) {
   }
   if (buildSeq.get(t.id) !== seq || !getToken(t.id)) return;
   removeTokenView(t.id);
+  if ((t.level ?? 0) !== viewLevel) { renderTokenList(); return; } // фігурка на іншому поверсі
 
   const s = occ(t);
   const scale = SIZES[t.size]?.scale ?? 1;
@@ -520,7 +550,7 @@ function isWalkable(x, y) {
   return WALKABLE.has(map.cells[y * map.width + x]);
 }
 function occupied(x, y, s, ignoreId) {
-  return state.tokens.some((o) => o.id !== ignoreId && x < o.x + occ(o) && x + s > o.x && y < o.y + occ(o) && y + s > o.y);
+  return state.tokens.some((o) => o.id !== ignoreId && (o.level ?? 0) === viewLevel && x < o.x + occ(o) && x + s > o.x && y < o.y + occ(o) && y + s > o.y);
 }
 function findFreeCell(s) {
   const start = map.spawn || { x: map.width >> 1, y: map.height >> 1 };
@@ -592,6 +622,14 @@ stage.addEventListener('pointerdown', (e) => {
   if (e.target !== renderer.domElement) return;
   downPos = { x: e.clientX, y: e.clientY };
   if (e.button !== 0) return;
+  if (editTool && net.role !== 'client') {
+    const c = cellAt(e);
+    if (!c) return;
+    e.stopPropagation();
+    editDrag = { a: c, b: c };
+    showEditPreview();
+    return;
+  }
   setRay(e);
   const id = pickToken(raycaster);
   if (!id) return;
@@ -603,6 +641,11 @@ stage.addEventListener('pointerdown', (e) => {
 }, true);
 
 window.addEventListener('pointermove', (e) => {
+  if (editDrag) {
+    const c = cellAt(e);
+    if (c && (c.x !== editDrag.b.x || c.y !== editDrag.b.y)) { editDrag.b = c; showEditPreview(); }
+    return;
+  }
   if (!drag) {
     if (e.target === renderer.domElement && e.buttons === 0) {
       setRay(e);
@@ -628,8 +671,19 @@ window.addEventListener('pointermove', (e) => {
 });
 
 window.addEventListener('pointerup', (e) => {
+  if (editDrag) {
+    const r = editRect();
+    editDrag = null;
+    editPreview.visible = false;
+    applyEdit(editTool, r);
+    return;
+  }
   if (drag) {
-    if (drag.moved) save();
+    if (drag.moved) {
+      const t = getToken(drag.id);
+      if (t && net.role !== 'client') checkStairs(t);
+      save();
+    }
     drag = null;
     renderer.domElement.style.cursor = '';
     return;
@@ -765,6 +819,7 @@ function placeToken(src) {
     name: src.name, kind: src.kind, icon: src.icon, color: src.color, size: src.size,
     hp: src.maxHp, maxHp: src.maxHp, initBonus: src.initBonus || 0,
     desc: src.desc || '', img: src.img || null,
+    level: viewLevel,
     x: 0, y: 0,
   };
   const p = findFreeCell(occ(t));
@@ -913,7 +968,8 @@ $('#art-all').addEventListener('click', () => {
 /* ---------- Список фігурок на карті ---------- */
 function renderTokenList() {
   const active = state.init.order[state.init.turn];
-  $('#token-list').innerHTML = state.tokens.map((t) => `
+  const others = state.tokens.filter((t) => (t.level ?? 0) !== viewLevel).length;
+  $('#token-list').innerHTML = state.tokens.filter((t) => (t.level ?? 0) === viewLevel).map((t) => `
     <li class="token-item ${t.id === selectedId ? 'selected' : ''} ${t.id === active && state.init.round ? 'active' : ''}" data-id="${t.id}">
       <img class="thumb" src="${views.get(t.id)?.thumb || ''}" alt="">
       <div class="ti-main">
@@ -934,7 +990,7 @@ function renderTokenList() {
         <button class="to-lib host-only" title="Зберегти в бібліотеку">📚</button>
         <button class="del host-only" title="Прибрати з карти">✖</button>
       </div>
-    </li>`).join('');
+    </li>`).join('') + (others ? `<li class="note">На інших поверхах: ${others} — перемикай поверхи внизу карти 🏰</li>` : '');
   $('#art-all').classList.toggle('hidden', !state.tokens.some((t) => !t.img));
 }
 
@@ -1204,6 +1260,376 @@ function toast(text, isErr = false) {
   toastTimer = setTimeout(() => { el.className = ''; }, 2200);
 }
 
+/* ================= 🏰 Поверхи ================= */
+// state.levels = [{ id, name, map }] — від нижнього поверху до верхнього; viewLevel — поверх, який бачимо зараз
+function addLevel(where) {
+  const b = computeMap(state.map);
+  const blank = {
+    theme: 'custom', base: b.theme === 'forest' ? 'dungeon' : b.theme, style: state.map.style,
+    width: b.width, height: b.height, seed: randomSeed(),
+    cells: new Array(b.width * b.height).fill(T.VOID), props: [], heights: null,
+    spawn: { x: b.width >> 1, y: b.height >> 1 },
+  };
+  if (where === 'below') {
+    const n = state.levels.filter((l) => /^Підвал/.test(l.name)).length;
+    state.levels.unshift({ id: uid(), name: n ? `Підвал ${n + 1}` : 'Підвал', map: blank });
+    state.tokens.forEach((t) => { t.level = (t.level ?? 0) + 1; });
+    viewLevel++;
+    state.level = viewLevel;
+    return 0;
+  }
+  state.levels.push({ id: uid(), name: `Поверх ${state.levels.length + 1}`, map: blank });
+  return state.levels.length - 1;
+}
+
+function renderLevels() {
+  const bar = $('#levels-bar');
+  if (!bar) return;
+  const host = net.role !== 'client';
+  const counts = state.levels.map((_, i) => state.tokens.filter((t) => (t.level ?? 0) === i).length);
+  // Зверху вниз: верхній поверх угорі, підвал унизу — як у будівлі
+  bar.innerHTML = `<span class="lv-title">🏰 Поверхи</span>
+    ${host ? '<button class="lv-add" data-where="above" title="Додати поверх над усіма">＋ поверх вище</button>' : ''}
+    ${state.levels.map((l, i) => `
+    <button class="lv ${i === viewLevel ? 'on' : ''}" data-i="${i}" title="${host ? 'Подвійний клік — перейменувати' : ''}">${esc(l.name)}${counts[i] ? ` <small>👤${counts[i]}</small>` : ''}</button>`).reverse().join('')}
+    ${host ? `<button class="lv-add" data-where="below" title="Додати підвал під усіма">＋ підвал</button>
+    ${state.levels.length > 1 ? '<button class="lv-del" title="Видалити поточний поверх">🗑 видалити</button>' : ''}` : ''}`;
+  bar.classList.toggle('single', state.levels.length < 2 && !host);
+}
+$('#levels-bar').addEventListener('click', async (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.classList.contains('lv')) return setViewLevel(+b.dataset.i);
+  if (net.role === 'client') return;
+  if (b.classList.contains('lv-add')) {
+    const i = addLevel(b.dataset.where);
+    await setViewLevel(i);
+    toast(`Додано «${state.levels[i].name}». Намалюй кімнати інструментами редактора й постав сходи 🪜`);
+    showTab('map');
+    return;
+  }
+  if (b.classList.contains('lv-del')) {
+    const lv = state.levels[viewLevel];
+    if (!confirm(`Видалити «${lv.name}»? Фігурки з нього перейдуть на сусідній поверх.`)) return;
+    const to = viewLevel > 0 ? viewLevel - 1 : 0;
+    state.levels.splice(viewLevel, 1);
+    state.tokens.forEach((t) => {
+      if ((t.level ?? 0) === viewLevel) t.level = to;
+      else if ((t.level ?? 0) > viewLevel) t.level--;
+    });
+    viewLevel = Math.min(to, state.levels.length - 1);
+    state.level = viewLevel;
+    state.map = state.levels[viewLevel].map;
+    await buildMap(false);
+    save();
+  }
+});
+$('#levels-bar').addEventListener('dblclick', (e) => {
+  const b = e.target.closest('.lv');
+  if (!b || net.role === 'client') return;
+  const lv = state.levels[+b.dataset.i];
+  const name = prompt('Назва поверху:', lv.name);
+  if (name?.trim()) { lv.name = name.trim().slice(0, 30); renderLevels(); save(); }
+});
+
+async function setViewLevel(i) {
+  i = clamp(i, 0, state.levels.length - 1);
+  state.levels[viewLevel].map = state.map;
+  viewLevel = i;
+  if (net.role !== 'client') state.level = i;
+  state.map = state.levels[i].map;
+  await buildMap(false);
+  syncMapForm();
+  save();
+}
+
+// Фігурки бачимо лише на поточному поверсі
+function syncLevelTokens() {
+  for (const t of state.tokens) {
+    const here = (t.level ?? 0) === viewLevel;
+    if (here && !views.has(t.id)) upsertTokenView(t);
+    else if (!here && views.has(t.id)) removeTokenView(t.id);
+  }
+  renderTokenList();
+}
+
+// Фігурка стала на сходи → переходить на поверх вище/нижче
+function checkStairs(t) {
+  const lm = state.levels[t.level ?? 0]?.map;
+  const st = lm?.props?.find((p) => p.type === 'stairs' && p.x >= t.x && p.x < t.x + occ(t) && p.y >= t.y && p.y < t.y + occ(t));
+  if (!st) return false;
+  const target = (t.level ?? 0) + (st.dir === 'down' ? -1 : 1);
+  if (target < 0 || target >= state.levels.length) {
+    toast('Ці сходи поки нікуди не ведуть — додай поверх 🏰', true);
+    return false;
+  }
+  t.level = target;
+  log(`🪜 ${esc(t.name)} ${st.dir === 'down' ? 'спускається на' : 'піднімається на'} «${esc(state.levels[target].name)}»`, 'info');
+  if (t.id === selectedId && net.role !== 'client') setViewLevel(target).then(() => selectToken(t.id));
+  else syncLevelTokens();
+  renderLevels();
+  save();
+  return true;
+}
+
+/* ================= ✏️ Редактор карти ================= */
+const MATERIALS = { [T.FLOOR]: 'Підлога', [T.WALL]: 'Стіна', [T.DOOR]: 'Двері', [T.WATER]: 'Вода / лава / лід', [T.GRASS]: 'Трава / сніг / пісок', [T.PATH]: 'Стежка', [T.VOID]: 'Скеля (порожнеча)' };
+fillSelect($('#edit-material'), Object.entries(MATERIALS));
+fillSelect($('#edit-gen-theme'), Object.entries(THEMES));
+const TOOL_HINTS = {
+  room: 'Кімната: тягни мишкою прямокутник — з\'явиться кімната зі стінами заданої висоти. Накладені кімнати з\'єднуються.',
+  paint: 'Пензель: тягни прямокутник — клітинки стануть обраним матеріалом.',
+  erase: 'Гумка: тягни прямокутник — усе в ньому зникне.',
+  door: 'Двері: клікни по стіні (або протягни вздовж стіни).',
+  height: 'Висота: клікни всередині кімнати — її стіни отримають задану висоту. Або протягни по стінах.',
+  gen: 'Згенерувати тут: тягни прямокутник від 8×8 — у ньому з\'явиться нова локація обраного типу.',
+  stairs: 'Сходи: клікни по клітинці — з\'являться сходи, а на сусідньому поверсі — вихід з них.',
+  resize: 'Розмір карти: тягни прямокутник нових меж (можна й за межі столу) — карта розшириться або обріжеться.',
+};
+let editTool = null;
+let editDrag = null;
+function setEditTool(tool) {
+  editTool = editTool === tool ? null : tool;
+  document.querySelectorAll('#edit-tools button').forEach((b) => b.classList.toggle('on', b.dataset.tool === editTool));
+  $('#edit-hint').textContent = editTool ? TOOL_HINTS[editTool] : 'Обери інструмент. Права кнопка миші — рухати камеру, колесо — зум.';
+  document.querySelectorAll('.edit-opt').forEach((el) => el.classList.toggle('hidden', !el.dataset.for.split(' ').includes(editTool)));
+  renderer.domElement.style.cursor = editTool ? 'crosshair' : '';
+  $('#stage').classList.toggle('editing', !!editTool);
+  if (!editTool) editPreview.visible = false;
+}
+$('#edit-tools').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-tool]');
+  if (b) setEditTool(b.dataset.tool);
+});
+
+// Прямокутник-підказка під мишкою
+const editPreview = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xffd54a, transparent: true, opacity: 0.3, depthTest: false }));
+editPreview.rotation.x = -Math.PI / 2;
+editPreview.renderOrder = 20;
+editPreview.visible = false;
+scene.add(editPreview);
+const TOOL_COLORS = { room: 0xffd54a, paint: 0x5fd0ff, erase: 0xff5a4a, door: 0xc98b2e, height: 0xb48cff, gen: 0x4cc45a, stairs: 0xffffff, resize: 0xff9a2e };
+
+function cellAt(e) {
+  setRay(e);
+  const p = new THREE.Vector3();
+  if (!raycaster.ray.intersectPlane(groundPlane, p)) return null;
+  return { x: Math.floor(p.x + map.width / 2), y: Math.floor(p.z + map.height / 2) };
+}
+function editRect() {
+  const { a, b } = editDrag;
+  return { x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) };
+}
+function showEditPreview() {
+  const r = editRect();
+  const w = r.x1 - r.x0 + 1, h = r.y1 - r.y0 + 1;
+  editPreview.scale.set(w, h, 1);
+  editPreview.position.set(r.x0 + w / 2 - map.width / 2, 0.06 + (map.heights ? 0 : 0), r.y0 + h / 2 - map.height / 2);
+  editPreview.material.color.setHex(TOOL_COLORS[editTool] || 0xffffff);
+  editPreview.visible = true;
+}
+
+// Карта, згенерована за зерном/планом ШІ, перетворюється на "намальовану" — тепер її можна змінювати по клітинці
+function materializeLevel(i) {
+  const lv = state.levels[i];
+  const m = i === viewLevel ? state.map : lv.map;
+  if (m.cells) return m;
+  if (m.theme === 'image') return null;
+  const b = computeMap(m);
+  const mm = {
+    theme: 'custom', base: b.theme, style: m.style, width: b.width, height: b.height, seed: b.seed,
+    cells: Array.from(b.cells), props: structuredClone(b.props), spawn: { ...b.spawn }, heights: null,
+    layout: m.layout, prompt: m.prompt,
+  };
+  lv.map = mm;
+  if (i === viewLevel) state.map = mm;
+  return mm;
+}
+const outsideOf = (m) => (m.base === 'forest' || m.base === 'tavern' ? T.GRASS : T.VOID);
+const inRect = (p, r) => p.x + (p.w || 1) - 1 >= r.x0 && p.x <= r.x1 && p.y + (p.h || 1) - 1 >= r.y0 && p.y <= r.y1;
+function setH(m, i, v) {
+  if (!v && !m.heights) return;
+  if (!m.heights) m.heights = new Array(m.width * m.height).fill(0);
+  m.heights[i] = v;
+}
+// Порожнеча поруч із підлогою стає стіною; самотні стіни без підлоги поруч — знову порожнечею
+function autoWalls(m) {
+  if (outsideOf(m) !== T.VOID) return;
+  const { width: w, height: h, cells } = m;
+  const open = (t) => t === T.FLOOR || t === T.DOOR || t === T.WATER || t === T.PATH || t === T.GRASS;
+  const near = (x, y) => {
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+      const xx = x + i, yy = y + j;
+      if ((i || j) && xx >= 0 && yy >= 0 && xx < w && yy < h && open(cells[yy * w + xx])) return true;
+    }
+    return false;
+  };
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    if (cells[i] === T.VOID && near(x, y)) cells[i] = T.WALL;
+    else if (cells[i] === T.WALL && !near(x, y)) { cells[i] = T.VOID; setH(m, i, 0); }
+  }
+}
+
+async function applyEdit(tool, r) {
+  if (tool === 'resize') return resizeAll(r);
+  const m = materializeLevel(viewLevel);
+  if (!m) return toast('Карту-картинку редагувати не можна — згенеруй або намалюй свою', true);
+  const W = m.width, H = m.height;
+  const c = { x0: clamp(r.x0, 0, W - 1), y0: clamp(r.y0, 0, H - 1), x1: clamp(r.x1, 0, W - 1), y1: clamp(r.y1, 0, H - 1) };
+  const each = (fn) => { for (let y = c.y0; y <= c.y1; y++) for (let x = c.x0; x <= c.x1; x++) fn(x, y, y * W + x); };
+  const roomH = clamp(parseFloat($('#edit-height').value) || 1, 0.2, 4);
+  const cw = c.x1 - c.x0 + 1, ch = c.y1 - c.y0 + 1;
+
+  if (tool === 'room') {
+    if (cw < 3 || ch < 3) return toast('Кімната має бути щонайменше 3×3 клітинки', true);
+    each((x, y, i) => {
+      const border = x === c.x0 || x === c.x1 || y === c.y0 || y === c.y1;
+      if (!border) { m.cells[i] = T.FLOOR; setH(m, i, 0); return; }
+      if (m.cells[i] === T.FLOOR || m.cells[i] === T.DOOR) return; // накладена кімната — лишаємо прохід
+      m.cells[i] = T.WALL;
+      setH(m, i, roomH);
+    });
+    m.props = m.props.filter((p) => !(inRect(p, c) && m.cells[p.y * W + p.x] === T.WALL));
+    autoWalls(m);
+  } else if (tool === 'paint') {
+    const mat = +$('#edit-material').value;
+    each((x, y, i) => { m.cells[i] = mat; setH(m, i, mat === T.WALL ? roomH : 0); });
+    if (mat === T.WALL || mat === T.VOID) m.props = m.props.filter((p) => !inRect(p, c));
+    autoWalls(m);
+  } else if (tool === 'erase') {
+    const base = outsideOf(m);
+    each((x, y, i) => { m.cells[i] = base; setH(m, i, 0); });
+    m.props = m.props.filter((p) => !inRect(p, c));
+    autoWalls(m);
+  } else if (tool === 'door') {
+    let n = 0;
+    each((x, y, i) => { if (m.cells[i] === T.WALL) { m.cells[i] = T.DOOR; setH(m, i, 0); n++; } });
+    if (!n) return toast('Двері ставляться на стіну', true);
+  } else if (tool === 'height') {
+    const start = m.cells[c.y0 * W + c.x0];
+    if (cw === 1 && ch === 1 && WALKABLE.has(start)) {
+      // Заливка кімнати від точки кліку й підняття стін навколо неї
+      const seen = new Uint8Array(W * H), stack = [c.y0 * W + c.x0];
+      seen[stack[0]] = 1;
+      let count = 0;
+      while (stack.length && count < 5000) {
+        const p = stack.pop(); count++;
+        const x = p % W, y = (p / W) | 0;
+        for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) {
+          const xx = x + k, yy = y + j;
+          if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+          const q = yy * W + xx;
+          if (seen[q]) continue;
+          seen[q] = 1;
+          if (m.cells[q] === T.WALL) setH(m, q, roomH);
+          else if (m.cells[q] === T.FLOOR && Math.abs(j) + Math.abs(k) === 1) stack.push(q);
+          else seen[q] = 0;
+        }
+      }
+    } else {
+      each((x, y, i) => { if (m.cells[i] === T.WALL) setH(m, i, roomH); });
+    }
+  } else if (tool === 'gen') {
+    if (cw < 8 || ch < 8) return toast('Для генерації потрібна область щонайменше 8×8', true);
+    const sub = generateMap({ width: cw, height: ch, theme: $('#edit-gen-theme').value, seed: randomSeed() });
+    each((x, y, i) => { m.cells[i] = sub.cells[(y - c.y0) * sub.width + (x - c.x0)]; setH(m, i, 0); });
+    m.props = m.props.filter((p) => !inRect(p, c));
+    for (const p of sub.props) if (p.x < cw && p.y < ch) m.props.push({ ...p, x: p.x + c.x0, y: p.y + c.y0 });
+    autoWalls(m);
+  } else if (tool === 'stairs') {
+    const dir = $('#edit-stairs-dir').value;
+    placeStairs(m, c.x0, c.y0, dir);
+  }
+  await buildMap(false);
+  save();
+}
+
+function placeStairs(m, x, y, dir) {
+  const W = m.width;
+  const putStairs = (mm, d) => {
+    const i = y * mm.width + x;
+    if (mm.cells[i] !== T.FLOOR && mm.cells[i] !== T.PATH && mm.cells[i] !== T.GRASS) mm.cells[i] = T.FLOOR;
+    setH(mm, i, 0);
+    mm.props = mm.props.filter((p) => !inRect(p, { x0: x, y0: y, x1: x, y1: y }));
+    mm.props.push({ type: 'stairs', x, y, dir: d });
+  };
+  putStairs(m, dir);
+  autoWalls(m);
+  // Сусідній поверх: створюємо, якщо його немає, і робимо там вихід зі сходів
+  let target = viewLevel + (dir === 'down' ? -1 : 1);
+  if (target < 0 || target >= state.levels.length) {
+    target = addLevel(dir === 'down' ? 'below' : 'above');
+    toast(`Створено «${state.levels[target].name}» — сходи ведуть туди`);
+  }
+  const tm = materializeLevel(target);
+  if (!tm || x >= tm.width || y >= tm.height) return toast('На сусідньому поверсі немає місця для виходу', true);
+  // Невеликий майданчик навколо виходу, якщо там суцільна скеля
+  for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) {
+    const xx = x + k, yy = y + j;
+    if (xx < 0 || yy < 0 || xx >= tm.width || yy >= tm.height) continue;
+    const q = yy * tm.width + xx;
+    if (tm.cells[q] === T.VOID || tm.cells[q] === T.WALL) tm.cells[q] = T.FLOOR;
+  }
+  putStairs(tm, dir === 'down' ? 'up' : 'down');
+  autoWalls(tm);
+  renderLevels();
+  void W;
+}
+
+// Зміна розміру карти — однаково для всіх поверхів, щоб сходи лишались один над одним
+async function resizeAll(r) {
+  const nw = clamp(r.x1 - r.x0 + 1, 6, 120), nh = clamp(r.y1 - r.y0 + 1, 6, 120);
+  if (r.x1 - r.x0 + 1 < 6 || r.y1 - r.y0 + 1 < 6) return toast('Карта має бути щонайменше 6×6', true);
+  const maps = state.levels.map((_, i) => materializeLevel(i));
+  if (maps.some((m) => !m)) return toast('Карту-картинку не можна змінювати за розміром', true);
+  for (const m of maps) {
+    const base = outsideOf(m);
+    const cells = new Array(nw * nh).fill(base);
+    const heights = m.heights ? new Array(nw * nh).fill(0) : null;
+    for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) {
+      const ox = x + r.x0, oy = y + r.y0;
+      if (ox < 0 || oy < 0 || ox >= m.width || oy >= m.height) continue;
+      cells[y * nw + x] = m.cells[oy * m.width + ox];
+      if (heights) heights[y * nw + x] = m.heights[oy * m.width + ox];
+    }
+    m.props = m.props.map((p) => ({ ...p, x: p.x - r.x0, y: p.y - r.y0 })).filter((p) => p.x >= 0 && p.y >= 0 && p.x + (p.w || 1) <= nw && p.y + (p.h || 1) <= nh);
+    m.spawn = { x: clamp((m.spawn?.x ?? 0) - r.x0, 0, nw - 1), y: clamp((m.spawn?.y ?? 0) - r.y0, 0, nh - 1) };
+    if (m.layout?.areas) m.layout = { ...m.layout, areas: m.layout.areas.map((a) => ({ ...a, x: a.x - r.x0, y: a.y - r.y0 })) };
+    Object.assign(m, { width: nw, height: nh, cells, heights });
+    autoWalls(m);
+  }
+  for (const t of state.tokens) {
+    t.x = clamp(t.x - r.x0, 0, nw - occ(t));
+    t.y = clamp(t.y - r.y0, 0, nh - occ(t));
+  }
+  await buildMap(false);
+  syncMapForm();
+  toast(`Новий розмір карти: ${nw}×${nh}`);
+  save();
+}
+
+/* ================= 🎨 Стилі оформлення ================= */
+fillSelect($('#art-style'), Object.entries(ART_STYLES).map(([k, v]) => [k, v.label]));
+$('#art-style').value = getArtStyle();
+$('#art-style').addEventListener('change', (e) => setArtStyle(e.target.value));
+fillSelect($('#map-style'), Object.entries(MAP_STYLES));
+$('#map-style').addEventListener('change', async (e) => {
+  state.style = e.target.value;
+  state.map.style = e.target.value;
+  await buildMap(false);
+  save();
+});
+function applyStyleLight(style) {
+  const L = STYLE_LIGHT[style] || STYLE_LIGHT.classic;
+  scene.background.setHex(L.bg);
+  hemi.color.setHex(L.sky);
+  hemi.groundColor.setHex(L.ground);
+  hemi.intensity = L.hemi;
+  sun.color.setHex(L.sun);
+  sun.intensity = L.sunInt;
+}
+
 /* ================= Інтерфейс: карта ================= */
 function syncMapForm() {
   const m = state.map;
@@ -1215,6 +1641,7 @@ function syncMapForm() {
   $('#wall-h').value = state.wallHeight;
   $('#grid-toggle').checked = state.grid;
   $('#props3d-toggle').checked = state.props3d !== false;
+  $('#map-style').value = m.style || 'classic';
 }
 
 $('#map-seed-rand').addEventListener('click', () => { $('#map-seed').value = randomSeed(); });
@@ -1226,6 +1653,7 @@ $('#map-generate').addEventListener('click', async () => {
     height: parseInt($('#map-h').value, 10) || 20,
     seed,
     image: null,
+    style: $('#map-style').value,
   };
   await buildMap(true);
   relocateTokens();
@@ -1256,7 +1684,7 @@ $('#map-image').addEventListener('change', async (e) => {
     const { dataURL, w, h } = await fileToDataURL(f, 4096, 'image/jpeg', 0.88);
     const width = clamp(parseInt($('#map-w').value, 10) || 30, 8, 80);
     const height = clamp(Math.round((width * h) / w), 4, 80);
-    state.map = { theme: 'image', width, height, seed: '', image: dataURL };
+    state.map = { theme: 'image', width, height, seed: '', image: dataURL, style: $('#map-style').value };
     await buildMap(true);
     syncMapForm();
     log(`🖼️ Завантажено карту-картинку ${width}×${height}`, 'info');
@@ -1274,6 +1702,7 @@ document.querySelectorAll('#cam-bar button').forEach((b) => b.addEventListener('
 window.addEventListener('keydown', (e) => {
   if (e.target.closest('input, select, textarea')) return;
   const k = e.key.toLowerCase();
+  if (e.key === 'Escape' && editTool) { setEditTool(editTool); return; }
   if (k === 'q' || k === 'й') rotateView(-45);
   else if (k === 'e' || k === 'у') rotateView(45);
   else if (k === 't' || k === 'е') setView('top');
@@ -1306,6 +1735,9 @@ $('#scene-new').addEventListener('click', async () => {
 async function loadScene(s) {
   [...views.keys()].forEach(removeTokenView);
   state = s;
+  ensureLevels(state);
+  viewLevel = state.level;
+  state.map = state.levels[viewLevel].map;
   selectedId = null;
   syncMapForm();
   await buildMap(true);
@@ -1514,6 +1946,7 @@ function packState(peerId) {
     state: {
       ...state,
       map: { ...state.map, image: pack(state.map.image) },
+      levels: state.levels.map((l) => ({ ...l, map: { ...l.map, image: pack(l.map.image) } })),
       tokens: state.tokens.map((t) => ({ ...t, img: pack(t.img) })),
       players: net.players,
       hostName: net.name,
@@ -1554,6 +1987,7 @@ function onClientMessage(id, name, msg) {
     t.y = clamp(msg.y | 0, 0, map.height - occ(t));
     views.get(t.id)?.target.copy(tokenWorld(t));
     net.broadcast({ t: 'move', id: t.id, x: t.x, y: t.y }, id);
+    checkStairs(t);
     save();
   } else if (msg.t === 'roll') {
     log(cleanLogHtml(msg.html), ['crit', 'fail'].includes(msg.cls) ? msg.cls : '', id);
@@ -1609,12 +2043,20 @@ async function applyRemoteState(s) {
   const unpack = (v) => (typeof v === 'string' && v.startsWith('#') ? assetCache.get(v) || null : v);
   remotePlayers = s.players || [];
   remoteHostName = s.hostName || '';
-  s.map.image = unpack(s.map.image);
   s.tokens.forEach((t) => { t.img = unpack(t.img); });
   s.props3d = localProps3d;
   delete s.players;
   delete s.hostName;
-  const sig = JSON.stringify([s.map.theme, s.map.width, s.map.height, s.map.seed, s.map.layout?.name, s.map.layout?.areas?.length, s.map.image ? hashStr(s.map.image) : '']);
+  if (Array.isArray(s.levels)) s.levels.forEach((l) => { l.map.image = unpack(l.map.image); });
+  else s.map.image = unpack(s.map.image);
+  ensureLevels(s);
+  // Гравець бачить поверх, де стоїть його герой; інакше — той, що обрав сам
+  const mine = s.tokens.find((t) => t.owner && t.owner === net.name);
+  viewLevel = clamp(mine ? mine.level : viewLevel, 0, s.levels.length - 1);
+  s.map = s.levels[viewLevel].map;
+  const m = s.map;
+  const sig = JSON.stringify([viewLevel, m.theme, m.width, m.height, m.seed, m.style, m.layout?.name, m.layout?.areas?.length,
+    m.image ? hashStr(m.image) : '', m.cells ? hashStr(JSON.stringify([m.cells, m.props, m.heights])) : '']);
   state = { ...defaultState(), ...s };
   if (sig !== remoteSig) {
     const first = !remoteSig;
@@ -1635,6 +2077,8 @@ async function applyRemoteState(s) {
       views.get(t.id).target.copy(tokenWorld(t));
     }
   }
+  syncLevelTokens();
+  renderLevels();
   if (selectedId && !getToken(selectedId)) selectedId = null;
   renderInit();
   renderNet();
