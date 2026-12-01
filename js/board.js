@@ -50,6 +50,7 @@ export class Board {
   build(map, image = null) {
     this.clear();
     this.map = map;
+    this.propObjects = []; // 3D-предмети й дерева (туман війни ховає їх у нерозвіданому)
     const { width: w, height: h } = map;
 
     const tex = image ? new THREE.Texture(image) : new THREE.CanvasTexture(renderMapCanvas(map, { skip3d: this.props3d ? PROP3D : null }).canvas);
@@ -103,7 +104,7 @@ export class Board {
 
     // 3D-предмети
     if (this.props3d) {
-      buildProps3D(map, this.group);
+      this.propObjects = buildProps3D(map, this.group).children;
       return;
     }
 
@@ -117,6 +118,8 @@ export class Board {
         const hgt = p.s || 2.2;
         s.scale.set((hgt * 256) / 384, hgt, 1);
         s.position.set(p.x - w / 2 + 0.5, 0, p.y - h / 2 + 0.5);
+        s.userData.cell = { x: p.x, y: p.y, w: 1, h: 1 };
+        this.propObjects.push(s);
         this.group.add(s);
       }
     }

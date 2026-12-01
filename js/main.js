@@ -10,6 +10,7 @@ import * as store from './storage.js';
 import { ART_AIS, ART_STYLES, getArtStyle, setArtStyle, paintCharacter, smartCutout, recutDataURL } from './art.js';
 import { libAll, libPut, libDelete, mapsList, mapGet, mapPut, mapDelete } from './library.js';
 import { Net, hashStr } from './net.js';
+import { FogLayer, computeVisible, emptyExplored, mergeExplored, setExploredRect } from './fog.js';
 
 const $ = (s) => document.querySelector(s);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -117,6 +118,7 @@ function defaultState() {
     grid: true,
     tokens: [],
     init: { order: [], turn: 0, round: 0 },
+    fog: { on: false, auto: true, radius: 12 },
   };
 }
 let state = store.load() || defaultState();
@@ -209,6 +211,7 @@ async function buildMap(resetCamera) {
   controls.maxDistance = fitDistance() * 2.5;
   if (resetCamera) setView('reset', true);
   renderLore();
+  fogRev++;
 }
 
 // Після зміни карти переносимо всіх персонажів на вільні прохідні клітинки
@@ -403,6 +406,7 @@ async function applyLayout(layout, { description, width, height }, info) {
     if (state.init.turn >= state.init.order.length) state.init.turn = 0;
     if (!state.init.order.length) state.init.round = 0;
     state.map = { theme: 'ai', width, height, seed: '', image: null, layout, prompt: description, style: $('#map-style').value };
+    resetFog();
     await buildMap(true);
     relocateTokens();
     let added = 0;
@@ -517,6 +521,7 @@ async function upsertTokenView(t) {
   group.position.copy(target);
   tokenGroup.add(group);
   views.set(t.id, { group, sprite, base, ring, label, target, thumb: canvas.toDataURL() });
+  fogRev++;
   renderTokenList();
 }
 
@@ -540,7 +545,7 @@ function refreshLabel(t) {
 
 function pickToken(raycaster) {
   const objs = [];
-  views.forEach((v) => objs.push(v.sprite, v.base));
+  views.forEach((v) => { if (v.group.visible) objs.push(v.sprite, v.base); });
   const hit = raycaster.intersectObjects(objs, false)[0];
   return hit ? hit.object.userData.tokenId : null;
 }
@@ -969,7 +974,7 @@ $('#art-all').addEventListener('click', () => {
 function renderTokenList() {
   const active = state.init.order[state.init.turn];
   const others = state.tokens.filter((t) => (t.level ?? 0) !== viewLevel).length;
-  $('#token-list').innerHTML = state.tokens.filter((t) => (t.level ?? 0) === viewLevel).map((t) => `
+  $('#token-list').innerHTML = state.tokens.filter((t) => (t.level ?? 0) === viewLevel && (net.role !== 'client' || tokenSeen(t))).map((t) => `
     <li class="token-item ${t.id === selectedId ? 'selected' : ''} ${t.id === active && state.init.round ? 'active' : ''}" data-id="${t.id}">
       <img class="thumb" src="${views.get(t.id)?.thumb || ''}" alt="">
       <div class="ti-main">
@@ -1385,6 +1390,8 @@ const TOOL_HINTS = {
   gen: 'Згенерувати тут: тягни прямокутник від 8×8 — у ньому з\'явиться нова локація обраного типу.',
   stairs: 'Сходи: клікни по клітинці — з\'являться сходи, а на сусідньому поверсі — вихід з них.',
   resize: 'Розмір карти: тягни прямокутник нових меж (можна й за межі столу) — карта розшириться або обріжеться.',
+  reveal: 'Відкрити туман: тягни прямокутник — гравці побачать цю частину карти.',
+  hide: 'Сховати в туман: тягни прямокутник — ця частина знову стане нерозвіданою.',
 };
 let editTool = null;
 let editDrag = null;
@@ -1408,7 +1415,7 @@ editPreview.rotation.x = -Math.PI / 2;
 editPreview.renderOrder = 20;
 editPreview.visible = false;
 scene.add(editPreview);
-const TOOL_COLORS = { room: 0xffd54a, paint: 0x5fd0ff, erase: 0xff5a4a, door: 0xc98b2e, height: 0xb48cff, gen: 0x4cc45a, stairs: 0xffffff, resize: 0xff9a2e };
+const TOOL_COLORS = { room: 0xffd54a, paint: 0x5fd0ff, erase: 0xff5a4a, door: 0xc98b2e, height: 0xb48cff, gen: 0x4cc45a, stairs: 0xffffff, resize: 0xff9a2e, reveal: 0x9fe3ff, hide: 0x223366 };
 
 function cellAt(e) {
   setRay(e);
@@ -1473,6 +1480,7 @@ function autoWalls(m) {
 
 async function applyEdit(tool, r) {
   if (tool === 'resize') return resizeAll(r);
+  if (tool === 'reveal' || tool === 'hide') return fogRect(r, tool === 'reveal');
   const m = materializeLevel(viewLevel);
   if (!m) return toast('Карту-картинку редагувати не можна — згенеруй або намалюй свою', true);
   const W = m.width, H = m.height;
@@ -1583,6 +1591,16 @@ async function resizeAll(r) {
   if (r.x1 - r.x0 + 1 < 6 || r.y1 - r.y0 + 1 < 6) return toast('Карта має бути щонайменше 6×6', true);
   const maps = state.levels.map((_, i) => materializeLevel(i));
   if (maps.some((m) => !m)) return toast('Карту-картинку не можна змінювати за розміром', true);
+  state.levels.forEach((lv, li) => {
+    const m = maps[li], ex = lv.explored;
+    if (typeof ex !== 'string' || ex.length !== m.width * m.height) { delete lv.explored; return; }
+    const a = emptyExplored(nw, nh).split('');
+    for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) {
+      const ox = x + r.x0, oy = y + r.y0;
+      if (ox >= 0 && oy >= 0 && ox < m.width && oy < m.height) a[y * nw + x] = ex[oy * m.width + ox];
+    }
+    lv.explored = a.join('');
+  });
   for (const m of maps) {
     const base = outsideOf(m);
     const cells = new Array(nw * nh).fill(base);
@@ -1608,6 +1626,154 @@ async function resizeAll(r) {
   toast(`Новий розмір карти: ${nw}×${nh}`);
   save();
 }
+
+/* ================= 🌫️ Туман війни ================= */
+// state.fog = { on, auto, radius }; розвідане — у state.levels[i].explored ('0'/'1' на клітинку)
+const fog = new FogLayer(scene);
+let fogRev = 0;          // лічильник змін, після яких туман треба перемалювати
+let lastFogSig = '';
+let fogPreview = false;  // майстер дивиться на карту очима гравців
+let fogVis = null;       // що герої бачать просто зараз на поточному поверсі
+const isHero = (t) => t.kind === 'hero' || !!t.owner;
+const fogOn = () => !!state.fog?.on && !!map;
+const fogSrc = (t) => ({ x: t.x, y: t.y, s: occ(t) });
+
+// Клітинки будь-якого поверху (для поверху, якого зараз не видно на екрані, рахуємо окремо)
+const gridCache = new WeakMap();
+function levelGrid(i) {
+  if (i === viewLevel) return map;
+  const m = state.levels[i].map;
+  if (m.cells) return computeMap(m);
+  if (!gridCache.has(m)) {
+    gridCache.set(m, m.theme === 'image'
+      ? { width: m.width, height: m.height, cells: new Array(m.width * m.height).fill(T.FLOOR) }
+      : computeMap({ ...m }));
+  }
+  return gridCache.get(m);
+}
+function ensureExplored(lv, g) {
+  if (typeof lv.explored !== 'string' || lv.explored.length !== g.width * g.height) lv.explored = emptyExplored(g.width, g.height);
+  return lv.explored;
+}
+function resetFog(i = viewLevel) { delete state.levels[i].explored; fogRev++; }
+function fogHeight() {
+  let h = Math.max(state.wallHeight || 0, ...(map.heights || [0])) + 0.06;
+  if (map.props.some((p) => p.type === 'tree')) h = Math.max(h, 2.6);
+  return Math.max(h, 1.25);
+}
+function tokenSeen(t) {
+  if (!fogOn() || isHero(t) || !fogVis || (t.level ?? 0) !== viewLevel) return true;
+  const s = occ(t);
+  for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) if (fogVis[(t.y + j) * map.width + t.x + i]) return true;
+  return false;
+}
+function fogSignature() {
+  if (!state.fog?.on) return 'off';
+  const f = state.fog;
+  return `${fogRev}|${viewLevel}|${fogPreview}|${net.role}|${f.auto}|${f.radius}|` + state.tokens.map((t) => `${t.x},${t.y},${t.level},${isHero(t) ? 1 : 0}`).join(';');
+}
+
+let fogHiddenSig = '';
+function refreshFog() {
+  if (!fogOn()) {
+    fog.hide();
+    fogVis = null;
+    for (const o of board.propObjects || []) o.visible = true;
+    views.forEach((v) => { v.group.visible = true; });
+    if (fogHiddenSig) { fogHiddenSig = ''; renderTokenList(); }
+    return;
+  }
+  const f = state.fog, radius = clamp(f.radius || 12, 1, 60);
+  const host = net.role !== 'client';
+  const heroesOn = (i) => state.tokens.filter((t) => isHero(t) && (t.level ?? 0) === i);
+  // Майстер записує все, що герої побачили, на всіх поверхах — це зберігається й іде гравцям
+  let changed = false;
+  if (host && f.auto !== false) {
+    state.levels.forEach((lv, i) => {
+      const hs = heroesOn(i);
+      if (!hs.length) return;
+      const g = levelGrid(i);
+      const ex = ensureExplored(lv, g);
+      const nx = mergeExplored(ex, computeVisible(g, hs.map(fogSrc), radius));
+      if (nx !== ex) { lv.explored = nx; changed = true; }
+    });
+  }
+  let shown = ensureExplored(state.levels[viewLevel], map);
+  if (f.auto !== false) {
+    fogVis = computeVisible(map, heroesOn(viewLevel).map(fogSrc), radius);
+    if (!host) shown = mergeExplored(shown, fogVis); // у гравця відкривається одразу, не чекаючи майстра
+  } else {
+    // Лише ручний режим: усе, що відкрив майстер, видно повністю
+    fogVis = Uint8Array.from(shown, (c) => (c === '1' ? 1 : 0));
+  }
+  fog.update(map, shown, fogVis, { dm: host && !fogPreview, height: fogHeight() });
+  const reveal = host && !fogPreview;
+  // Предмети в нерозвіданих клітинках гравцям не показуємо (вони вищі за завісу туману)
+  for (const o of board.propObjects || []) {
+    const c = o.userData.cell;
+    let seen = reveal;
+    for (let j = 0; !seen && j < c.h; j++) for (let i = 0; !seen && i < c.w; i++) {
+      const k = (c.y + j) * map.width + c.x + i;
+      seen = shown[k] === '1' || !!fogVis[k];
+    }
+    o.visible = seen;
+  }
+  const hidden = [];
+  views.forEach((v, id) => {
+    const t = getToken(id);
+    v.group.visible = reveal || !t || tokenSeen(t);
+    if (!v.group.visible) hidden.push(id);
+  });
+  const hs = hidden.join(',');
+  if (hs !== fogHiddenSig) { fogHiddenSig = hs; if (!host) renderTokenList(); }
+  if (changed) save();
+}
+
+function fogRect(r, reveal) {
+  const W = map.width, H = map.height;
+  const c = { x0: clamp(r.x0, 0, W - 1), y0: clamp(r.y0, 0, H - 1), x1: clamp(r.x1, 0, W - 1), y1: clamp(r.y1, 0, H - 1) };
+  const lv = state.levels[viewLevel];
+  lv.explored = setExploredRect(ensureExplored(lv, map), W, c, reveal);
+  if (!state.fog?.on) toast('Туман війни вимкнено — увімкни його в панелі «🌫️ Туман війни»');
+  fogRev++;
+  save();
+}
+
+function syncFogForm() {
+  const f = state.fog || {};
+  const r = f.radius || 12;
+  $('#fog-on').checked = !!f.on;
+  $('#fog-auto').checked = f.auto !== false;
+  $('#fog-radius').value = r;
+  $('#fog-radius-val').textContent = `${r} кл. (${r * 5} фт)`;
+  $('#fog-preview').checked = fogPreview;
+  $('#fog-opts').classList.toggle('hidden', !f.on);
+}
+function setFog(patch) {
+  state.fog = { on: false, auto: true, radius: 12, ...state.fog, ...patch };
+  syncFogForm();
+  fogRev++;
+  save();
+}
+$('#fog-on').addEventListener('change', (e) => {
+  setFog({ on: e.target.checked });
+  if (e.target.checked && !state.tokens.some(isHero)) toast('Туман увімкнено. Карту відкривають фігурки типу «Герой» або ті, що мають гравця 🧝');
+});
+$('#fog-auto').addEventListener('change', (e) => setFog({ auto: e.target.checked }));
+$('#fog-radius').addEventListener('input', (e) => setFog({ radius: parseInt(e.target.value, 10) || 12 }));
+$('#fog-preview').addEventListener('change', (e) => { fogPreview = e.target.checked; fogRev++; });
+$('#fog-reveal-all').addEventListener('click', () => {
+  const lv = state.levels[viewLevel];
+  lv.explored = '1'.repeat(map.width * map.height);
+  fogRev++;
+  save();
+  toast(`«${lv.name}» повністю відкрито`);
+});
+$('#fog-reset').addEventListener('click', () => {
+  if (!confirm('Знову сховати весь поточний поверх у туман?')) return;
+  resetFog();
+  save();
+});
 
 /* ================= 🎨 Стилі оформлення ================= */
 fillSelect($('#art-style'), Object.entries(ART_STYLES).map(([k, v]) => [k, v.label]));
@@ -1642,6 +1808,7 @@ function syncMapForm() {
   $('#grid-toggle').checked = state.grid;
   $('#props3d-toggle').checked = state.props3d !== false;
   $('#map-style').value = m.style || 'classic';
+  syncFogForm();
 }
 
 $('#map-seed-rand').addEventListener('click', () => { $('#map-seed').value = randomSeed(); });
@@ -1655,6 +1822,7 @@ $('#map-generate').addEventListener('click', async () => {
     image: null,
     style: $('#map-style').value,
   };
+  resetFog();
   await buildMap(true);
   relocateTokens();
   syncMapForm();
@@ -1685,6 +1853,7 @@ $('#map-image').addEventListener('change', async (e) => {
     const width = clamp(parseInt($('#map-w').value, 10) || 30, 8, 80);
     const height = clamp(Math.round((width * h) / w), 4, 80);
     state.map = { theme: 'image', width, height, seed: '', image: dataURL, style: $('#map-style').value };
+    resetFog();
     await buildMap(true);
     syncMapForm();
     log(`🖼️ Завантажено карту-картинку ${width}×${height}`, 'info');
@@ -1765,6 +1934,8 @@ renderer.setAnimationLoop(() => {
     // Вибрана фігурка злегка "підстрибує"
     v.sprite.position.y = sel ? Math.abs(Math.sin(time * 4)) * 0.08 : 0;
   });
+  const fs = fogSignature();
+  if (fs !== lastFogSig) { lastFogSig = fs; refreshFog(); }
   controls.update();
   renderer.render(scene, camera);
 });
@@ -1988,6 +2159,7 @@ function onClientMessage(id, name, msg) {
     views.get(t.id)?.target.copy(tokenWorld(t));
     net.broadcast({ t: 'move', id: t.id, x: t.x, y: t.y }, id);
     checkStairs(t);
+    refreshFog(); // розвідане записуємо одразу, навіть якщо вкладка майстра у фоні
     save();
   } else if (msg.t === 'roll') {
     log(cleanLogHtml(msg.html), ['crit', 'fail'].includes(msg.cls) ? msg.cls : '', id);
@@ -2082,6 +2254,7 @@ async function applyRemoteState(s) {
   if (selectedId && !getToken(selectedId)) selectedId = null;
   renderInit();
   renderNet();
+  fogRev++;
 }
 
 async function joinRoom(code) {

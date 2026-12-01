@@ -306,6 +306,7 @@ export function buildProps3D(map, parent, { maxLights = 6 } = {}) {
     const o = make(p);
     const w = p.w || 1, h = p.h || 1;
     o.position.set(p.x + w / 2 - map.width / 2, 0, p.y + h / 2 - map.height / 2);
+    o.userData.cell = { x: p.x, y: p.y, w, h }; // для туману війни
     // Легкий випадковий поворот, щоб усе не стояло "по лінійці" (крім довгих меблів)
     if (!o.userData.noRandomTurn && (!['table', 'counter', 'altar', 'bed', 'chair', 'log', 'fireplace', 'stove'].includes(p.type) || (p.type === 'table' && w === 1 && h === 1))) {
       o.rotation.y += hash(p.x, p.y, 42) * Math.PI * 2;
