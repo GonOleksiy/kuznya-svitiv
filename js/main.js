@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { generateMap, layoutToMap, T, WALKABLE, THEMES } from './mapgen.js';
 import { PROVIDERS, FREE_AIS, getEnabled, setEnabled, generateLayout, getApiKey, setApiKey, buildChatPrompt, parseLayoutText } from './ai.js';
 import { Board } from './board.js';
+import { loadPropModels } from './props3d.js';
 import { MAP_STYLES, STYLE_LIGHT } from './maprender.js';
 import { ICONS, SIZES, KINDS, drawFigure, drawFromImage, drawLabel } from './tokens.js';
 import { rollFormula, describeRoll } from './dice.js';
@@ -2895,6 +2896,8 @@ try { setDiceCollapsed(localStorage.getItem(DICE_KEY) === '1'); } catch { /* н�
 
 /* ================= Старт ================= */
 syncMapForm();
+// Моделі з Blender вантажаться у фоні; щойно готові — перебудовуємо карту з ними
+loadPropModels().then((ok) => { if (ok && board.props3d) buildMap(false); });
 await buildMap(true);
 state.tokens.forEach(upsertTokenView);
 renderInit();

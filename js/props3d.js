@@ -1,6 +1,35 @@
 // Низькополігональні 3D-предмети для карти, зібрані з простих фігур Three.js.
 // 1 одиниця = 1 клітинка (5 футів). Усі геометрії й матеріали спільні — так швидше.
+// Детальніші моделі (дерева, каміння, бочки, колодязь…) зроблені в Blender: assets/models/props.glb
+// (генерує tools/make_models.py). Поки файл не завантажився або якщо не вдалося — малюємо прості фігури нижче.
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const MODELS_URL = new URL(`../assets/models/props.glb${new URL(import.meta.url).search}`, import.meta.url).href;
+let models = null;      // назва → геометрія
+let modelsLoading = null;
+const VCOL = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
+VCOL.userData.shared = true;
+
+export function loadPropModels() {
+  if (!modelsLoading) {
+    modelsLoading = new GLTFLoader().loadAsync(MODELS_URL).then((gltf) => {
+      const m = new Map();
+      gltf.scene.traverse((o) => {
+        if (!o.isMesh) return;
+        o.geometry.userData.shared = true;
+        o.geometry.computeBoundingSphere();
+        m.set(o.name, o.geometry);
+      });
+      models = m;
+      return m.size > 0;
+    }).catch((e) => {
+      console.warn('3D-моделі не завантажились, лишаю прості фігури', e);
+      return false;
+    });
+  }
+  return modelsLoading;
+}
 
 // Ці типи малюються в 3D; решта (килими, кістки, квіти, міст) лишаються на підлозі
 export const PROP3D = new Set([
@@ -296,6 +325,64 @@ const BUILD = {
   },
 };
 
+/* ---------------- Моделі з Blender ---------------- */
+function model(name, scale = 1) {
+  const g = models?.get(name);
+  if (!g) return null;
+  const grp = new THREE.Group();
+  const o = mesh(g, VCOL);
+  o.scale.setScalar(scale);
+  grp.add(o);
+  return grp;
+}
+const pickBy = (p, k, list) => list[Math.floor(hash(p.x, p.y, k) * list.length) % list.length];
+
+// Вибір моделі під стиль карти: сніг для «криги», пальми для пустелі, сухі дерева для боліт і пекла…
+const MODEL_BUILD = {
+  tree(p, st, theme) {
+    const v = (p.v || 0) % 4, h = hash(p.x, p.y, 3);
+    let name;
+    if (st === 'frozen') name = v === 3 || h < 0.65 ? 'tree_pine_snow' : 'tree_dead_snow';
+    else if (st === 'desert') name = h < 0.75 ? 'tree_palm' : 'tree_dead';
+    else if (st === 'infernal') name = 'tree_burnt';
+    else if (st === 'swamp') name = h < 0.45 ? 'tree_swamp' : h < 0.7 ? 'tree_dead' : 'tree_oak';
+    else if (st === 'gothic') name = h < 0.55 ? 'tree_dead' : 'tree_pine';
+    else if (st === 'elven') name = v === 3 ? 'tree_pine' : h < 0.55 ? 'tree_elven' : 'tree_birch';
+    else name = ['tree_oak', 'tree_oak2', h < 0.5 ? 'tree_birch' : 'tree_oak', 'tree_pine'][v];
+    return model(name, (p.s || 2.4) / 2.4);
+  },
+  rock(p, st, theme) {
+    if (st === 'frozen') return model('rock_snow');
+    if (st === 'desert') return model('rock_sand');
+    if (theme === 'forest' || st === 'swamp' || st === 'elven') return model(pickBy(p, 4, ['rock_moss', 'rock_a', 'rock_moss']));
+    return model(pickBy(p, 4, ['rock_a', 'rock_b']));
+  },
+  bush: (p, st) => model(st === 'frozen' ? 'bush_snow' : 'bush'),
+  rubble: () => model('rubble'),
+  barrel: () => model('barrel'),
+  crate: () => model('crate'),
+  chest: () => model('chest'),
+  sack: () => model('sack'),
+  pillar: () => model('pillar'),
+  statue: () => model('statue'),
+  well: () => model('well'),
+  log(p) {
+    const g = model('log');
+    if (g) g.rotation.y = p.rot || 0;
+    return g;
+  },
+  campfire() {
+    const g = model('campfire');
+    if (!g) return null;
+    g.add(mesh(geo('flameB', () => new THREE.ConeGeometry(0.15, 0.42, 6)), glow('#ff7a1a'), 0, 0.27, 0));
+    g.add(mesh(geo('flameS', () => new THREE.ConeGeometry(0.08, 0.28, 6)), glow('#ffd84a'), 0.05, 0.22, 0.04));
+    g.userData.light = { color: 0xff8a2a, intensity: 2, distance: 5, y: 0.5 };
+    return g;
+  },
+};
+
+export const hasPropModels = () => !!models;
+
 /* ---------------- Побудова для карти ---------------- */
 export function buildProps3D(map, parent, { maxLights = 6 } = {}) {
   const group = new THREE.Group();
@@ -303,7 +390,7 @@ export function buildProps3D(map, parent, { maxLights = 6 } = {}) {
   for (const p of map.props) {
     const make = BUILD[p.type];
     if (!make) continue;
-    const o = make(p);
+    const o = (models && MODEL_BUILD[p.type]?.(p, map.style, map.theme)) || make(p);
     const w = p.w || 1, h = p.h || 1;
     o.position.set(p.x + w / 2 - map.width / 2, 0, p.y + h / 2 - map.height / 2);
     o.userData.cell = { x: p.x, y: p.y, w, h }; // для туману війни
