@@ -8,7 +8,9 @@ import { ICONS, SIZES, KINDS, drawFigure, drawFromImage, drawLabel } from './tok
 import { rollFormula, describeRoll } from './dice.js';
 import * as store from './storage.js';
 import { ART_AIS, ART_STYLES, getArtStyle, setArtStyle, paintCharacter, smartCutout, recutDataURL } from './art.js';
-import { libAll, libPut, libDelete, mapsList, mapGet, mapPut, mapDelete } from './library.js';
+import { libAll, libPut, libDelete, mapsList, mapGet, mapPut, mapDelete, sheetsAll, sheetPut, sheetDelete } from './library.js';
+import { openBuilder, sheetSummary, sheetToToken, computeSheet } from './charbuild.js';
+import { SRD_CREDIT } from './srd.js';
 import { Net, hashStr } from './net.js';
 import { FogLayer, computeVisible, emptyExplored, mergeExplored, setExploredRect } from './fog.js';
 
@@ -824,6 +826,8 @@ function placeToken(src) {
     name: src.name, kind: src.kind, icon: src.icon, color: src.color, size: src.size,
     hp: src.maxHp, maxHp: src.maxHp, initBonus: src.initBonus || 0,
     desc: src.desc || '', img: src.img || null,
+    ...(src.sheetId ? { sheetId: src.sheetId } : {}),
+    ...(src.owner ? { owner: src.owner } : {}),
     level: viewLevel,
     x: 0, y: 0,
   };
@@ -1225,7 +1229,7 @@ function showRoll(res) {
     num.textContent = res.min + Math.floor(Math.random() * (res.max - res.min + 1));
   }, 40);
 }
-function doRoll(formula) {
+function doRoll(formula, whoName = '', label = '') {
   const mode = document.querySelector('input[name=adv]:checked').value;
   let res;
   try {
@@ -1234,7 +1238,7 @@ function doRoll(formula) {
     return toast(err.message, true);
   }
   showRoll(res);
-  const who = getToken(selectedId)?.name || (net.role === 'client' ? net.name : 'Майстер');
+  const who = (whoName || getToken(selectedId)?.name || (net.role === 'client' ? net.name : 'Майстер')) + (label ? ` · ${label}` : '');
   const tag = mode === 'adv' && /d20/i.test(formula) ? ' (перевага)' : mode === 'dis' && /d20/i.test(formula) ? ' (перешкода)' : '';
   const extra = res.nat === 20 ? ' 🎉 Крит!' : res.nat === 1 ? ' 💀 Провал!' : '';
   const html = `${esc(who)}: ${esc(res.formula)}${tag} → <b>${res.total}</b>${extra} <span class="det">${describeRoll(res)}</span>`;
@@ -1940,6 +1944,151 @@ renderer.setAnimationLoop(() => {
   renderer.render(scene, camera);
 });
 
+/* ================= 📜 Герої (конструктор персонажа) ================= */
+let heroes = [];
+async function reloadHeroes() {
+  try { heroes = await sheetsAll(); } catch { heroes = []; }
+  renderHeroes();
+}
+function renderHeroes() {
+  $('#hero-empty').classList.toggle('hidden', heroes.length > 0);
+  const client = net.role === 'client';
+  $('#hero-list').innerHTML = heroes.map((h) => {
+    let d = null;
+    try { d = computeSheet(h); } catch { /* пошкоджений аркуш */ }
+    const onMap = !client && state.tokens.some((t) => t.sheetId === h.id);
+    return `<li class="hero-card" data-id="${h.id}">
+      ${h.portrait ? `<img src="${h.portrait}" alt="">` : `<div class="hc-ic">${d?.C.icon || '🧙'}</div>`}
+      <div class="hc-main"><b>${esc(h.name || 'Безіменний герой')}</b><small>${esc(sheetSummary(h))}</small>
+        ${d ? `<small>КЗ ${d.ac} · ❤ ${d.hp} · ініц. ${fmtMod(d.init) || '0'}</small>` : ''}</div>
+      <div class="hc-actions">
+        <button class="hc-open" title="Відкрити аркуш">✏️</button>
+        <button class="hc-up" title="Підвищити рівень">⬆️</button>
+        <button class="hc-place" title="${client ? 'Надіслати майстру' : onMap ? 'Уже на карті — оновити' : 'Поставити на карту'}">${client ? '📨' : onMap ? '🔄' : '🗺️'}</button>
+        <button class="hc-del" title="Видалити">✖</button>
+      </div></li>`;
+  }).join('');
+}
+
+function builderOpts() {
+  return {
+    save: async (s) => {
+      try { await sheetPut(s); } catch { toast('Не вдалося зберегти героя', true); return; }
+      syncSheetTokens(s);
+      toast(`«${s.name || 'Герой'}» збережено 📜`);
+      reloadHeroes();
+    },
+    place: (s) => placeHero(s),
+    placeLabel: net.role === 'client' ? '📨 Надіслати майстру' : '🗺️ На карту',
+    paint: async (info, status) => (await paintCharacter(info, status)).dataURL,
+    imageFile: imageFileToFigure,
+    roll: (f, label, name) => doRoll(f, name || 'Герой', label),
+  };
+}
+
+// Герой з аркуша → фігурка на карті (у гравця — запит майстру)
+function placeHero(s) {
+  const src = sheetToToken(s);
+  if (net.role === 'client') {
+    net.send({ t: 'hero', token: src });
+    toast('Героя надіслано майстру — він з’явиться на карті 🗺️');
+    return;
+  }
+  if (state.tokens.some((t) => t.sheetId === s.id)) {
+    syncSheetTokens(s);
+    focusToken(state.tokens.find((t) => t.sheetId === s.id).id);
+    toast('Герой уже на карті — дані оновлено');
+    return;
+  }
+  placeToken(src);
+  showTab('chars');
+  renderHeroes();
+}
+
+// Зміни в аркуші (рівень, хіти, ім'я, портрет) переносимо на його фігурки
+function syncSheetTokens(s) {
+  if (net.role === 'client') return;
+  const src = sheetToToken(s);
+  let n = 0;
+  for (const t of state.tokens.filter((o) => o.sheetId === s.id)) {
+    const full = t.hp >= t.maxHp;
+    Object.assign(t, { name: src.name, color: src.color, size: src.size, initBonus: src.initBonus, maxHp: src.maxHp, img: src.img, desc: src.desc });
+    t.hp = full ? src.maxHp : Math.min(t.hp, src.maxHp);
+    upsertTokenView(t);
+    n++;
+  }
+  if (n) { renderInit(); save(); }
+}
+
+// Майстер отримує героя від гравця
+function receiveHero(peerId, name, tok) {
+  if (!tok || typeof tok !== 'object') return;
+  const src = {
+    name: String(tok.name || name).slice(0, 40), kind: 'hero',
+    icon: ICONS.some((i) => i.id === tok.icon) ? tok.icon : 'warrior',
+    color: /^#[0-9a-f]{6}$/i.test(tok.color) ? tok.color : '#3d7bd9',
+    size: tok.size === 'small' ? 'small' : 'medium',
+    maxHp: clamp(parseInt(tok.maxHp, 10) || 1, 1, 999), initBonus: clamp(parseInt(tok.initBonus, 10) || 0, -10, 30),
+    desc: String(tok.desc || '').slice(0, 400),
+    img: typeof tok.img === 'string' && tok.img.startsWith('data:image/') && tok.img.length < 2_000_000 ? tok.img : null,
+    sheetId: String(tok.sheetId || '').slice(0, 20) || null, owner: name,
+  };
+  const old = src.sheetId && state.tokens.find((t) => t.sheetId === src.sheetId && t.owner === name);
+  if (old) {
+    const full = old.hp >= old.maxHp;
+    Object.assign(old, { ...src, hp: full ? src.maxHp : Math.min(old.hp, src.maxHp) });
+    upsertTokenView(old);
+    log(`📜 ${esc(name)} оновив героя «${esc(src.name)}»`, 'info');
+  } else {
+    placeToken(src);
+    toast(`${name} додав героя «${src.name}»`);
+  }
+  renderTokenList();
+  save();
+}
+
+$('#hero-new').addEventListener('click', () => openBuilder(null, builderOpts()));
+$('#hero-list').addEventListener('click', async (e) => {
+  const li = e.target.closest('.hero-card');
+  if (!li) return;
+  const h = heroes.find((x) => x.id === li.dataset.id);
+  if (!h) return;
+  if (e.target.closest('.hc-del')) {
+    if (!confirm(`Видалити героя «${h.name || 'Безіменний'}»? Це не можна скасувати (якщо не зробиш експорт).`)) return;
+    await sheetDelete(h.id);
+    return reloadHeroes();
+  }
+  if (e.target.closest('.hc-place')) return placeHero(h);
+  if (e.target.closest('.hc-up')) {
+    if (h.level >= 20) return toast('Це вже 20 рівень — вершина 🏆');
+    openBuilder(h, builderOpts());
+    document.querySelector('#cb-modal [data-act="levelup"]')?.click();
+    return;
+  }
+  openBuilder(h, builderOpts());
+});
+$('#hero-export').addEventListener('click', () => {
+  if (!heroes.length) return toast('Ще немає героїв для експорту');
+  store.exportFile({ kind: 'kuznya-heroes', version: 1, heroes }, 'kuznya-geroi.json');
+});
+$('#hero-import').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  try {
+    const data = await store.importFile(f);
+    const list = data?.kind === 'kuznya-heroes' ? data.heroes : data?.classId ? [data] : null;
+    if (!Array.isArray(list)) throw new Error();
+    for (const h of list) if (h?.id && h.classId) await sheetPut(h);
+    toast(`Імпортовано героїв: ${list.length}`);
+    reloadHeroes();
+  } catch {
+    toast('Це не схоже на файл героїв «Кузні Світів»', true);
+  }
+});
+$('#hero-credit').textContent = SRD_CREDIT;
+reloadHeroes();
+
 /* ================= 🗺️ Мої карти ================= */
 function captureThumb() {
   renderer.render(scene, camera);
@@ -2076,7 +2225,7 @@ function renderNet() {
   $('#net-on').classList.toggle('hidden', !on);
   document.body.classList.toggle('net-client', net.role === 'client');
   let badge = $('#net-badge');
-  if (!on) { badge?.remove(); return; }
+  if (!on) { badge?.remove(); renderHeroes(); return; }
   $('#net-role').textContent = net.role === 'host' ? 'Ти майстер. Код кімнати:' : `Ти в грі як «${net.name}». Кімната:`;
   $('#net-room-code').textContent = net.code;
   const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
@@ -2094,6 +2243,7 @@ function renderNet() {
     stage.appendChild(badge);
   }
   badge.textContent = `🌐 ${net.code} · ${net.role === 'host' ? 'майстер' : net.name} · гравців: ${players.length}`;
+  renderHeroes();
 }
 
 /* ----- Майстер ----- */
@@ -2161,6 +2311,8 @@ function onClientMessage(id, name, msg) {
     checkStairs(t);
     refreshFog(); // розвідане записуємо одразу, навіть якщо вкладка майстра у фоні
     save();
+  } else if (msg.t === 'hero') {
+    receiveHero(id, name, msg.token);
   } else if (msg.t === 'roll') {
     log(cleanLogHtml(msg.html), ['crit', 'fail'].includes(msg.cls) ? msg.cls : '', id);
   }

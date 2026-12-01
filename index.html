@@ -6,27 +6,29 @@
   <title>Кузня Світів</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&display=swap">
-  <link rel="stylesheet" href="css/style.css?v=202612011423">
+  <link rel="stylesheet" href="css/style.css?v=202612011200">
   <script type="importmap">
     {
       "imports": {
         "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
         "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
         "@anthropic-ai/sdk": "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.8.0/+esm",
-        "./js/ai.js": "./js/ai.js?v=202612011423",
-        "./js/art.js": "./js/art.js?v=202612011423",
-        "./js/board.js": "./js/board.js?v=202612011423",
-        "./js/dice.js": "./js/dice.js?v=202612011423",
-        "./js/fog.js": "./js/fog.js?v=202612011423",
-        "./js/library.js": "./js/library.js?v=202612011423",
-        "./js/main.js": "./js/main.js?v=202612011423",
-        "./js/mapgen.js": "./js/mapgen.js?v=202612011423",
-        "./js/maprender.js": "./js/maprender.js?v=202612011423",
-        "./js/net.js": "./js/net.js?v=202612011423",
-        "./js/props3d.js": "./js/props3d.js?v=202612011423",
-        "./js/storage.js": "./js/storage.js?v=202612011423",
-        "./js/tokens.js": "./js/tokens.js?v=202612011423",
-        "./js/translate.js": "./js/translate.js?v=202612011423"
+        "./js/ai.js": "./js/ai.js?v=202612011200",
+        "./js/art.js": "./js/art.js?v=202612011200",
+        "./js/charbuild.js": "./js/charbuild.js?v=202612011200",
+        "./js/board.js": "./js/board.js?v=202612011200",
+        "./js/dice.js": "./js/dice.js?v=202612011200",
+        "./js/fog.js": "./js/fog.js?v=202612011200",
+        "./js/library.js": "./js/library.js?v=202612011200",
+        "./js/main.js": "./js/main.js?v=202612011200",
+        "./js/mapgen.js": "./js/mapgen.js?v=202612011200",
+        "./js/maprender.js": "./js/maprender.js?v=202612011200",
+        "./js/net.js": "./js/net.js?v=202612011200",
+        "./js/props3d.js": "./js/props3d.js?v=202612011200",
+        "./js/srd.js": "./js/srd.js?v=202612011200",
+        "./js/storage.js": "./js/storage.js?v=202612011200",
+        "./js/tokens.js": "./js/tokens.js?v=202612011200",
+        "./js/translate.js": "./js/translate.js?v=202612011200"
       }
     }
   </script>
@@ -38,6 +40,7 @@
     <nav id="tabs">
       <button data-tab="map" class="host-only" title="Карта й локації">🗺️<span>Карта</span></button>
       <button data-tab="chars" title="Персонажі на карті">🧝<span>Персонажі</span></button>
+      <button data-tab="heroes" title="Конструктор і аркуші героїв">📜<span>Герої</span></button>
       <button data-tab="lib" class="host-only" title="Бібліотека персонажів і монстрів">📚<span>Бібліотека</span></button>
       <button data-tab="fight" title="Ініціатива й бій">⚔️<span>Бій</span></button>
       <button data-tab="scene" title="Мої карти й гра з друзями">🌐<span>Гра</span></button>
@@ -216,6 +219,19 @@
       <button id="art-all" class="hidden">🎨 Намалювати всіх без картинок</button>
     </section>
 
+    <section data-tab="heroes" class="panel">
+      <h2>📜 Мої герої</h2>
+      <button id="hero-new" class="primary">＋ Створити героя</button>
+      <p class="note">Конструктор за правилами D&amp;D 2024 (SRD 5.2): 12 класів з прокачкою 1–20, 9 видів, передісторії, навички, обладунки, зброя й заклинання — аркуш рахується сам. Клікни число на аркуші — кинеш кубик.</p>
+      <ul id="hero-list" class="hero-list"></ul>
+      <p id="hero-empty" class="note">Ще немає героїв. Створи першого!</p>
+      <div class="row">
+        <button id="hero-export">📤 Експорт</button>
+        <label class="file btn">📥 Імпорт<input type="file" id="hero-import" accept=".json,application/json"></label>
+      </div>
+      <p class="note" id="hero-credit"></p>
+    </section>
+
     <section data-tab="lib" class="panel" id="lib-panel">
       <h2>📚 Бібліотека <span id="lib-count" class="muted"></span></h2>
       <div class="row">
@@ -345,6 +361,6 @@
     <div id="toast"></div>
   </main>
 </div>
-<script type="module" src="./js/main.js?v=202612011423"></script>
+<script type="module" src="./js/main.js?v=202612011200"></script>
 </body>
 </html>

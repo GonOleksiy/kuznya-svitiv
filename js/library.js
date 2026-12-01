@@ -2,7 +2,7 @@
 //  library — персонажі й монстри, підготовлені заздалегідь;
 //  maps    — збережені сцени («Мої карти»).
 const DB_NAME = 'kuznya-svitiv';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 let dbPromise = null;
 
 function db() {
@@ -13,6 +13,7 @@ function db() {
         const d = req.result;
         if (!d.objectStoreNames.contains('library')) d.createObjectStore('library', { keyPath: 'id' });
         if (!d.objectStoreNames.contains('maps')) d.createObjectStore('maps', { keyPath: 'id' });
+        if (!d.objectStoreNames.contains('sheets')) d.createObjectStore('sheets', { keyPath: 'id' });
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
@@ -50,3 +51,10 @@ export async function mapsList() {
 export const mapGet = (id) => run('maps', 'readonly', (s) => s.get(id));
 export const mapPut = (entry) => run('maps', 'readwrite', (s) => s.put({ ...entry, updated: Date.now() }));
 export const mapDelete = (id) => run('maps', 'readwrite', (s) => s.delete(id));
+
+/* ---------- Аркуші героїв (конструктор персонажа) ---------- */
+export async function sheetsAll() {
+  return ((await run('sheets', 'readonly', (s) => s.getAll())) || []).sort(byUpdated);
+}
+export const sheetPut = (entry) => run('sheets', 'readwrite', (s) => s.put({ ...entry, updated: Date.now() }));
+export const sheetDelete = (id) => run('sheets', 'readwrite', (s) => s.delete(id));
