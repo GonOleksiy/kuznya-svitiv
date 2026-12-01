@@ -10,7 +10,9 @@ import * as store from './storage.js';
 import { ART_AIS, ART_STYLES, getArtStyle, setArtStyle, paintCharacter, smartCutout, recutDataURL } from './art.js';
 import { libAll, libPut, libDelete, mapsList, mapGet, mapPut, mapDelete, sheetsAll, sheetPut, sheetDelete } from './library.js';
 import { openBuilder, sheetSummary, sheetToToken, computeSheet } from './charbuild.js';
-import { SRD_CREDIT } from './srd.js';
+import { SRD_CREDIT, AB } from './srd.js';
+import { SPELLS, SPELL, DMG_TYPES } from './spells.js';
+import { SpellFX, inShape } from './spellfx.js';
 import { Net, hashStr } from './net.js';
 import { FogLayer, computeVisible, emptyExplored, mergeExplored, setExploredRect } from './fog.js';
 
@@ -121,6 +123,7 @@ function defaultState() {
     tokens: [],
     init: { order: [], turn: 0, round: 0 },
     fog: { on: false, auto: true, radius: 12 },
+    zones: [],
   };
 }
 let state = store.load() || defaultState();
@@ -214,6 +217,7 @@ async function buildMap(resetCamera) {
   if (resetCamera) setView('reset', true);
   renderLore();
   fogRev++;
+  renderZones();
 }
 
 // Після зміни карти переносимо всіх персонажів на вільні прохідні клітинки
@@ -628,6 +632,10 @@ function setRay(e) {
 stage.addEventListener('pointerdown', (e) => {
   if (e.target !== renderer.domElement) return;
   downPos = { x: e.clientX, y: e.clientY };
+  if (casting) {
+    if (e.button === 0) { e.stopPropagation(); clickCasting(e); }
+    return;
+  }
   if (e.button !== 0) return;
   if (editTool && net.role !== 'client') {
     const c = cellAt(e);
@@ -648,6 +656,7 @@ stage.addEventListener('pointerdown', (e) => {
 }, true);
 
 window.addEventListener('pointermove', (e) => {
+  if (casting) { if (e.target === renderer.domElement) previewCasting(e); return; }
   if (editDrag) {
     const c = cellAt(e);
     if (c && (c.x !== editDrag.b.x || c.y !== editDrag.b.y)) { editDrag.b = c; showEditPreview(); }
@@ -831,6 +840,7 @@ function placeToken(src) {
     level: viewLevel,
     x: 0, y: 0,
   };
+  for (const k of ['spells', 'spellDC', 'spellAtk', 'castMod', 'charLevel', 'slotsMax', 'pact']) if (src[k] != null) t[k] = structuredClone(src[k]);
   const p = findFreeCell(occ(t));
   t.x = p.x; t.y = p.y;
   state.tokens.push(t);
@@ -982,7 +992,7 @@ function renderTokenList() {
     <li class="token-item ${t.id === selectedId ? 'selected' : ''} ${t.id === active && state.init.round ? 'active' : ''}" data-id="${t.id}">
       <img class="thumb" src="${views.get(t.id)?.thumb || ''}" alt="">
       <div class="ti-main">
-        <div class="ti-name">${esc(t.name)}<span class="kind">${esc(KINDS[t.kind]?.label || '')}${t.initBonus ? ` · ініц. ${fmtMod(t.initBonus)}` : ''}</span></div>
+        <div class="ti-name">${esc(t.name)}${t.conc ? ' <span title="Концентрація">🔁</span>' : ''}<span class="kind">${esc(KINDS[t.kind]?.label || '')}${t.initBonus ? ` · ініц. ${fmtMod(t.initBonus)}` : ''}</span></div>
         <div class="ti-hp">❤
           <input class="hp" type="number" value="${t.hp}" title="Поточні HP" ${net.role === 'client' ? 'disabled' : ''}>/
           <input class="maxhp" type="number" min="0" value="${t.maxHp}" title="Макс. HP" ${net.role === 'client' ? 'disabled' : ''}>
@@ -994,6 +1004,7 @@ function renderTokenList() {
       </div>
       <div class="ti-actions">
         <button class="focus" title="Показати на карті">🎯</button>
+        ${net.role !== 'client' || canMove(t) ? `<button class="cast" title="Заклинання">✨</button>` : ''}
         <button class="paint host-only" title="Намалювати ШІ">🎨</button>
         <button class="recut host-only" title="Довирізати фон нейромережею">✂️</button>
         <button class="to-lib host-only" title="Зберегти в бібліотеку">📚</button>
@@ -1009,6 +1020,7 @@ $('#token-list').addEventListener('click', async (e) => {
   const id = li.dataset.id;
   const t = getToken(id);
   if (!t) return;
+  if (e.target.closest('.cast')) return openSpellPanel(id);
   if (net.role === 'client' && !e.target.closest('.focus')) { if (!e.target.closest('input, select')) selectToken(id); return; }
   if (e.target.closest('.del')) return removeToken(id);
   if (e.target.closest('.focus')) { selectToken(id); return focusToken(id); }
@@ -1875,6 +1887,8 @@ document.querySelectorAll('#cam-bar button').forEach((b) => b.addEventListener('
 window.addEventListener('keydown', (e) => {
   if (e.target.closest('input, select, textarea')) return;
   const k = e.key.toLowerCase();
+  if (e.key === 'Escape' && casting) { cancelCasting(); return; }
+  if (e.key === 'Escape' && spellTokenId) { closeSpellPanel(); return; }
   if (e.key === 'Escape' && editTool) { setEditTool(editTool); return; }
   if (k === 'q' || k === 'й') rotateView(-45);
   else if (k === 'e' || k === 'у') rotateView(45);
@@ -1938,6 +1952,8 @@ renderer.setAnimationLoop(() => {
     // Вибрана фігурка злегка "підстрибує"
     v.sprite.position.y = sel ? Math.abs(Math.sin(time * 4)) * 0.08 : 0;
   });
+  spellFx.update(dt);
+  if (zonesFrameSig() !== zonesSig) renderZones();
   const fs = fogSignature();
   if (fs !== lastFogSig) { lastFogSig = fs; refreshFog(); }
   controls.update();
@@ -2013,6 +2029,7 @@ function syncSheetTokens(s) {
   for (const t of state.tokens.filter((o) => o.sheetId === s.id)) {
     const full = t.hp >= t.maxHp;
     Object.assign(t, { name: src.name, color: src.color, size: src.size, initBonus: src.initBonus, maxHp: src.maxHp, img: src.img, desc: src.desc });
+    for (const k of ['spells', 'spellDC', 'spellAtk', 'castMod', 'charLevel', 'slotsMax', 'pact']) t[k] = src[k] ?? null;
     t.hp = full ? src.maxHp : Math.min(t.hp, src.maxHp);
     upsertTokenView(t);
     n++;
@@ -2032,6 +2049,11 @@ function receiveHero(peerId, name, tok) {
     desc: String(tok.desc || '').slice(0, 400),
     img: typeof tok.img === 'string' && tok.img.startsWith('data:image/') && tok.img.length < 2_000_000 ? tok.img : null,
     sheetId: String(tok.sheetId || '').slice(0, 20) || null, owner: name,
+    spells: Array.isArray(tok.spells) ? tok.spells.filter((id) => SPELL[id]).slice(0, 60) : null,
+    spellDC: tok.spellDC != null ? clamp(tok.spellDC | 0, 1, 40) : null, spellAtk: tok.spellAtk != null ? clamp(tok.spellAtk | 0, -5, 25) : null,
+    castMod: tok.castMod != null ? clamp(tok.castMod | 0, -5, 15) : null, charLevel: clamp(tok.charLevel | 0, 1, 20),
+    slotsMax: Array.isArray(tok.slotsMax) ? tok.slotsMax.slice(0, 9).map((v) => clamp(v | 0, 0, 9)) : null,
+    pact: tok.pact ? { count: clamp(tok.pact.count | 0, 0, 4), level: clamp(tok.pact.level | 0, 1, 5) } : null,
   };
   const old = src.sheetId && state.tokens.find((t) => t.sheetId === src.sheetId && t.owner === name);
   if (old) {
@@ -2088,6 +2110,378 @@ $('#hero-import').addEventListener('change', async (e) => {
 });
 $('#hero-credit').textContent = SRD_CREDIT;
 reloadHeroes();
+
+/* ================= ✨ Магія на карті ================= */
+// t.spells — підготовлені заклинання героя (з аркуша), t.slotsMax/t.pact — комірки, t.slotsUsed — витрачені.
+// state.zones — тривалі ділянки заклинань (туман, павутина, духи-охоронці…), видимі всім.
+const spellFx = new SpellFX(scene);
+const spellPanel = document.createElement('div');
+spellPanel.id = 'spell-panel';
+spellPanel.className = 'hidden';
+stage.appendChild(spellPanel);
+let spellTokenId = null;
+let spellQuery = '';
+let spellShowAll = false;
+let spellOpenId = null;
+let casting = null; // { tokenId, spell, slot }
+const FTU = 1 / 5;
+
+const rangeFt = (r) => (/на себе/.test(r) ? 0 : /дотик/.test(r) ? 5 : /миля/.test(r) ? 5280 : parseInt(r, 10) || 60);
+const slotState = (t) => {
+  if (t.pact) return [{ level: t.pact.level, max: t.pact.count, used: t.slotsUsed?.[0] || 0, pact: true }];
+  return (t.slotsMax || []).map((max, i) => ({ level: i + 1, max, used: t.slotsUsed?.[i] || 0 }));
+};
+const hasSlots = (t) => !!(t.pact || t.slotsMax?.length);
+
+function openSpellPanel(id) {
+  const t = getToken(id);
+  if (!t) return;
+  if (!canMove(t)) return toast('Чаклувати може лише власник фігурки або майстер');
+  spellTokenId = id;
+  spellOpenId = null;
+  spellShowAll = !t.spells?.length;
+  selectToken(id);
+  renderSpellPanel();
+}
+function closeSpellPanel() {
+  spellTokenId = null;
+  cancelCasting();
+  spellPanel.classList.add('hidden');
+}
+
+function renderSpellPanel() {
+  const t = spellTokenId && getToken(spellTokenId);
+  if (!t) { spellPanel.classList.add('hidden'); return; }
+  const host = net.role !== 'client';
+  const q = spellQuery.toLowerCase();
+  const pool = (spellShowAll ? SPELLS : (t.spells || []).map((sid) => SPELL[sid]).filter(Boolean)).filter((x) => !q || x.name.toLowerCase().includes(q));
+  const byLv = {};
+  for (const x of pool) (byLv[x.level] ||= []).push(x);
+  const slots = slotState(t);
+  const myZones = (state.zones || []).filter((z) => z.casterId === t.id);
+  spellPanel.innerHTML = `
+    <div class="sp-head"><b>✨ ${esc(t.name)}</b><button class="sp-close" title="Закрити (Esc)">✖</button></div>
+    <div class="sp-stats">
+      ${host && !t.sheetId ? `<label>СЛ <input type="number" class="sp-dc" value="${t.spellDC ?? 13}"></label><label>Атака <input type="number" class="sp-atk" value="${t.spellAtk ?? 5}"></label>`
+        : `<span>СЛ <b>${t.spellDC ?? 13}</b></span><span>Атака <b>${fmtMod(t.spellAtk ?? 5) || '+0'}</b></span>`}
+      ${t.conc ? `<span class="sp-conc" title="Концентрація">🔁 ${esc(t.conc)} <button class="sp-drop" title="Перервати концентрацію">✖</button></span>` : ''}
+    </div>
+    ${hasSlots(t) ? `<div class="sp-slots">${slots.map((s, i) => `<span title="${s.pact ? 'Комірки договору' : `Комірки ${s.level} рівня`}"><small>${s.level}</small>${Array.from({ length: s.max }, (_, j) => `<i class="${j < s.used ? 'used' : ''}" data-slot="${i}" data-j="${j}"></i>`).join('')}</span>`).join('')}
+      <button class="sp-rest" title="Довгий відпочинок: відновити всі комірки">🌙</button></div>` : ''}
+    <div class="sp-tools"><input class="sp-q" placeholder="Пошук заклинання" value="${esc(spellQuery)}">
+      ${host || !t.spells?.length ? `<label class="check"><input type="checkbox" class="sp-all" ${spellShowAll ? 'checked' : ''}> усі</label>` : ''}</div>
+    <div class="sp-list">${Object.keys(byLv).sort((a, b) => a - b).map((lv) => `<div class="sp-lv">${+lv ? `${lv} рівень` : 'Замовляння'}</div>${byLv[lv].map((x) => {
+      const f = x.fx || {};
+      const open = spellOpenId === x.id;
+      const avail = slots.filter((s) => s.level >= x.level && (s.pact || true));
+      const tag = f.dmg ? `<em style="color:#${(DMG_TYPES[f.type]?.color ?? 0xffffff).toString(16).padStart(6, '0')}">${f.dmg.replace(/d/g, 'к')}</em>` : f.heal ? '<em style="color:#5dff8a">лікує</em>' : '';
+      return `<div class="sp-row ${open ? 'open' : ''}" data-id="${x.id}"><div class="sp-name">${esc(x.name)}${x.conc ? ' 🔁' : ''} ${tag}</div>
+        ${open ? `<div class="sp-desc">${esc(x.desc)}<br><small>${esc(x.time)} · ${esc(x.range)} · ${esc(x.duration)}</small></div>
+          <div class="sp-cast">${x.level && avail.length > 0 ? `<select class="sp-slot">${(t.pact ? [t.pact.level] : avail.map((s) => s.level)).filter((l, i, a) => a.indexOf(l) === i).map((l) => `<option value="${l}">комірка ${l} рів.</option>`).join('')}</select>` : ''}
+          <button class="primary sp-go">🎯 ${f.shape === 'self' ? 'Створити' : 'Навести на карті'}</button></div>` : ''}</div>`;
+    }).join('')}`).join('') || '<p class="note">Немає заклинань. Обери їх в аркуші героя (вкладка 📜 Герої) або постав галочку «усі».</p>'}</div>
+    ${myZones.length ? `<div class="sp-zones">${myZones.map((z) => `<span>${esc(z.name)} <button data-zone="${z.id}" title="Прибрати ефект">✖</button></span>`).join('')}</div>` : ''}`;
+  spellPanel.classList.remove('hidden');
+}
+
+spellPanel.addEventListener('click', (e) => {
+  const t = getToken(spellTokenId);
+  if (!t) return;
+  if (e.target.closest('.sp-close')) return closeSpellPanel();
+  const slot = e.target.closest('[data-slot]');
+  if (slot) {
+    const i = +slot.dataset.slot, j = +slot.dataset.j;
+    const used = [...(t.slotsUsed || [])];
+    used[i] = (used[i] || 0) > j ? j : j + 1;
+    return requestTokenPatch(t, { slotsUsed: used });
+  }
+  if (e.target.closest('.sp-rest')) return requestTokenPatch(t, { slotsUsed: [], conc: null }, true);
+  if (e.target.closest('.sp-drop')) return requestTokenPatch(t, { conc: null }, true);
+  const zb = e.target.closest('[data-zone]');
+  if (zb) return removeZone(zb.dataset.zone);
+  if (e.target.closest('.sp-go')) {
+    const row = e.target.closest('.sp-row');
+    const sp = SPELL[row.dataset.id];
+    const lvl = +(row.querySelector('.sp-slot')?.value || sp.level);
+    return startCasting(t, sp, lvl);
+  }
+  const row = e.target.closest('.sp-row');
+  if (row && !e.target.closest('select')) { spellOpenId = spellOpenId === row.dataset.id ? null : row.dataset.id; renderSpellPanel(); }
+});
+spellPanel.addEventListener('input', (e) => {
+  if (e.target.classList.contains('sp-q')) {
+    spellQuery = e.target.value;
+    const pos = e.target.selectionStart;
+    renderSpellPanel();
+    const el = spellPanel.querySelector('.sp-q');
+    el.focus(); el.setSelectionRange(pos, pos);
+  }
+});
+spellPanel.addEventListener('change', (e) => {
+  const t = getToken(spellTokenId);
+  if (!t) return;
+  if (e.target.classList.contains('sp-all')) { spellShowAll = e.target.checked; renderSpellPanel(); }
+  if (e.target.classList.contains('sp-dc')) { t.spellDC = parseInt(e.target.value, 10) || 13; save(); }
+  if (e.target.classList.contains('sp-atk')) { t.spellAtk = parseInt(e.target.value, 10) || 0; save(); }
+});
+spellPanel.addEventListener('keydown', (e) => e.stopPropagation());
+spellPanel.addEventListener('pointerdown', (e) => e.stopPropagation());
+
+// Зміни фігурки від гравця йдуть через майстра
+function requestTokenPatch(t, patch, dropZones = false) {
+  if (net.role === 'client') { net.send({ t: 'tpatch', id: t.id, patch, dropZones }); return; }
+  applyTokenPatch(t, patch, dropZones);
+}
+function applyTokenPatch(t, patch, dropZones) {
+  if ('slotsUsed' in patch) t.slotsUsed = Array.isArray(patch.slotsUsed) ? patch.slotsUsed.map((v) => clamp(v | 0, 0, 9)) : [];
+  if ('conc' in patch) t.conc = patch.conc ? String(patch.conc).slice(0, 60) : null;
+  if (dropZones) state.zones = (state.zones || []).filter((z) => z.casterId !== t.id || !z.conc);
+  renderSpellPanel();
+  renderZones();
+  renderTokenList();
+  save();
+}
+
+/* ----- Наведення ----- */
+function startCasting(t, spell, slot) {
+  const f = spell.fx || { shape: 'target' };
+  if (f.shape === 'self') return sendCast({ tokenId: t.id, spellId: spell.id, slot, targetId: t.id });
+  casting = { tokenId: t.id, spell, slot };
+  renderer.domElement.style.cursor = 'crosshair';
+  $('#hint').dataset.old ??= $('#hint').textContent;
+  $('#hint').textContent = `✨ ${spell.name}: ${['ray', 'touch', 'target'].includes(f.shape) ? 'клікни по цілі' : 'наведи й клікни'} · Esc — скасувати`;
+}
+function cancelCasting() {
+  casting = null;
+  spellFx.hidePreview();
+  renderer.domElement.style.cursor = '';
+  if ($('#hint').dataset.old != null) { $('#hint').textContent = $('#hint').dataset.old; delete $('#hint').dataset.old; }
+}
+
+// Фігура заклинання з поточного положення миші
+function castShape(e) {
+  const t = getToken(casting.tokenId);
+  const f = casting.spell.fx || { shape: 'target' };
+  setRay(e);
+  const p = new THREE.Vector3();
+  if (!raycaster.ray.intersectPlane(groundPlane, p)) return null;
+  const o = tokenWorld(t);
+  const targetId = ['ray', 'touch', 'target'].includes(f.shape) ? pickToken(raycaster) : null;
+  const tg = targetId ? tokenWorld(getToken(targetId)) : p;
+  const snap = (v) => Math.round(v * 2) / 2;
+  const sh = { shape: f.shape, size: f.size || 5, w: f.w, self: f.self, type: f.type, ox: o.x, oz: o.z, dir: Math.atan2(tg.z - o.z, tg.x - o.x), x: snap(tg.x), z: snap(tg.z), targetId };
+  if (f.shape === 'aura') { sh.x = o.x; sh.z = o.z; }
+  if (['ray', 'touch', 'target', 'point'].includes(f.shape)) { sh.x = tg.x; sh.z = tg.z; }
+  // Вільна стіна (вогняна стіна, бар'єр лез): лінія починається там, де клікнули вперше — спрощено: від заклинателя
+  const reach = ['cone', 'line', 'aura'].includes(f.shape) || (f.shape === 'cube' && f.self) ? 0 : Math.hypot(sh.x - o.x, sh.z - o.z) / FTU;
+  sh.ok = reach <= rangeFt(casting.spell.range) + occ(t) * 2.5 + 2.5;
+  return sh;
+}
+
+function previewCasting(e) {
+  const sh = castShape(e);
+  if (!sh) return;
+  const f = casting.spell.fx || {};
+  if (['ray', 'touch', 'target', 'point'].includes(f.shape)) spellFx.showPreview({ ...sh, shape: 'sphere', size: 3 }, sh.ok);
+  else spellFx.showPreview(sh, sh.ok);
+}
+
+function clickCasting(e) {
+  const sh = castShape(e);
+  if (!sh) return;
+  if (!sh.ok && net.role === 'client') return toast(`Задалеко: дальність ${casting.spell.range}`, true);
+  if (!sh.ok) toast(`Поза дальністю (${casting.spell.range}) — майстрові можна`, false);
+  const req = { tokenId: casting.tokenId, spellId: casting.spell.id, slot: casting.slot, x: sh.x, z: sh.z, ox: sh.ox, oz: sh.oz, dir: sh.dir, targetId: sh.targetId };
+  cancelCasting();
+  sendCast(req);
+}
+
+function sendCast(req) {
+  if (net.role === 'client') net.send({ t: 'cast', req });
+  else performCast(req, null);
+}
+
+/* ----- Виконання (у майстра) ----- */
+const applyPending = new Map();
+function addDice(base, extra) {
+  if (!extra) return base;
+  return base ? `${base}+${extra}` : extra;
+}
+function scaleUp(up, times) {
+  if (!up || times <= 0) return '';
+  const m = /^(\d+)d(\d+)$/.exec(up);
+  return m ? `${m[1] * times}d${m[2]}` : String((parseInt(up, 10) || 0) * times);
+}
+function tokensInShape(sh, level, excludeId) {
+  return state.tokens.filter((o) => (o.level ?? 0) === level && o.id !== excludeId && (() => {
+    const s = occ(o);
+    for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) if (inShape(sh, o.x + i + 0.5 - map.width / 2, o.y + j + 0.5 - map.height / 2)) return true;
+    return false;
+  })());
+}
+
+function performCast(req, fromName) {
+  const t = getToken(req.tokenId);
+  const sp = SPELL[req.spellId];
+  if (!t || !sp) return;
+  if (fromName != null && !(state.netFreeMove || t.owner === fromName)) return;
+  const f = sp.fx || { shape: 'target', type: 'arcane' };
+  const level = t.level ?? 0;
+  const slot = Math.max(sp.level, Math.min(9, req.slot | 0 || sp.level));
+  const up = slot - sp.level;
+  const L = t.charLevel || 1;
+
+  // Комірка заклинання
+  let slotNote = '';
+  if (sp.level > 0 && hasSlots(t)) {
+    const st = slotState(t);
+    const idx = t.pact ? 0 : slot - 1;
+    const s = st[idx];
+    if (!s || s.used >= s.max) slotNote = ' ⚠️ без вільної комірки';
+    else { const used = [...(t.slotsUsed || [])]; used[idx] = (used[idx] || 0) + 1; t.slotsUsed = used; }
+  }
+  // Концентрація: нове заклинання з концентрацією скасовує попереднє
+  if (sp.conc) {
+    if (t.conc && t.conc !== sp.name) log(`🔁 ${esc(t.name)} втрачає концентрацію на «${esc(t.conc)}»`, 'info');
+    state.zones = (state.zones || []).filter((z) => !(z.casterId === t.id && z.conc));
+    t.conc = sp.name;
+  }
+
+  // Фігура й цілі
+  const sh = { shape: f.shape, size: f.size || 5, w: f.w, self: f.self, type: f.type, x: +req.x || 0, z: +req.z || 0, ox: +req.ox || 0, oz: +req.oz || 0, dir: +req.dir || 0 };
+  const area = ['sphere', 'cyl', 'cube', 'cone', 'line', 'aura'].includes(f.shape);
+  let targets;
+  if (area) targets = tokensInShape(sh, level, ['cone', 'line'].includes(f.shape) || (f.shape === 'cube' && f.self) || (f.shape === 'aura' && f.dmg) ? t.id : null);
+  else if (f.shape === 'self') targets = [t];
+  else targets = [getToken(req.targetId)].filter(Boolean);
+
+  // Кидки
+  const mod = t.castMod ?? 3;
+  const mul = sp.level === 0 && f.dmg && !f.beams ? 1 + [5, 11, 17].filter((l) => L >= l).length : 1;
+  const nShots = Math.max(1, (f.n || 1) + (f.upN || 0) * up + (f.beams ? [5, 11, 17].filter((l) => L >= l).length : 0));
+  const scaleBase = (b) => b.replace(/(\d+)d(\d+)/, (m0, n, sd) => `${n * mul}d${sd}`).replace('mod', String(mod)).replace('+-', '-');
+  const parts = [];
+  let amount = 0, heal = 0;
+  const atkRolls = [];
+  if (f.dmg) {
+    const formula = addDice(scaleBase(f.dmg), scaleUp(f.up, up));
+    for (let i = 0; i < nShots; i++) {
+      let hitTxt = '';
+      if (f.atk) {
+        const a = rollFormula(`1d20${(t.spellAtk ?? 5) >= 0 ? '+' : ''}${t.spellAtk ?? 5}`);
+        hitTxt = `атака <b>${a.total}</b>${a.nat === 20 ? ' 🎉крит' : a.nat === 1 ? ' 💀' : ''} → `;
+        atkRolls.push(a);
+      }
+      const crit = f.atk && atkRolls.at(-1)?.nat === 20;
+      const d = rollFormula(crit ? formula.replace(/(\d+)d(\d+)/g, (m0, n, sd) => `${n * 2}d${sd}`) : formula);
+      amount += d.total;
+      parts.push(`${hitTxt}<b>${d.total}</b> <span class="det">${esc(d.formula)}: ${describeRoll(d)}</span>`);
+    }
+  }
+  if (f.heal) {
+    const formula = addDice(scaleBase(f.heal), scaleUp(f.up, up));
+    const d = rollFormula(formula);
+    heal = d.total;
+    parts.push(`лікує <b>${heal}</b> <span class="det">${esc(formula)}: ${describeRoll(d)}</span>`);
+  }
+  const typeName = DMG_TYPES[f.type]?.name || '';
+  const saveTxt = f.save ? ` · РК ${AB[f.save].name} СЛ ${t.spellDC ?? 13}${f.half ? ' (успіх — половина)' : ''}` : '';
+  const who = targets.length ? ` · цілі: ${targets.map((o) => esc(o.name)).join(', ')}` : area ? ' · нікого не зачепило' : '';
+  log(`✨ ${esc(t.name)}: <b>${esc(sp.name)}</b>${sp.level ? ` (${slot} рів.)` : ''}${slotNote}${parts.length ? ` → ${parts.join(' · ')}${f.dmg && typeName ? ` ${typeName}` : ''}` : ''}${saveTxt}${who}`, '');
+
+  // Кнопки для майстра: застосувати шкоду / лікування
+  if ((f.dmg || f.heal) && targets.length) {
+    const key = uid();
+    applyPending.set(key, { ids: targets.map((o) => o.id), amount, heal, half: !!f.half });
+    const li = document.createElement('li');
+    li.className = 'apply-row';
+    li.innerHTML = `${targets.map((o) => `<div data-key="${key}" data-id="${o.id}"><span>${esc(o.name)}</span>
+      ${f.dmg ? `<button data-amt="${-amount}">−${amount}</button>${f.half ? `<button data-amt="${-Math.floor(amount / 2)}">−${Math.floor(amount / 2)}</button>` : ''}<button data-amt="0">0</button>` : ''}
+      ${f.heal ? `<button data-amt="${heal}">+${heal}</button>` : ''}</div>`).join('')}`;
+    $('#dice-log').prepend(li);
+  }
+
+  // Тривала ділянка
+  if (f.zone) {
+    const z = { id: uid(), spellId: sp.id, name: sp.name, type: f.type, shape: f.shape, size: f.size || 5, w: f.w, self: f.self, x: sh.x, z: sh.z, ox: sh.ox, oz: sh.oz, dir: sh.dir, level, casterId: t.id, conc: sp.conc };
+    if (f.shape === 'aura') { z.x = sh.ox; z.z = sh.oz; }
+    (state.zones ||= []).push(z);
+  }
+
+  // Ефект для всіх
+  const fx = { ...sh, level, n: nShots, targets: (f.shape === 'self' ? [t] : targets.length ? targets : []).map((o) => { const w = tokenWorld(o); return { x: w.x, z: w.z }; }) };
+  if (!fx.targets.length && !area) fx.targets = [{ x: sh.x, z: sh.z }];
+  playFx(fx);
+  if (net.role === 'host') net.broadcast({ t: 'fx', fx });
+  renderZones();
+  renderSpellPanel();
+  renderTokenList();
+  save();
+}
+
+function playFx(fx) {
+  if ((fx.level ?? 0) !== viewLevel) return;
+  spellFx.play(fx);
+}
+
+// Майстер застосовує шкоду/лікування до цілі
+$('#dice-log').addEventListener('click', (e) => {
+  const b = e.target.closest('.apply-row button');
+  if (!b) return;
+  const row = b.closest('[data-key]');
+  const t = getToken(row.dataset.id);
+  if (!t) return;
+  const amt = +b.dataset.amt;
+  t.hp = clamp(t.hp + amt, 0, Math.max(t.maxHp, t.hp + Math.max(0, amt)));
+  if (amt > 0) t.hp = Math.min(t.hp, t.maxHp);
+  refreshLabel(t);
+  renderTokenList();
+  if (amt) log(`${amt < 0 ? '💥' : '💚'} ${esc(t.name)}: ${amt < 0 ? `−${-amt}` : `+${amt}`} хітів (${t.hp}/${t.maxHp})${t.hp === 0 ? ' — падає!' : ''}`, amt < 0 && t.hp === 0 ? 'fail' : 'info');
+  row.innerHTML = `<span>${esc(t.name)}</span> <small>✓ ${amt ? (amt < 0 ? `−${-amt}` : `+${amt}`) : 'без змін'}</small>`;
+  save();
+});
+
+/* ----- Тривалі ділянки ----- */
+function removeZone(id) {
+  if (net.role === 'client') return net.send({ t: 'zone-del', id });
+  const z = (state.zones || []).find((o) => o.id === id);
+  state.zones = (state.zones || []).filter((o) => o.id !== id);
+  if (z?.conc) { const c = getToken(z.casterId); if (c && !state.zones.some((o) => o.casterId === c.id && o.conc)) c.conc = null; }
+  renderZones();
+  renderSpellPanel();
+  save();
+}
+let zonesSig = '';
+function renderZones() {
+  // Ділянки навколо заклинателя (духи-охоронці) рухаються разом з ним
+  const zs = (state.zones || []).filter((z) => (z.level ?? 0) === viewLevel).map((z) => {
+    if (z.shape !== 'aura') return z;
+    const c = getToken(z.casterId);
+    if (!c || (c.level ?? 0) !== z.level) return z;
+    const w = tokenWorld(c);
+    return { ...z, x: w.x, z: w.z, ox: w.x, oz: w.z };
+  });
+  zonesSig = JSON.stringify(zs.map((z) => [z.id, z.x, z.z]));
+  spellFx.setZones(zs);
+  const list = $('#zones-list');
+  if (list) {
+    const all = state.zones || [];
+    $('#zones-panel').classList.toggle('hidden', !all.length);
+    list.innerHTML = all.map((z) => `<li><span>✨ ${esc(z.name)}</span><small>${esc(getToken(z.casterId)?.name || '')}${z.conc ? ' · 🔁' : ''}</small>${net.role !== 'client' ? `<button data-zone="${z.id}" title="Прибрати">✖</button>` : ''}</li>`).join('');
+  }
+}
+$('#zones-list').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-zone]');
+  if (b) removeZone(b.dataset.zone);
+});
+function zonesFrameSig() {
+  return JSON.stringify((state.zones || []).filter((z) => (z.level ?? 0) === viewLevel).map((z) => {
+    if (z.shape !== 'aura') return [z.id, z.x, z.z];
+    const c = getToken(z.casterId);
+    const w = c ? tokenWorld(c) : { x: z.x, z: z.z };
+    return [z.id, w.x, w.z];
+  }));
+}
 
 /* ================= 🗺️ Мої карти ================= */
 function captureThumb() {
@@ -2311,6 +2705,15 @@ function onClientMessage(id, name, msg) {
     checkStairs(t);
     refreshFog(); // розвідане записуємо одразу, навіть якщо вкладка майстра у фоні
     save();
+  } else if (msg.t === 'cast') {
+    performCast(msg.req || {}, name);
+  } else if (msg.t === 'tpatch') {
+    const t = getToken(msg.id);
+    if (t && (state.netFreeMove || t.owner === name)) applyTokenPatch(t, msg.patch || {}, !!msg.dropZones);
+  } else if (msg.t === 'zone-del') {
+    const z = (state.zones || []).find((o) => o.id === msg.id);
+    const c = z && getToken(z.casterId);
+    if (c && (state.netFreeMove || c.owner === name)) removeZone(z.id);
   } else if (msg.t === 'hero') {
     receiveHero(id, name, msg.token);
   } else if (msg.t === 'roll') {
@@ -2359,6 +2762,7 @@ function onHostMessage(msg) {
       views.get(t.id)?.target.copy(tokenWorld(t));
     }
   } else if (msg.t === 'log') log(cleanLogHtml(msg.html), msg.cls);
+  else if (msg.t === 'fx') playFx(msg.fx || {});
 }
 
 const tokenSig = (t) => JSON.stringify([t.name, t.kind, t.icon, t.color, t.size, t.hp, t.maxHp, t.owner, t.img ? t.img.length : 0]);
@@ -2407,6 +2811,8 @@ async function applyRemoteState(s) {
   renderInit();
   renderNet();
   fogRev++;
+  renderZones();
+  renderSpellPanel();
 }
 
 async function joinRoom(code) {

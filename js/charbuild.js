@@ -3,6 +3,7 @@ import {
   SRD_CREDIT, ABILITIES, AB, SKILLS, SPECIES, BACKGROUNDS, FEATS, FIGHTING_STYLES, ARMOR, WEAPONS,
   CLASSES, FULL_SLOTS, PACT_SLOTS, ASI_LEVELS,
 } from './srd.js';
+import { SPELL, SCHOOLS, DMG_TYPES, spellsForClass } from './spells.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const mod = (v) => Math.floor((v - 10) / 2);
@@ -19,7 +20,7 @@ export function newSheet() {
     bgMode: '21', bgPlus2: '', bgPlus1: '', bgSkills: [], customAbilities: ['str', 'dex', 'con'],
     method: 'standard', base: { str: 15, dex: 14, con: 13, int: 8, wis: 12, cha: 10 },
     classSkills: [], speciesSkills: [], expertise: [], humanFeat: 'Вправний',
-    style: '', style2: '', asi: {}, armor: 'none', shield: false, weapons: [], hp: null,
+    style: '', style2: '', asi: {}, armor: 'none', shield: false, weapons: [], hp: null, cantripIds: [], spellIds: [],
   };
 }
 
@@ -174,7 +175,15 @@ export function computeSheet(s) {
     if (C.caster === 'full') slots = FULL_SLOTS[L - 1];
     else if (C.caster === 'half') slots = FULL_SLOTS[Math.ceil(L / 2) - 1];
     else pact = PACT_SLOTS(L);
-    spells = { ab: C.castAb, dc: 8 + pb + cm, attack: pb + cm, cantrips: C.cantrips ? C.cantrips(L) : 0, prepared: C.prepared(L), slots, pact };
+    spells = { ab: C.castAb, mod: cm, dc: 8 + pb + cm, attack: pb + cm, cantrips: C.cantrips ? C.cantrips(L) : 0, prepared: C.prepared(L), slots, pact };
+    let maxLevel = pact ? pact.level : slots.length;
+    if (s.classId === 'warlock') maxLevel = Math.max(maxLevel, [[11, 6], [13, 7], [15, 8], [17, 9]].filter(([at]) => L >= at).map(([, v]) => v).pop() || 0);
+    spells.maxLevel = maxLevel;
+    const avail = new Set(spellsForClass(s.classId).filter((x) => x.level <= maxLevel).map((x) => x.id));
+    spells.cantripList = (s.cantripIds || []).filter((id) => avail.has(id) && SPELL[id].level === 0).slice(0, spells.cantrips);
+    spells.preparedList = (s.spellIds || []).filter((id) => avail.has(id) && SPELL[id].level > 0).slice(0, spells.prepared);
+    if (spells.cantripList.length < spells.cantrips) warn.push(`Обери ще ${spells.cantrips - spells.cantripList.length} замовлянь`);
+    if (spells.preparedList.length < spells.prepared) warn.push(`Можна підготувати ще ${spells.prepared - spells.preparedList.length} заклинань`);
   }
 
   // Особливості класу та підкласу до поточного рівня
@@ -208,13 +217,17 @@ export function sheetToToken(s) {
   return {
     name: s.name || `${d.C.name}`, kind: 'hero', icon: CLASS_ICON[s.classId] || 'warrior', color: s.color || '#3d7bd9',
     size: d.size === 'Малий' ? 'small' : 'medium', maxHp: d.hp, initBonus: d.init, desc: s.desc || '', img: s.portrait || null, sheetId: s.id,
+    ...(d.spells ? {
+      spells: [...d.spells.cantripList, ...d.spells.preparedList], spellDC: d.spells.dc, spellAtk: d.spells.attack, castMod: d.spells.mod,
+      charLevel: d.L, slotsMax: d.spells.pact ? null : d.spells.slots, pact: d.spells.pact,
+    } : { charLevel: d.L }),
   };
 }
 
 /* ================= Вікно конструктора ================= */
 const STEPS = [
   ['class', '⚔️ Клас'], ['species', '🧝 Вид'], ['bg', '📜 Передісторія'], ['abilities', '💪 Характеристики'],
-  ['skills', '🎯 Навички'], ['gear', '🛡️ Спорядження'], ['levels', '⬆️ Рівні'], ['about', '🖼️ Опис і портрет'],
+  ['skills', '🎯 Навички'], ['gear', '🛡️ Спорядження'], ['spells', '✨ Заклинання'], ['levels', '⬆️ Рівні'], ['about', '🖼️ Опис і портрет'],
 ];
 
 let ui = null;
@@ -312,6 +325,28 @@ function renderStep() {
         <details ${C.martial ? 'open' : ''}><summary>Бойова</summary><div class="cb-checks">${wl('martial')}</div></details>`;
       break;
     }
+    case 'spells': {
+      if (!d.spells) { h = `<p class="cb-sub">${C.name} не творить заклинань (власних). Заклинання від виду чи рис можна записати в нотатки.</p>`; break; }
+      const sp = d.spells;
+      const q = (ui.spellQ || '').toLowerCase();
+      const list = spellsForClass(s.classId).filter((x) => x.level <= sp.maxLevel && (!q || x.name.toLowerCase().includes(q)));
+      const byLv = {};
+      for (const x of list) (byLv[x.level] ||= []).push(x);
+      const row = (x) => {
+        const isC = x.level === 0;
+        const chosen = isC ? sp.cantripList.includes(x.id) : sp.preparedList.includes(x.id);
+        const full = isC ? sp.cantripList.length >= sp.cantrips : sp.preparedList.length >= sp.prepared;
+        const fx = x.fx || {};
+        return `<label class="cb-spell ${chosen ? 'on' : ''}"><input type="checkbox" data-list="${isC ? 'cantripIds' : 'spellIds'}" value="${x.id}" ${chosen ? 'checked' : ''} ${!chosen && full ? 'disabled' : ''}>
+          <div><b>${esc(x.name)}</b> <small>${SCHOOLS[x.school]}${x.conc ? ' · 🔁 концентрація' : ''}${x.ritual ? ' · 📿 ритуал' : ''} · ${esc(x.time)} · ${esc(x.range)}</small>
+          <span>${esc(x.desc)}</span>${fx.dmg ? `<em style="color:#${(DMG_TYPES[fx.type]?.color ?? 0xffffff).toString(16).padStart(6, '0')}">${fx.dmg.replace(/d/g, 'к')} ${DMG_TYPES[fx.type]?.name || ''}</em>` : fx.heal ? `<em style="color:#5dff8a">+${fx.heal.replace(/d/g, 'к').replace('mod', 'мод.')} хітів</em>` : ''}</div></label>`;
+      };
+      h = `<div class="row"><label>Пошук<input data-k="__spellQ" data-text="1" value="${esc(ui.spellQ || '')}" placeholder="Напр. вогн"></label></div>
+        <p class="cb-sub">Замовляння: <b class="${sp.cantripList.length < sp.cantrips ? 'bad' : ''}">${sp.cantripList.length} / ${sp.cantrips}</b> · Підготовлені заклинання: <b class="${sp.preparedList.length < sp.prepared ? 'bad' : ''}">${sp.preparedList.length} / ${sp.prepared}</b> · Найвищий рівень: ${sp.maxLevel}</p>
+        ${Object.keys(byLv).sort((a, b) => a - b).map((lvl) => `<details ${lvl <= 1 || q ? 'open' : ''}><summary>${+lvl === 0 ? 'Замовляння' : `${lvl} рівень`} (${byLv[lvl].length})</summary>${byLv[lvl].map(row).join('')}</details>`).join('')}
+        <p class="note">${s.classId === 'wizard' ? 'Маг готує заклинання зі своєї книги; тут обери підготовлені. ' : ''}Підготовлені заклинання можна міняти після довгого відпочинку.</p>`;
+      break;
+    }
     case 'levels': {
       const asis = new Set(asiLevels(s.classId, 20));
       h = `<div class="row"><button class="primary" data-act="levelup" ${d.L >= 20 ? 'disabled' : ''}>⬆️ Підвищити до ${Math.min(20, d.L + 1)} рівня</button>
@@ -368,7 +403,12 @@ function renderSheet() {
         ${d.spells ? `<h4>Чаклування (${AB[d.spells.ab].name})</h4><div class="sh-table"><div><small>Складність</small><b>${d.spells.dc}</b></div>
           <div class="rollable" ${roll(`1d20${sign(d.spells.attack)}`, 'Атака заклинанням')}><small>Атака</small><b>${sign(d.spells.attack)}</b></div>
           ${d.spells.cantrips ? `<div><small>Замовляння</small><b>${d.spells.cantrips}</b></div>` : ''}<div><small>Підготовлено</small><b>${d.spells.prepared}</b></div></div>
-          <div class="sh-slots"><small>Комірки:</small> ${slots}</div>` : ''}
+          <div class="sh-slots"><small>Комірки:</small> ${slots}</div>
+          ${[...d.spells.cantripList, ...d.spells.preparedList].map((id) => SPELL[id]).map((x) => {
+            const f = x.fx || {};
+            const formula = spellFormula(x, d);
+            return `<div class="sh-spell ${formula ? 'rollable' : ''}" ${formula ? roll(formula, x.name) : ''} title="${esc(x.desc)}"><small>${x.level || 'з'}</small> ${esc(x.name)}${x.conc ? ' 🔁' : ''}${formula ? ` <i>${formula.replace(/d/g, 'к')}</i>` : ''}${f.save ? ` <i>РК ${AB[f.save].short}</i>` : ''}</div>`;
+          }).join('')}` : ''}
         <h4>Володіння</h4><p class="sh-p">Обладунки: ${d.C.armor}. Зброя: ${d.C.weapons}. Інструмент: ${d.B.tool}.</p>
       </div>
     </div>
@@ -378,6 +418,17 @@ function renderSheet() {
       .map((f) => `<details><summary><small>${f.level}</small> ${esc(f.name)} <i>${esc(f.src)}</i></summary>${esc(f.desc)}</details>`).join('')}</div>
     ${s.notes ? `<h4>Нотатки</h4><p class="sh-p">${esc(s.notes).replace(/\n/g, '<br>')}</p>` : ''}
     <p class="sh-credit">${SRD_CREDIT}</p>`;
+}
+
+// Формула кидка заклинання найнижчого рівня (замовляння ростуть з рівнем персонажа)
+export function spellFormula(x, d) {
+  const f = x.fx || {};
+  const base = f.dmg || f.heal;
+  if (!base || /^\d+$/.test(base) && +base >= 999) return '';
+  const mul = x.level === 0 && f.dmg && !f.beams ? 1 + [5, 11, 17].filter((l) => d.L >= l).length : 1;
+  let out = base.replace(/(\d+)d(\d+)/, (m0, n, sd) => `${n * mul}d${sd}`);
+  out = out.replace('mod', String(d.spells?.mod ?? 0)).replace('+-', '-');
+  return out;
 }
 
 function setPath(obj, path, val) {
@@ -405,6 +456,15 @@ function onInput(e) {
   }
   const k = el.dataset.k;
   if (!k) return;
+  if (k === '__spellQ') {
+    ui.spellQ = el.value;
+    const pos = el.selectionStart;
+    renderStep();
+    const ne = ui.body.querySelector('[data-k="__spellQ"]');
+    ne?.focus();
+    ne?.setSelectionRange(pos, pos);
+    return;
+  }
   let v = el.type === 'checkbox' ? el.checked : el.value;
   if (el.dataset.num) v = parseInt(v, 10) || 0;
   if (k.startsWith('customAbilities.')) { s.customAbilities = [...s.customAbilities]; }
