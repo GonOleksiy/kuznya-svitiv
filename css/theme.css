@@ -259,3 +259,88 @@ label.file.btn { display: inline-flex; flex-direction: row; align-items: center;
 .gi[data-e="🟡"] path { fill: #f0c94a; }
 .gi[data-e="⚫"] path { fill: #6d6a66; }
 @media (prefers-reduced-motion: reduce) { .isel-menu { animation: none; } }
+
+/* ═══════════ Книга: кожна вкладка — закладка свого кольору (емаль на золоті) ═══════════ */
+#tabs button[data-tab="map"], body[data-tab="map"] { --tab: #3fae6a; --tab-hi: #b4f5c8; --tab-lo: #1d5a34; }
+#tabs button[data-tab="city"], body[data-tab="city"] { --tab: #7b9bd0; --tab-hi: #d6e4ff; --tab-lo: #2e4470; }
+#tabs button[data-tab="chars"], body[data-tab="chars"] { --tab: #a679de; --tab-hi: #ead8ff; --tab-lo: #4a2a74; }
+#tabs button[data-tab="heroes"], body[data-tab="heroes"] { --tab: #cf5468; --tab-hi: #ffc6ce; --tab-lo: #5e1622; }
+#tabs button[data-tab="lib"], body[data-tab="lib"] { --tab: #3cb8b2; --tab-hi: #bdfff9; --tab-lo: #165a58; }
+#tabs button[data-tab="fight"], body[data-tab="fight"] { --tab: #e2542f; --tab-hi: #ffc9ad; --tab-lo: #6e140c; }
+#tabs button[data-tab="scene"], body[data-tab="scene"] { --tab: #5288e6; --tab-hi: #cadeff; --tab-lo: #1a3570; }
+body { --tab: #d9a441; --tab-hi: #f8e0a0; --tab-lo: #8a5f22; }
+#gi-tab .t-hi { stop-color: var(--tab-hi); } #gi-tab .t-mid { stop-color: var(--tab); } #gi-tab .t-lo { stop-color: var(--tab-lo); }
+
+/* Сторінка книги: обріз аркушів зліва, тінь корінця справа */
+#sidebar {
+  border-right: 3px solid #120b06;
+  box-shadow: inset 7px 0 0 -3px #0000, inset -18px 0 22px -14px #000c, 8px 0 26px #000b;
+  background-color: #1a110a;
+}
+#sidebar::before {
+  content: ''; position: fixed; left: 0; top: 0; bottom: 0; width: 5px; z-index: 6; pointer-events: none;
+  background: repeating-linear-gradient(90deg, #d9c49a 0 1px, #6b4f2c 1px 2px), linear-gradient(#0000, #0006);
+  opacity: .55; box-shadow: 1px 0 3px #000a;
+}
+
+/* Закладки: шкіряні язички свого кольору, обрана — злита зі сторінкою */
+#tabs { gap: 4px; padding: 8px 2px 0; border-bottom: 2px solid color-mix(in srgb, var(--tab) 70%, #000); align-items: end; }
+#tabs::after { background: linear-gradient(90deg, transparent, var(--tab-hi), transparent); opacity: .5; bottom: -2px; }
+#tabs button {
+  position: relative; border-radius: 9px 9px 2px 2px; border: 1px solid color-mix(in srgb, var(--tab) 55%, #000);
+  border-bottom: none; margin-bottom: 0; padding-top: 6px; padding-bottom: 6px; transform-origin: bottom;
+  background:
+    linear-gradient(180deg, #ffffff1a, #0000 40%, #0005),
+    linear-gradient(180deg, color-mix(in srgb, var(--tab) 42%, #2a1a0e), color-mix(in srgb, var(--tab-lo) 55%, #120b06));
+  box-shadow: inset 0 1px 0 #ffffff26, inset 0 -6px 8px -6px #000c, 0 -1px 4px #0006;
+  filter: saturate(.75) brightness(.82);
+  transition: transform .2s, filter .25s, box-shadow .25s, padding .2s;
+}
+#tabs button::before {
+  content: ''; position: absolute; left: 6px; right: 6px; top: 3px; height: 1px; border-top: 1px dashed color-mix(in srgb, var(--tab-hi) 45%, #0000);
+}
+#tabs button:hover { transform: translateY(-3px); filter: saturate(1) brightness(1); border-color: var(--tab); box-shadow: inset 0 1px 0 #ffffff30, 0 -3px 10px color-mix(in srgb, var(--tab) 40%, #0000); }
+#tabs button span { color: color-mix(in srgb, var(--tab-hi) 75%, #c9b48d); font-weight: 600; text-shadow: 0 1px 0 #000a; }
+#tabs button.on {
+  filter: none; padding-top: 9px; transform: translateY(0); z-index: 1;
+  border-color: var(--tab);
+  background:
+    linear-gradient(180deg, #ffffff2e, #0000 45%),
+    linear-gradient(180deg, var(--tab), var(--tab-lo));
+  box-shadow: inset 0 1px 0 #ffffff55, 0 -4px 16px color-mix(in srgb, var(--tab) 55%, #0000), 0 2px 0 var(--tab-lo);
+}
+#tabs button.on span { color: #fff6e0; }
+#tabs button .gi path, #tabs button .gi g { fill: url(#gi-gold); }
+#tabs button.on .gi { filter: drop-shadow(0 1px 0 #000c) drop-shadow(0 0 6px #fff3); animation: none; }
+
+/* Аркуші розділу: смуга-емаль угорі, колір у заголовках, рамках і іконках */
+.panel { border-color: color-mix(in srgb, var(--tab) 32%, #4b3521); }
+.panel::after {
+  content: ''; position: absolute; left: 26px; right: 26px; top: -1px; height: 3px; border-radius: 0 0 3px 3px; z-index: 0; pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--tab) 20%, var(--tab-hi) 50%, var(--tab) 80%, transparent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--tab) 60%, #0000);
+}
+.panel > h2 { color: color-mix(in srgb, var(--tab-hi) 55%, var(--gold-hi)); }
+.panel > h2 .gi path, .panel > h2 .gi g { fill: url(#gi-tab); }
+.panel > h2 .gi { filter: drop-shadow(0 1px 0 #000c) drop-shadow(0 0 5px color-mix(in srgb, var(--tab) 55%, #0000)); }
+.panel summary { color: color-mix(in srgb, var(--tab-hi) 40%, var(--text)); }
+.panel .note { border-left: 2px solid color-mix(in srgb, var(--tab) 45%, #0000); padding-left: 8px; }
+input:focus, select:focus, textarea:focus, .isel-face:focus-visible { border-color: var(--tab) !important; box-shadow: inset 0 2px 5px #000c, 0 0 0 2px color-mix(in srgb, var(--tab) 30%, #0000), 0 0 12px color-mix(in srgb, var(--tab) 30%, #0000); }
+.isel-opt.on { background: linear-gradient(90deg, color-mix(in srgb, var(--tab) 45%, #2a1a0e), #2d1f12); box-shadow: inset 2px 0 0 var(--tab); }
+input[type="range"] { accent-color: var(--tab); }
+/* Звичайні кнопки — бронза з облямівкою кольору розділу при наведенні */
+.panel button:not(.primary):not(.isel-face):hover { border-color: var(--tab); box-shadow: inset 0 1px 0 #ffffff1c, 0 0 10px color-mix(in srgb, var(--tab) 35%, #0000); }
+
+/* Перегортання сторінки при зміні вкладки */
+#sidebar section.tab-on { animation: pageTurn .55s cubic-bezier(.2, .8, .2, 1) both; transform-origin: left center; }
+@keyframes pageTurn { from { opacity: 0; transform: perspective(900px) rotateY(-14deg) translateX(-10px); } to { opacity: 1; transform: none; } }
+
+@media (max-width: 760px) {
+  #sidebar::before { display: none; }
+  #tabs { padding-top: 6px; }
+  #tabs button { padding-top: 5px; padding-bottom: 4px; }
+  #tabs button.on { padding-top: 7px; }
+  body.side-min #tabs button.on { background: linear-gradient(180deg, var(--tab), var(--tab-lo)); border-color: var(--tab); }
+  body.side-min #tabs button.on span { color: #fff6e0; }
+}
+@media (prefers-reduced-motion: reduce) { #sidebar section.tab-on { animation: none; } }

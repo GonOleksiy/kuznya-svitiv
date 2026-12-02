@@ -196,6 +196,7 @@ defs.innerHTML = `<defs>
 <linearGradient id="gi-blood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9a7a"/><stop offset=".5" stop-color="#d9452c"/><stop offset="1" stop-color="#6e140c"/></linearGradient>
 <linearGradient id="gi-silver" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#bfc6cf"/><stop offset="1" stop-color="#5d6570"/></linearGradient>
 <linearGradient id="gi-ink" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5a3a1a"/><stop offset="1" stop-color="#2a170a"/></linearGradient>
+<linearGradient id="gi-tab" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="t-hi"/><stop offset=".5" class="t-mid"/><stop offset="1" class="t-lo"/></linearGradient>
 <linearGradient id="gi-green" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d8f5a8"/><stop offset=".5" stop-color="#86c25e"/><stop offset="1" stop-color="#3b6a22"/></linearGradient>
 </defs>`;
 document.body.prepend(defs);

@@ -3476,6 +3476,7 @@ function canMove(t) {
 const TAB_KEY = 'kuznya-svitiv.tab';
 function showTab(name) {
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
+  document.body.dataset.tab = name; // колір-емаль розділу «книги» (theme.css)
   document.querySelectorAll('#sidebar section[data-tab]').forEach((s) => s.classList.toggle('tab-on', s.dataset.tab === name));
   $('#sidebar').scrollTop = 0;
   try { localStorage.setItem(TAB_KEY, name); } catch { /* нема сховища */ }
