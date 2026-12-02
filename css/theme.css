@@ -197,3 +197,38 @@ label.file { background: #120c08; border-color: #5c4127; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* ═══ Іконки game-icons.net (CC BY 3.0) — золоте тиснення ═══ */
+.gi { display: inline-block; width: 1.15em; height: 1.15em; vertical-align: -.2em; flex: none; overflow: visible;
+  filter: drop-shadow(0 1px 0 #000c) drop-shadow(0 0 3px #e2b25733);
+  transition: transform .25s cubic-bezier(.3, 1.6, .5, 1), filter .25s; }
+.gi path, .gi g { fill: url(#gi-gold); }
+.gi + * , .gi + span { margin-left: 0; }
+button .gi, summary .gi, h2 .gi, h3 .gi, label .gi, b .gi { margin-right: .18em; }
+button:hover .gi, summary:hover .gi { transform: scale(1.14) rotate(-5deg); filter: drop-shadow(0 1px 0 #000c) drop-shadow(0 0 6px #f0c766aa); }
+button:active .gi { transform: scale(.94); }
+button.icon .gi, button.shrink.icon .gi { margin-right: 0; }
+/* Вкладки: великі медальйони */
+#tabs button .gi { width: 22px; height: 22px; margin: 0 0 1px; }
+#tabs button.on .gi { filter: drop-shadow(0 1px 0 #000c) drop-shadow(0 0 7px #f0c766cc); animation: giPulse 2.8s ease-in-out infinite; }
+@keyframes giPulse { 50% { filter: drop-shadow(0 1px 0 #000c) drop-shadow(0 0 12px #f0c766ff); } }
+/* Заголовки панелей — іконка трохи більша */
+.panel > h2 .gi { width: 1.3em; height: 1.3em; vertical-align: -.28em; }
+.brand-ic .gi { width: 1.35em; height: 1.35em; vertical-align: -.25em; }
+/* Головна (золота) кнопка — темне тиснення */
+button.primary .gi path, button.primary .gi g { fill: url(#gi-ink); }
+button.primary .gi { filter: drop-shadow(0 1px 0 #fff6); }
+/* Кольорові: кров, смерть, небезпека, зцілення, срібло */
+.gi-heart-beats path, .gi-blood path, .gi-spiky-explosion path, .gi-fire path, .gi-hazard-sign path,
+.gi-cross-mark path, .gi-trash-can path { fill: url(#gi-blood); }
+.gi-skull-crossed-bones path, .gi-tombstone path, .gi-ghost path, .gi-snowflake-1 path, .gi-moon path,
+.gi-fog path, .gi-padlock path, .gi-robot-golem path { fill: url(#gi-silver); }
+.gi-check-mark path, .gi-heart-plus path, .gi-health-normal path, .gi-oak-leaf path, .gi-pine-tree path { fill: url(#gi-green); }
+.gi-arrow-up g path, .gi-plain-arrow path, .gi-arrow-right g path { fill: url(#gi-gold); }
+/* Іконка-шестерня тихо обертається при наведенні */
+summary:hover .gi-cog, button:hover .gi-cog { transform: rotate(90deg); }
+button:hover .gi-perspective-dice-six-faces-random { transform: rotate(-20deg) scale(1.15); }
+.credits a { color: var(--gold); }
+@media (prefers-reduced-motion: reduce) { .gi { transition: none; } #tabs button.on .gi { animation: none; } }
+.gi-t { display: inline; }
+label.file.btn { display: inline-flex; flex-direction: row; align-items: center; justify-content: center; gap: 4px; margin: 0 !important; align-self: stretch; }

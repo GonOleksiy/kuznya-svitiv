@@ -3,6 +3,8 @@
 // знайомі фрагменти в тексті сторінки, підказках (title/placeholder) і діалогах.
 // Словник — js/lang-ru.js (вантажиться лише для російської).
 
+import './icons.js'; // іконки ставляться раніше за переклад
+
 const LANG_KEY = 'kuznya-svitiv.lang';
 export const LANGS = { ru: 'Русский', uk: 'Українська' };
 
@@ -84,6 +86,17 @@ if (lang === 'ru') {
   try {
     const { default: RU } = await import('./lang-ru.js');
     dict = new Map(Object.entries(RU).filter(([k, v]) => k && v && k !== v));
+    // Емодзі в тексті стають окремими іконками (icons.js), тож фрази ріжемо по емодзі на шматки
+    const EMO = /[\p{Extended_Pictographic}←-⇿⬀-⯿️‍]+/u;
+    for (const [k, v] of [...dict]) {
+      if (!EMO.test(k)) continue;
+      const ks = k.split(EMO), vs = v.split(EMO);
+      if (ks.length !== vs.length) continue;
+      ks.forEach((a, i) => {
+        const ka = a.trim(), va = vs[i].trim();
+        if (ka.length > 2 && va && ka !== va && !dict.has(ka)) dict.set(ka, va);
+      });
+    }
     const keys = [...dict.keys()].sort((a, b) => b.length - a.length).map(esc);
     // Фрагмент має стояти окремо: не всередині іншого слова
     re = new RegExp(`(?<![\\p{L}\\p{N}])(?:${keys.join('|')})(?![\\p{L}\\p{N}])`, 'gu');
