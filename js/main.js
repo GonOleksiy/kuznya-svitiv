@@ -1501,20 +1501,36 @@ async function fillSheetMods() {
 }
 if (isRev()) setTimeout(fillSheetMods, 500);
 $('#rules-select').innerHTML = Object.entries(RULES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
-$('#rules-select').addEventListener('change', (e) => {
+function setRules(v) {
   if (net.role === 'client') return renderRev();
-  state.rules = e.target.value === 'reverse' ? 'reverse' : 'srd';
+  state.rules = v === 'reverse' ? 'reverse' : 'srd';
   if (isRev()) { state.tokens.forEach(revEnsure); fillSheetMods(); }
   log(`🔄 Правила бою: <b>${esc(RULES[state.rules])}</b>`, 'info');
   renderInit();
   renderSpellPanel();
   save();
+}
+$('#rules-select').addEventListener('change', (e) => setRules(e.target.value));
+$('#rules-btn').addEventListener('click', () => {
+  if (net.role === 'client') return toast(tr('Правила бою обирає майстер'));
+  const to = isRev() ? 'srd' : 'reverse';
+  if (!confirm(tr(to === 'reverse'
+    ? 'Увімкнути «Реверс»? Замість звичайних дій — очки дій (ОД), очки реакцій (ОР) і мана. Панель «Реверсу» й 📖 книга з\'являться на вкладці «⚔️ Бій».'
+    : 'Повернутися до класичних правил 5e?'))) return;
+  setRules(to);
+  if (to === 'reverse') document.querySelector('nav [data-tab="fight"], [data-tab="fight"]:not(section)')?.click();
 });
 
 function renderRev() {
   const box = $('#rev-box'), on = isRev(), sel = $('#rules-select');
   if (sel.value !== (state.rules || 'srd')) sel.value = state.rules || 'srd';
   sel.disabled = net.role === 'client';
+  const rb = $('#rules-btn');
+  if (rb) {
+    rb.classList.toggle('on', on);
+    rb.innerHTML = on ? '🔄 ' + tr('Реверс') : '⚔️ 5e';
+    rb.classList.toggle('ro', net.role === 'client');
+  }
   box.classList.toggle('hidden', !on);
   if (!on) return;
   const cur = state.init.round ? getToken(state.init.order[state.init.turn]) : null;
