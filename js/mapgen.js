@@ -90,7 +90,7 @@ function addWalls(g) {
 }
 
 export function generateMap({ width, height, theme, seed, city }) {
-  const lim = theme === 'city' ? 120 : 80;
+  const lim = theme === 'city' ? 128 : 80;
   const w = clamp(Math.round(width) || 20, theme === 'city' ? 32 : 8, lim);
   const h = clamp(Math.round(height) || 20, theme === 'city' ? 24 : 8, lim);
   const rng = makeRng(`${theme}|${seed}|${w}x${h}`);
@@ -98,7 +98,7 @@ export function generateMap({ width, height, theme, seed, city }) {
     const c = genCity(w, h, makeRng(`city|${seed}|${w}x${h}|${city?.kind}|${city?.walls}|${city?.river}|${city?.relief}`), city || {});
     // Малюється як «таверна» (дерев'яні підлоги, трава, міські моделі)
     return { width: w, height: h, theme: 'tavern', seed: String(seed), cells: Array.from(c.grid.c), props: c.props, spawn: c.spawn,
-      locks: {}, heights: c.heights, elev: c.elev, areas: c.areas, cityName: c.name };
+      locks: {}, heights: c.heights, tone: c.tone, win: c.win, elev: c.elev, areas: c.areas, cityName: c.name };
   }
   const fn = { dungeon: genDungeon, cave: genCave, tavern: genTavern, forest: genForest }[theme] || genDungeon;
   const { grid, props, spawn } = fn(w, h, rng);

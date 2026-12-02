@@ -89,6 +89,23 @@ const SPECIALS = {
     'shop', 'warehouse', 'guard', 'tavern', 'manor', 'shop', 'inn', 'chapel'],
 };
 
+// Кольори стін будівель: тиньк, побілка, дерево, пісковик, цегла, камінь
+const TONES = {
+  house: [0xe8d9b8, 0xf0ece2, 0xa27a56, 0xd2b07e, 0xb8664c, 0xa8a49c, 0xe0c9a0],
+  tavern: [0xa27a56, 0x8f6744, 0xe8d9b8], inn: [0xe8d9b8, 0xa27a56, 0xd2b07e],
+  temple: [0xece8de, 0xdcd6c8], chapel: [0xece8de, 0xe8d9b8], manor: [0xe4d4b0, 0xb8664c, 0xece8de],
+  library: [0xa8a49c, 0xd2b07e], guard: [0x8e8a82, 0x9c968c], warehouse: [0x8f6744, 0x7c6248],
+  smithy: [0x77726c, 0x8e8a82], shop: [0xe8d9b8, 0xd2b07e, 0xb8664c, 0xf0ece2], alchemist: [0x9aa08a, 0xa8a49c],
+};
+// Що лежить біля будівель
+const YARD = {
+  house: ['flowers', 'flowers', 'bush', 'barrel', 'log', 'crate', 'sack'],
+  tavern: ['barrel', 'barrel', 'crate', 'sack'], inn: ['barrel', 'crate', 'sack', 'flowers'],
+  smithy: ['log', 'log', 'barrel', 'rock', 'crate'], warehouse: ['crate', 'crate', 'barrel', 'sack', 'log'],
+  temple: ['flowers', 'bush', 'candles'], chapel: ['flowers', 'grave', 'bush'], manor: ['flowers', 'bush', 'statue'],
+  alchemist: ['flowers', 'mushroom', 'barrel'], guard: ['weapons', 'barrel', 'crate'], shop: ['crate', 'barrel', 'sack', 'flowers'],
+};
+
 /* ---------------- Поселення ---------------- */
 export function genCity(w, h, r, opts = {}) {
   const kind = CITY_SIZE[opts.kind] ? opts.kind : 'town';
@@ -99,6 +116,8 @@ export function genCity(w, h, r, opts = {}) {
   const g = new Grid(w, h, T.GRASS);
   const pp = propPlacer(g);
   const heights = new Array(w * h).fill(0);
+  const tone = new Array(w * h).fill(0); // колір стін (0 — як у стилю карти)
+  const win = new Array(w * h).fill(0);  // 1 — вікно (низька стіна зі склом)
   const occ = new Uint8Array(w * h); // 1 вулиця, 2 площа, 3 вода, 4 мур, 5 будинок, 6 поле
   const O = (x, y) => (g.in(x, y) ? occ[y * w + x] : 255);
   const setO = (x, y, v) => { if (g.in(x, y)) occ[y * w + x] = v; };
@@ -144,8 +163,8 @@ export function genCity(w, h, r, opts = {}) {
   if (!village) {
     const s2 = 2;
     for (const dirSign of [-1, 1]) {
-      for (let x = cx + dirSign * r.int(13, 17); x > bx0 + 5 && x < bx1 - 5; x += dirSign * r.int(13, 18)) street(x, by0, s2, by1 - by0 + 1, 'v');
-      for (let y = cy + dirSign * r.int(11, 14); y > by0 + 5 && y < by1 - 5; y += dirSign * r.int(11, 15)) street(bx0, y, s2, bx1 - bx0 + 1, 'h');
+      for (let x = cx + dirSign * r.int(19, 23); x > bx0 + 7 && x < bx1 - 7; x += dirSign * r.int(19, 24)) street(x, by0, s2, by1 - by0 + 1, 'v');
+      for (let y = cy + dirSign * r.int(15, 18); y > by0 + 6 && y < by1 - 6; y += dirSign * r.int(16, 20)) street(bx0, y, s2, bx1 - bx0 + 1, 'h');
     }
   } else if (w >= 40) {
     street(r.int(6, cx - 12), cy, 2, r.int(8, 12), 'v');
@@ -164,7 +183,7 @@ export function genCity(w, h, r, opts = {}) {
     const wallAt = (x, y, hh) => {
       const o = O(x, y);
       if (o === 1 || o === 3) return; // брама або вода
-      g.set(x, y, T.WALL); setO(x, y, 4); heights[y * w + x] = hh;
+      g.set(x, y, T.WALL); setO(x, y, 4); heights[y * w + x] = hh; tone[y * w + x] = 0x8e8a82;
     };
     for (let x = x0; x <= x1; x++) { wallAt(x, y0, 2.2); wallAt(x, y1, 2.2); }
     for (let y = y0; y <= y1; y++) { wallAt(x0, y, 2.2); wallAt(x1, y, 2.2); }
@@ -227,14 +246,14 @@ export function genCity(w, h, r, opts = {}) {
     }
     return true;
   };
-  const maxW = big ? 9 : 8, maxD = big ? 8 : 7;
+  const maxW = big ? 12 : 10, maxD = big ? 9 : 8;
   for (const s of streets) {
     const along = s.dir === 'h' ? [s.x, s.x + s.w] : [s.y, s.y + s.h];
     for (const side of [-1, 1]) {
       for (let pos = along[0] + 1; pos < along[1] - 3;) {
         if (village && r.chance(0.45)) { pos += r.int(2, 5); continue; }
         let placed = null;
-        const bw0 = r.int(5, maxW), d0 = r.int(5, maxD);
+        const bw0 = r.int(6, maxW), d0 = r.int(6, maxD);
         for (let d = d0; d >= 4 && !placed; d--) for (let bw = bw0; bw >= 4 && !placed; bw--) {
           let x, y, bwx, bhy, front, door;
           if (s.dir === 'h') {
@@ -267,14 +286,64 @@ export function genCity(w, h, r, opts = {}) {
     b.type ||= 'house';
     // Стіни, підлога, двері
     flatten(elev, w, b.x, b.y, b.w, b.h);
-    const hh = b.type === 'temple' || b.type === 'manor' ? 1.6 : b.type === 'house' ? r.pick([1, 1, 1.2]) : 1.2;
+    const hh = b.type === 'temple' || b.type === 'manor' ? 1.7 : b.type === 'house' ? r.pick([1.2, 1.3, 1.4]) : 1.4;
+    const col = r.pick(TONES[b.type] || TONES.house);
+    const wallAt = (i, j) => { g.set(i, j, T.WALL); heights[j * w + i] = hh; tone[j * w + i] = col; };
     for (let j = b.y; j < b.y + b.h; j++) for (let i = b.x; i < b.x + b.w; i++) {
       const edge = i === b.x || j === b.y || i === b.x + b.w - 1 || j === b.y + b.h - 1;
-      g.set(i, j, edge ? T.WALL : T.FLOOR);
-      if (edge) heights[j * w + i] = hh;
+      if (edge) wallAt(i, j); else g.set(i, j, T.FLOOR);
     }
     g.set(b.door.x, b.door.y, T.DOOR); heights[b.door.y * w + b.door.x] = 0;
+    // Перегородка з дверима: передня й задня кімнати (у більших будинках)
+    const noWin = new Set();
+    const iw = b.w - 2, ih = b.h - 2;
+    if (['house', 'inn', 'manor', 'guard', 'tavern'].includes(b.type) && r.chance(b.type === 'house' ? 0.7 : 0.5)) {
+      const across = b.front === 'n' || b.front === 's'; // перегородка паралельно фасаду
+      const depth = across ? ih : iw;
+      if (depth >= 5 && (across ? iw : ih) >= 3) {
+        const front = Math.ceil(depth * 0.55);
+        if (across) {
+          const py = b.front === 'n' ? b.y + 1 + front : b.y + b.h - 2 - front;
+          for (let i = b.x + 1; i < b.x + b.w - 1; i++) wallAt(i, py);
+          const dx = r.int(b.x + 1, b.x + b.w - 2);
+          g.set(dx, py, T.DOOR); heights[py * w + dx] = 0;
+          b.inner = { x: dx, y: py };
+          for (const i of [b.x, b.x + b.w - 1]) for (let j = py - 1; j <= py + 1; j++) noWin.add(j * w + i);
+        } else {
+          const px = b.front === 'w' ? b.x + 1 + front : b.x + b.w - 2 - front;
+          for (let j = b.y + 1; j < b.y + b.h - 1; j++) wallAt(px, j);
+          const dy = r.int(b.y + 1, b.y + b.h - 2);
+          g.set(px, dy, T.DOOR); heights[dy * w + px] = 0;
+          b.inner = { x: px, y: dy };
+          for (const j of [b.y, b.y + b.h - 1]) for (let i = px - 1; i <= px + 1; i++) noWin.add(j * w + i);
+        }
+      }
+    }
+    // Вікна: низька стіна зі склом через кожні 3 клітинки (не в кутах і не біля дверей)
+    if (b.type !== 'warehouse') {
+      for (let j = b.y; j < b.y + b.h; j++) for (let i = b.x; i < b.x + b.w; i++) {
+        const top = j === b.y || j === b.y + b.h - 1, side = i === b.x || i === b.x + b.w - 1;
+        if (top === side) continue; // кут або середина
+        const k = top ? i - b.x : j - b.y;
+        if (k % 3 !== 2 || k >= (top ? b.w : b.h) - 1) continue;
+        if (Math.abs(i - b.door.x) + Math.abs(j - b.door.y) <= 1 || noWin.has(j * w + i) || g.get(i, j) !== T.WALL) continue;
+        heights[j * w + i] = 0.45; win[j * w + i] = 1;
+      }
+    }
     furnish(b, g, pp, r);
+    // Подвір'я: вивіска й ліхтар біля входу, квіти, бочки, дрова довкола
+    const out = { n: [0, -1], s: [0, 1], w: [-1, 0], e: [1, 0] }[b.front];
+    const sideCells = b.front === 'n' || b.front === 's' ? [[b.door.x - 1, b.door.y + out[1]], [b.door.x + 1, b.door.y + out[1]]] : [[b.door.x + out[0], b.door.y - 1], [b.door.x + out[0], b.door.y + 1]];
+    if (r.chance(0.5)) [sideCells[0], sideCells[1]] = [sideCells[1], sideCells[0]];
+    if (b.type !== 'house') pp.add('banner', ...sideCells[0]);
+    else if (r.chance(0.4)) pp.add('flowers', ...sideCells[0]);
+    if (r.chance(b.type === 'house' ? 0.35 : 0.7)) pp.add('torch', ...sideCells[1]);
+    const yard = YARD[b.type] || YARD.house;
+    for (let j = b.y - 1; j <= b.y + b.h; j++) for (let i = b.x - 1; i <= b.x + b.w; i++) {
+      const ring = i === b.x - 1 || j === b.y - 1 || i === b.x + b.w || j === b.y + b.h;
+      if (!ring || O(i, j) !== 0 || g.get(i, j) !== T.GRASS || !r.chance(0.2)) continue;
+      pp.add(r.pick(yard), i, j);
+    }
     if (b.type !== 'house') {
       const d = B[b.type];
       const name = d.names.filter((n) => !usedNames.has(n));
@@ -328,7 +397,7 @@ export function genCity(w, h, r, opts = {}) {
   const spawnY = hasWalls ? h - 2 : Math.min(h - 1, cy + 4);
   const spawn = { x: cx, y: village ? cy : spawnY };
   return {
-    grid: g, props: pp.props, spawn, heights, elev: roundElev(elev), areas,
+    grid: g, props: pp.props, spawn, heights, tone, win, elev: roundElev(elev), areas,
     name: r.pick(CITY_NAMES), kind,
   };
 }
@@ -339,12 +408,14 @@ function furnish(b, g, pp, r) {
   const iw = x1 - x0 + 1, ih = y1 - y0 + 1;
   // Клітинка всередині біля дверей — вільна, щоб можна було зайти
   const din = { x: clamp(b.door.x, x0, x1), y: clamp(b.door.y, y0, y1) };
-  const nearDoor = (x, y) => Math.abs(x - din.x) + Math.abs(y - din.y) <= 1;
+  const near1 = (p, x, y) => p && Math.abs(x - p.x) + Math.abs(y - p.y) <= 1;
+  const nearDoor = (x, y) => near1(din, x, y) || near1(b.inner, x, y);
   const edge = [];
   const center = [];
+  const wallNear = (x, y) => DIRS4.some(([dx, dy]) => g.get(x + dx, y + dy) === T.WALL);
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-    if (nearDoor(x, y)) continue;
-    (x === x0 || x === x1 || y === y0 || y === y1 ? edge : center).push({ x, y });
+    if (nearDoor(x, y) || g.get(x, y) !== T.FLOOR) continue;
+    (x === x0 || x === x1 || y === y0 || y === y1 || wallNear(x, y) ? edge : center).push({ x, y });
   }
   const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = r.int(0, i); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   shuffle(edge); shuffle(center);

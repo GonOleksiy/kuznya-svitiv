@@ -184,7 +184,7 @@ function computeMap(m) {
   if (m.cells) {
     return {
       width: m.width, height: m.height, theme: m.base || 'dungeon', style: m.style, seed: m.seed || 'custom',
-      cells: m.cells, props: noTaken(m.props || []), heights: m.heights || null, elev: m.elev || null, spawn: m.spawn || { x: m.width >> 1, y: m.height >> 1 },
+      cells: m.cells, props: noTaken(m.props || []), heights: m.heights || null, elev: m.elev || null, tone: m.tone || null, win: m.win || null, spawn: m.spawn || { x: m.width >> 1, y: m.height >> 1 },
       locks: m.locks || {},
     };
   }
@@ -289,7 +289,7 @@ function cityLayout() {
 }
 function renderCityInfo() {
   const m = state.map, lay = m.layout;
-  const on = m.theme === 'city' && !!lay;
+  const on = (m.theme === 'city' || !!m.city) && !!lay;
   $('#city-info').classList.toggle('hidden', !on);
   if (!on) return;
   $('#city-name').textContent = lay.name;
@@ -1607,6 +1607,7 @@ const TOOL_HINTS = {
   paint: 'Пензель: обери матеріал і тягни прямокутник. Підлога з галочкою «Обнести стінами» — це кімната: стіни по краю, накладені кімнати з\'єднуються. Щоб стерти — 🧽 Гумка.',
   erase: 'Гумка: тягни прямокутник — усе в ньому зникне.',
   door: 'Двері: клікни по стіні (або протягни вздовж стіни). Клік по наявних дверях змінює їхній замок. Ключ до замка постав інструментом 🪑 «Предмет».',
+  ground: 'Земля: тягни прямокутник — «Пагорб» і «Низина» роблять плавний схил до країв, «Підняти» й «Опустити» — рівну терасу, «Вирівняти» — рівний майданчик. Стіни, предмети й фігурки стають на нову висоту.',
   height: 'Висота: клікни всередині кімнати — її стіни отримають задану висоту. Або протягни по стінах.',
   gen: 'Згенерувати тут: тягни прямокутник від 8×8 — у ньому з\'явиться нова локація обраного типу.',
   stairs: 'Сходи: клікни по клітинці — з\'являться сходи, а на сусідньому поверсі — вихід з них.',
@@ -1671,6 +1672,7 @@ function materializeLevel(i) {
   const mm = {
     theme: 'custom', base: b.theme, style: m.style, width: b.width, height: b.height, seed: b.seed,
     cells: Array.from(b.cells), props: structuredClone(b.props), spawn: { ...b.spawn }, heights: b.heights ? [...b.heights] : null, elev: b.elev ? [...b.elev] : null,
+    tone: b.tone ? [...b.tone] : null, win: b.win ? [...b.win] : null, city: m.city,
     layout: m.layout, prompt: m.prompt, locks: { ...(b.locks || {}) }, doors: m.doors, taken: m.taken,
   };
   lv.map = mm;
@@ -1679,7 +1681,10 @@ function materializeLevel(i) {
 }
 const outsideOf = (m) => (m.base === 'forest' || m.base === 'tavern' ? T.GRASS : T.VOID);
 const inRect = (p, r) => p.x + (p.w || 1) - 1 >= r.x0 && p.x <= r.x1 && p.y + (p.h || 1) - 1 >= r.y0 && p.y <= r.y1;
+// Покліткові масиви карти, крім самих клітинок (обрізаються разом із картою)
+const CELL_ARRAYS = ['heights', 'elev', 'tone', 'win'];
 function setH(m, i, v) {
+  if (m.win) m.win[i] = 0;
   if (!v && !m.heights) return;
   if (!m.heights) m.heights = new Array(m.width * m.height).fill(0);
   m.heights[i] = v;
@@ -1825,6 +1830,29 @@ async function applyEdit(tool, r) {
     } else {
       each((x, y, i) => { if (m.cells[i] === T.WALL) setH(m, i, roomH); });
     }
+  } else if (tool === 'ground') {
+    const mode = $('#edit-ground-mode').value;
+    const step = clamp(parseFloat($('#edit-ground-step').value) || 0.5, 0.1, 4);
+    m.elev ||= new Array(W * H).fill(0);
+    const e = m.elev;
+    let avg = 0;
+    each((x, y, i) => { avg += e[i]; });
+    avg /= cw * ch;
+    const mx = (c.x0 + c.x1) / 2, my = (c.y0 + c.y1) / 2, rx = cw / 2, ry = ch / 2;
+    each((x, y, i) => {
+      // Плавна форма: 1 у центрі, 0 на краю області
+      const d = Math.min(1, Math.hypot((x - mx) / rx, (y - my) / ry));
+      const t = 1 - d, soft = cw * ch === 1 ? 1 : t * t * (3 - 2 * t);
+      let v = e[i];
+      if (mode === 'hill') v += step * soft;
+      else if (mode === 'pit') v -= step * soft;
+      else if (mode === 'raise') v += step;
+      else if (mode === 'lower') v -= step;
+      else if (mode === 'flat') v = avg;
+      else v = 0;
+      e[i] = Math.round(clamp(v, -4, 8) * 20) / 20;
+    });
+    if (!e.some((v) => v !== 0)) m.elev = null;
   } else if (tool === 'gen') {
     if (cw < 8 || ch < 8) return toast('Для генерації потрібна область щонайменше 8×8', true);
     const sub = generateMap({ width: cw, height: ch, theme: $('#edit-gen-theme').value, seed: randomSeed() });
@@ -2005,15 +2033,16 @@ async function resizeAll(r) {
   for (const m of maps) {
     const base = outsideOf(m);
     const cells = new Array(nw * nh).fill(base);
-    const heights = m.heights ? new Array(nw * nh).fill(0) : null;
-    const elev = m.elev ? new Array(nw * nh).fill(0) : null;
+    const extra = {};
+    for (const k of CELL_ARRAYS) extra[k] = m[k] ? new Array(nw * nh).fill(0) : null;
     for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) {
       const ox = x + r.x0, oy = y + r.y0;
       if (ox < 0 || oy < 0 || ox >= m.width || oy >= m.height) continue;
       cells[y * nw + x] = m.cells[oy * m.width + ox];
-      if (heights) heights[y * nw + x] = m.heights[oy * m.width + ox];
-      if (elev) elev[y * nw + x] = m.elev[oy * m.width + ox];
+      for (const k of CELL_ARRAYS) if (extra[k]) extra[k][y * nw + x] = m[k][oy * m.width + ox];
     }
+    const { heights, elev } = extra;
+    m.tone = extra.tone; m.win = extra.win;
     m.props = m.props.map((p) => ({ ...p, x: p.x - r.x0, y: p.y - r.y0 })).filter((p) => p.x >= 0 && p.y >= 0 && p.x + (p.w || 1) <= nw && p.y + (p.h || 1) <= nh);
     m.spawn = { x: clamp((m.spawn?.x ?? 0) - r.x0, 0, nw - 1), y: clamp((m.spawn?.y ?? 0) - r.y0, 0, nh - 1) };
     if (m.layout?.areas) m.layout = { ...m.layout, areas: m.layout.areas.map((a) => ({ ...a, x: a.x - r.x0, y: a.y - r.y0 })) };

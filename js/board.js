@@ -32,6 +32,43 @@ function brickTexture(color) {
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
+// Верх стіни: кам'яні плити з фаскою (світлі — колір дає сама стіна)
+function capTexture() {
+  const c = makeCanvas(64, 64), x = c.getContext('2d');
+  x.fillStyle = '#9a9a9a';
+  x.fillRect(0, 0, 64, 64);
+  for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
+    const px = i * 32 + 1, py = j * 32 + 1;
+    const v = 228 + Math.floor((Math.random() - 0.5) * 30);
+    x.fillStyle = `rgb(${v},${v},${v})`;
+    x.fillRect(px, py, 30, 30);
+    x.fillStyle = 'rgba(255,255,255,.35)'; // світла фаска зверху-зліва
+    x.fillRect(px, py, 30, 2); x.fillRect(px, py, 2, 30);
+    x.fillStyle = 'rgba(0,0,0,.18)';       // тінь знизу-справа
+    x.fillRect(px, py + 28, 30, 2); x.fillRect(px + 28, py, 2, 30);
+    for (let k = 0; k < 6; k++) { // дрібні цятки
+      x.fillStyle = `rgba(0,0,0,${0.05 + Math.random() * 0.08})`;
+      x.fillRect(px + 3 + Math.random() * 24, py + 3 + Math.random() * 24, 2, 2);
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+// Вікно: дерев'яна рама з хрестом і напівпрозоре скло з відблиском
+function windowTexture() {
+  const c = makeCanvas(64, 64), x = c.getContext('2d');
+  x.fillStyle = 'rgba(160,205,232,.5)';
+  x.fillRect(0, 0, 64, 64);
+  x.fillStyle = 'rgba(255,255,255,.35)';
+  x.beginPath(); x.moveTo(10, 54); x.lineTo(30, 10); x.lineTo(38, 10); x.lineTo(18, 54); x.fill();
+  x.fillStyle = '#5a3d24';
+  x.fillRect(0, 0, 64, 6); x.fillRect(0, 58, 64, 6); x.fillRect(0, 0, 6, 64); x.fillRect(58, 0, 6, 64);
+  x.fillRect(30, 0, 4, 64); x.fillRect(0, 30, 64, 4);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
 
 export class Board {
   constructor(scene, renderer) {
@@ -74,8 +111,24 @@ export class Board {
 
     // Основа-"стіл" під картою, щоб збоку карта мала товщину
     const slab = new THREE.Mesh(new THREE.BoxGeometry(w + 0.6, 0.5, h + 0.6), new THREE.MeshLambertMaterial({ color: 0x3a2a1e }));
-    slab.position.y = -0.28; // трохи нижче підлоги, щоб на відстані не "мерехтіла" смуга (z-fighting)
+    const floorMin = this.hasElev ? Math.min(0, ...this.corner) : 0;
+    slab.position.y = floorMin - 0.28; // трохи нижче підлоги, щоб на відстані не "мерехтіла" смуга (z-fighting)
     this.group.add(slab);
+    // ⛰️ Боки рельєфу по краю карти — щоб пагорби не «висіли» над столом
+    if (this.hasElev) {
+      const W = w + 1, bot = floorMin - 0.03, sp = [];
+      const seg = (i0, j0, i1, j1) => {
+        const a = this.corner[j0 * W + i0], b = this.corner[j1 * W + i1];
+        const x0 = i0 - w / 2, z0 = j0 - h / 2, x1 = i1 - w / 2, z1 = j1 - h / 2;
+        sp.push(x0, a, z0, x1, b, z1, x0, bot, z0, x1, b, z1, x1, bot, z1, x0, bot, z0);
+      };
+      for (let i = 0; i < w; i++) { seg(i, 0, i + 1, 0); seg(i, h, i + 1, h); }
+      for (let j = 0; j < h; j++) { seg(0, j, 0, j + 1); seg(w, j, w, j + 1); }
+      const sg = new THREE.BufferGeometry();
+      sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
+      sg.computeVertexNormals();
+      this.group.add(new THREE.Mesh(sg, new THREE.MeshLambertMaterial({ color: 0x5b4630, side: THREE.DoubleSide })));
+    }
 
     // Сітка
     const pts = [];
@@ -97,8 +150,9 @@ export class Board {
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (map.cells[y * w + x] === T.WALL) wallCells.push([x, y]);
     if (wallCells.length) {
       const pal = getPalette(map.theme, map.style);
-      const side = new THREE.MeshLambertMaterial({ map: brickTexture(pal.wall) });
-      const top = new THREE.MeshLambertMaterial({ color: new THREE.Color(shade(pal.wall, 0.15)) });
+      // Текстури світлі, а колір кожної стіни задає instanceColor: стиль карти або свій колір будинку (map.tone)
+      const side = new THREE.MeshLambertMaterial({ map: brickTexture('#f2f2f2') });
+      const top = new THREE.MeshLambertMaterial({ map: capTexture() });
       const geo = new THREE.BoxGeometry(1, 1, 1);
       geo.translate(0, 0.5, 0);
       this.wallMesh = new THREE.InstancedMesh(geo, [side, side, top, side, side, side], wallCells.length);
@@ -106,7 +160,23 @@ export class Board {
       this.wallMesh.castShadow = true;
       this.wallMesh.receiveShadow = true;
       this.wallCells = wallCells;
+      const base = new THREE.Color(pal.wall), top2 = new THREE.Color();
+      wallCells.forEach(([x, y], i) => {
+        const t = map.tone?.[y * w + x];
+        this.wallMesh.setColorAt(i, t ? top2.setHex(t) : base);
+      });
+      this.wallMesh.instanceColor.needsUpdate = true;
       this.group.add(this.wallMesh);
+      // 🪟 Вікна: скло над низькою стіною (map.win)
+      const winCells = map.win ? wallCells.filter(([x, y]) => map.win[y * w + x]) : [];
+      this.winCells = winCells;
+      if (winCells.length) {
+        const wg = new THREE.BoxGeometry(1, 1, 0.12);
+        wg.translate(0, 0.5, 0);
+        this.winMesh = new THREE.InstancedMesh(wg, new THREE.MeshLambertMaterial({ map: windowTexture(), transparent: true }), winCells.length);
+        this.winMesh.frustumCulled = false;
+        this.group.add(this.winMesh);
+      }
     }
     this.setWallHeight(this.wallHeight);
 
@@ -268,6 +338,26 @@ export class Board {
       this.wallMesh.setMatrixAt(i, m);
     });
     this.wallMesh.instanceMatrix.needsUpdate = true;
+    // Скло вікна: від підвіконня до висоти сусідніх стін
+    if (this.winMesh) {
+      const cellH = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : this.map.cells[y * w + x]);
+      const wallish = (x, y) => cellH(x, y) === T.WALL || cellH(x, y) === T.DOOR;
+      const topOf = (x, y) => (cellH(x, y) === T.WALL && !this.map.win?.[y * w + x] ? this.cellElev(x, y) + Math.max(heights?.[y * w + x] || v, 0.01) : -Infinity);
+      const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2), none = new THREE.Quaternion();
+      this.winCells.forEach(([x, y], i) => {
+        const along = wallish(x - 1, y) || wallish(x + 1, y);
+        const nb = along ? [[x - 1, y], [x + 1, y]] : [[x, y - 1], [x, y + 1]];
+        let top = Math.max(...nb.map(([a, b]) => topOf(a, b)));
+        const sill = this.cellElev(x, y) + Math.max(heights?.[y * w + x] || v, 0.01);
+        if (!Number.isFinite(top)) top = sill;
+        p.set(x - w / 2 + 0.5, sill, y - h / 2 + 0.5);
+        s.set(0.9, Math.max(top - sill, 0.001), 1);
+        m.compose(p, along ? none : turn, s);
+        this.winMesh.setMatrixAt(i, m);
+      });
+      s.set(1, 1, 1);
+      this.winMesh.instanceMatrix.needsUpdate = true;
+    }
     this.updateDoorHeights();
   }
 
@@ -276,7 +366,7 @@ export class Board {
     const { width: w, height: h } = map;
     const e = Array.isArray(map.elev) && map.elev.length === w * h ? map.elev : null;
     this.elev = e;
-    this.hasElev = !!e && e.some((v) => v > 0.001);
+    this.hasElev = !!e && e.some((v) => Math.abs(v) > 0.001);
     this.corner = new Float32Array((w + 1) * (h + 1));
     if (!this.hasElev) return;
     for (let j = 0; j <= h; j++) for (let i = 0; i <= w; i++) {
@@ -351,6 +441,8 @@ export class Board {
     });
     this.group.clear();
     this.wallMesh = null;
+    this.winMesh = null;
+    this.winCells = [];
     this.gridLines = null;
     this.ground = null;
   }
