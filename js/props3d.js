@@ -1,40 +1,95 @@
 // Низькополігональні 3D-предмети для карти, зібрані з простих фігур Three.js.
 // 1 одиниця = 1 клітинка (5 футів). Усі геометрії й матеріали спільні — так швидше.
 // Детальніші моделі (дерева, каміння, бочки, колодязь…) зроблені в Blender: assets/models/props.glb
-// (генерує tools/make_models.py). Поки файл не завантажився або якщо не вдалося — малюємо прості фігури нижче.
+// (генерує tools/make_models.py). Меблі й декор — із CC0-паків Kenney, KayKit і Quaternius: assets/models/kit_*.glb
+// і каталог kits.json (генерує tools/import_packs.py). Поки файл не завантажився — малюємо прості фігури нижче.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-const MODELS_URL = new URL(`../assets/models/props.glb${new URL(import.meta.url).search}`, import.meta.url).href;
-let models = null;      // назва → геометрія
+const Q = new URL(import.meta.url).search;
+const MODELS_URL = new URL(`../assets/models/props.glb${Q}`, import.meta.url).href;
+const KITS_URL = new URL(`../assets/models/kits.json${Q}`, import.meta.url).href;
+const kitUrl = (k) => new URL(`../assets/models/kit_${k}.glb${Q}`, import.meta.url).href;
+let models = null;      // назва → геометрія (власні моделі й моделі з наборів)
 let modelsLoading = null;
+let catalog = {};       // id → { kit, cat, label, size: [x, глибина, висота], light? } — моделі зі сторонніх CC0-паків
+const kitState = new Map(); // набір → 'loading' | 'ok' | 'fail'
+const kitListeners = new Set();
+let kitTimer = 0;
 const VCOL = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
 VCOL.userData.shared = true;
 
+// Геометрії з GLB: позиції можуть бути стиснуті в int16 (tools/quantize_glb.py) — розпаковуємо у float з масштабом вузла
+function collect(gltf, m) {
+  gltf.scene.traverse((o) => {
+    if (!o.isMesh) return;
+    const g = o.geometry;
+    const pos = g.getAttribute('position');
+    if (!(pos.array instanceof Float32Array) || o.scale.x !== 1) {
+      const f = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        f[i * 3] = pos.getX(i) * o.scale.x;
+        f[i * 3 + 1] = pos.getY(i) * o.scale.y;
+        f[i * 3 + 2] = pos.getZ(i) * o.scale.z;
+      }
+      g.setAttribute('position', new THREE.BufferAttribute(f, 3));
+    }
+    g.userData.shared = true;
+    g.computeBoundingBox();
+    g.computeBoundingSphere();
+    m.set(o.name, g);
+  });
+}
+
 export function loadPropModels() {
   if (!modelsLoading) {
-    modelsLoading = new GLTFLoader().loadAsync(MODELS_URL).then((gltf) => {
+    const own = new GLTFLoader().loadAsync(MODELS_URL).then((gltf) => {
       const m = new Map();
-      gltf.scene.traverse((o) => {
-        if (!o.isMesh) return;
-        o.geometry.userData.shared = true;
-        o.geometry.computeBoundingSphere();
-        m.set(o.name, o.geometry);
-      });
+      collect(gltf, m);
       models = m;
       return m.size > 0;
     }).catch((e) => {
       console.warn('3D-моделі не завантажились, лишаю прості фігури', e);
       return false;
     });
+    const cat = fetch(KITS_URL).then((r) => (r.ok ? r.json() : { models: {} })).then((j) => { catalog = j.models || {}; }).catch(() => {});
+    modelsLoading = Promise.all([own, cat]).then(([ok]) => ok);
   }
   return modelsLoading;
+}
+
+// Набори моделей (меблі, цвинтар, зима…) вантажаться лише тоді, коли їх уперше попросила карта
+function requestKit(kit) {
+  if (kitState.has(kit)) return;
+  kitState.set(kit, 'loading');
+  new GLTFLoader().loadAsync(kitUrl(kit)).then((gltf) => {
+    if (!models) models = new Map();
+    collect(gltf, models);
+    kitState.set(kit, 'ok');
+    clearTimeout(kitTimer);
+    kitTimer = setTimeout(() => kitListeners.forEach((fn) => fn(kit)), 60);
+  }).catch((e) => {
+    kitState.set(kit, 'fail');
+    console.warn(`Набір моделей «${kit}» не завантажився`, e);
+  });
+}
+// fn викликається, коли довантажився новий набір — карту варто перебудувати
+export function onKitLoaded(fn) { kitListeners.add(fn); }
+export const getCatalog = () => catalog;
+export const kitsReady = () => Object.keys(catalog).length > 0;
+// Розмір предмета в клітинках з урахуванням повороту (для редактора)
+export function footprint(id, rot = 0) {
+  const c = catalog[id];
+  if (!c) return { w: 1, h: 1 };
+  let w = Math.max(1, Math.round(c.size[0] - 0.1)), h = Math.max(1, Math.round(c.size[1] - 0.1));
+  if (rot % 2) [w, h] = [h, w];
+  return { w, h };
 }
 
 // Ці типи малюються в 3D; решта (килими, кістки, квіти, міст) лишаються на підлозі
 export const PROP3D = new Set([
   'barrel', 'crate', 'chest', 'sack', 'rubble', 'rock', 'pillar', 'table', 'chair', 'counter',
-  'fireplace', 'stove', 'bed', 'mushroom', 'crystal', 'campfire', 'log', 'bush', 'well', 'altar', 'statue', 'tree', 'stairs',
+  'fireplace', 'stove', 'bed', 'mushroom', 'crystal', 'campfire', 'log', 'bush', 'well', 'altar', 'statue', 'tree', 'stairs', 'obj',
 ]);
 
 const mats = new Map();
@@ -299,6 +354,15 @@ const BUILD = {
     g.userData.noRandomTurn = true;
     return g;
   },
+  // Поки набір моделей вантажиться — напівпрозора «коробка» на місці предмета
+  obj(p) {
+    const g = new THREE.Group();
+    const c = catalog[p.m];
+    const w = (p.w || 1) * 0.7, d = (p.h || 1) * 0.7, h = Math.min(1.2, c?.size?.[2] || 0.5);
+    g.add(mesh(box(w, h, d), mat('#8a7a66', { transparent: true, opacity: 0.35 }), 0, h / 2, 0));
+    g.userData.noRandomTurn = true;
+    return g;
+  },
   tree(p) {
     const g = new THREE.Group();
     const h = p.s || 2.4;
@@ -325,58 +389,180 @@ const BUILD = {
   },
 };
 
-/* ---------------- Моделі з Blender ---------------- */
-function model(name, scale = 1) {
+/* ---------------- Моделі з Blender і CC0-наборів ---------------- */
+// Повертає групу з моделлю або null (тоді малюємо прості фігури, а набір тим часом довантажується).
+// opts: w/d — клітинки, у які треба вміститись; maxH — найбільша висота; stretch — розтягнути по площі (столи, ліжка);
+// turn — поворот (чверті); scale — множник.
+function model(name, opts = {}) {
+  if (typeof opts === 'number') opts = { scale: opts };
   const g = models?.get(name);
-  if (!g) return null;
+  if (!g) {
+    if (catalog[name]) requestKit(catalog[name].kit);
+    return null;
+  }
+  const bb = g.boundingBox;
+  let sx = bb.max.x - bb.min.x, sz = bb.max.z - bb.min.z;
+  const sy = bb.max.y - bb.min.y;
   const grp = new THREE.Group();
   const o = mesh(g, VCOL);
-  o.scale.setScalar(scale);
+  let turn = opts.turn || 0;
+  // Довгий предмет — уздовж довгого боку місця
+  if (opts.w && opts.d && opts.w !== opts.d && (sx > sz) !== (opts.w > opts.d) && Math.abs(sx - sz) > 0.05) turn += 1;
+  if (turn % 2) [sx, sz] = [sz, sx];
+  o.rotation.y = (turn * Math.PI) / 2;
+  const pad = opts.pad ?? 0.92;
+  let s = opts.scale ?? 1;
+  if (opts.w) s = Math.min(s, (opts.w * pad) / sx);
+  if (opts.d) s = Math.min(s, (opts.d * pad) / sz);
+  if (opts.maxH) s = Math.min(s, opts.maxH / sy);
+  if (opts.stretch && opts.w && opts.d) {
+    const kx = (opts.w * pad) / sx, kz = (opts.d * pad) / sz;
+    const k = Math.min(kx, kz);
+    // розтягуємо не більш ніж у 1.6 раза по одній осі; висота — як у меншого боку
+    const ax = Math.min(kx, k * 1.6), az = Math.min(kz, k * 1.6);
+    if (turn % 2) o.scale.set(az, Math.min(1.15, k), ax); else o.scale.set(ax, Math.min(1.15, k), az);
+  } else o.scale.setScalar(s);
   grp.add(o);
+  grp.userData.h = sy * o.scale.y;
   return grp;
 }
 const pickBy = (p, k, list) => list[Math.floor(hash(p.x, p.y, k) * list.length) % list.length];
+const flames = (g, y = 0.27, s = 1) => {
+  const a = mesh(geo('flameB', () => new THREE.ConeGeometry(0.15, 0.42, 6)), glow('#ff7a1a'), 0, y, 0);
+  const b = mesh(geo('flameS', () => new THREE.ConeGeometry(0.08, 0.28, 6)), glow('#ffd84a'), 0.05 * s, y - 0.05 * s, 0.04 * s);
+  a.scale.setScalar(s); b.scale.setScalar(s);
+  a.castShadow = b.castShadow = false;
+  g.add(a, b);
+};
 
-// Вибір моделі під стиль карти: сніг для «криги», пальми для пустелі, сухі дерева для боліт і пекла…
+const isTavern = (th) => th === 'tavern';
+const isOut = (th) => th === 'forest';
+const isUnder = (th) => th === 'dungeon' || th === 'cave';
+// Вибір моделі під стиль карти: сніг для «криги», пальми для пустелі, темні ялини для готики…
 const MODEL_BUILD = {
-  tree(p, st, theme) {
+  tree(p, st) {
     const v = (p.v || 0) % 4, h = hash(p.x, p.y, 3);
-    let name;
-    if (st === 'frozen') name = v === 3 || h < 0.65 ? 'tree_pine_snow' : 'tree_dead_snow';
-    else if (st === 'desert') name = h < 0.75 ? 'tree_palm' : 'tree_dead';
-    else if (st === 'infernal') name = 'tree_burnt';
-    else if (st === 'swamp') name = h < 0.45 ? 'tree_swamp' : h < 0.7 ? 'tree_dead' : 'tree_oak';
-    else if (st === 'gothic') name = h < 0.55 ? 'tree_dead' : 'tree_pine';
-    else if (st === 'elven') name = v === 3 ? 'tree_pine' : h < 0.55 ? 'tree_elven' : 'tree_birch';
-    else name = ['tree_oak', 'tree_oak2', h < 0.5 ? 'tree_birch' : 'tree_oak', 'tree_pine'][v];
-    return model(name, (p.s || 2.4) / 2.4);
+    let list;
+    if (st === 'frozen') list = ['tree_pine_snow', 'kh_tree_snow_a', 'kh_tree_snow_b', 'kh_tree_snow_c', h < 0.3 ? 'tree_dead_snow' : 'tree_pine_snow'];
+    else if (st === 'desert') list = ['tree_palm', 'kn_tree_palmtall', 'kn_tree_palmbend', 'kn_tree_palmdetailedshort', 'kn_tree_plateau', h < 0.4 ? 'tree_dead' : 'tree_palm'];
+    else if (st === 'infernal') list = ['tree_burnt'];
+    else if (st === 'swamp') list = ['tree_swamp', 'tree_dead', 'kn_tree_default_dark', 'kn_tree_cone_dark', 'tree_swamp'];
+    else if (st === 'gothic') list = ['tree_dead', 'kg_pine', 'kg_pine_crooked', 'kn_tree_default_dark', 'tree_dead'];
+    else if (st === 'elven') list = v === 3 ? ['tree_pine', 'kn_tree_cone', 'kn_tree_tall'] : ['tree_elven', 'tree_birch', 'kn_tree_detailed', 'kn_tree_tall', 'tree_elven'];
+    else if (st === 'cartoon') list = v === 3 ? ['kn_tree_pinerounda', 'kn_tree_pinesmalla'] : ['kn_tree_default', 'kn_tree_fat', 'kn_tree_oak', 'kn_tree_detailed', 'kt_tree_high_round'];
+    else if (v === 3) list = ['tree_pine', 'kn_tree_pinedefaulta', 'kn_tree_pinetalla_detailed', 'tree_pine'];
+    else list = ['tree_oak', 'tree_oak2', 'tree_birch', 'kn_tree_oak', 'kn_tree_default', 'kn_tree_fat', h < 0.15 ? 'kn_tree_oak_fall' : 'tree_oak'];
+    return model(pickBy(p, 7, list), (p.s || 2.4) / 2.4);
   },
-  rock(p, st, theme) {
-    if (st === 'frozen') return model('rock_snow');
-    if (st === 'desert') return model('rock_sand');
-    if (theme === 'forest' || st === 'swamp' || st === 'elven') return model(pickBy(p, 4, ['rock_moss', 'rock_a', 'rock_moss']));
-    return model(pickBy(p, 4, ['rock_a', 'rock_b']));
+  rock(p, st, th) {
+    const o = { w: 1, d: 1, pad: 1.1 };
+    if (st === 'frozen') return model(pickBy(p, 4, ['rock_snow', 'kh_rocks_medium', 'kh_rocks_large', 'rock_snow']), o);
+    if (st === 'desert') return model(pickBy(p, 4, ['rock_sand', 'rock_sand', 'kn_rock_smalla']), o);
+    // У готичному лісі частина каменів — старі надгробки
+    if (st === 'gothic' && isOut(th) && hash(p.x, p.y, 16) < 0.4) return model(pickBy(p, 4, ['kg_gravestone_round', 'kg_gravestone_cross', 'kg_gravestone_broken', 'kg_gravestone_bevel', 'kg_cross_wood']), { w: 1, d: 1 });
+    if (st === 'gothic') return model(pickBy(p, 4, ['kg_rocks', 'rock_b', 'kg_rocks_tall', 'rock_a']), o);
+    if (isOut(th) || st === 'swamp' || st === 'elven') return model(pickBy(p, 4, ['rock_moss', 'rock_a', 'kn_stone_largea', 'kn_stone_smallc', 'rock_moss']), o);
+    return model(pickBy(p, 4, ['rock_a', 'rock_b', 'kn_stone_smallc', 'rock_a']), o);
   },
-  bush: (p, st) => model(st === 'frozen' ? 'bush_snow' : 'bush'),
-  rubble: () => model('rubble'),
-  barrel: () => model('barrel'),
-  crate: () => model('crate'),
-  chest: () => model('chest'),
-  sack: () => model('sack'),
-  pillar: () => model('pillar'),
-  statue: () => model('statue'),
+  bush(p, st) {
+    if (st === 'frozen') return model(pickBy(p, 5, ['bush_snow', 'bush_snow', 'kh_snow_pile']), { w: 1, d: 1 });
+    if (st === 'desert') return model(pickBy(p, 5, ['kn_cactus_short', 'kn_cactus_tall', 'bush']), { w: 1, d: 1 });
+    if (st === 'swamp') return model(pickBy(p, 5, ['bush', 'kn_grass_large', 'kn_plant_bushtriangle', 'kn_grass_leafslarge']), { w: 1, d: 1, scale: 1.2 });
+    return model(pickBy(p, 5, ['bush', 'kn_plant_bush', 'kn_plant_bushdetailed', 'kn_plant_bushlarge', 'bush', st === 'elven' ? 'kn_flower_purplea' : 'kn_grass_leafslarge']), { w: 1, d: 1, scale: 1.2 });
+  },
+  rubble: (p, st) => model(pickBy(p, 6, st === 'gothic' ? ['rubble', 'kg_debris', 'kg_gravestone_debris'] : ['rubble', 'kk_rubble_half', 'kg_debris', 'rubble']), { w: 1, d: 1 }),
+  barrel(p, st, th) {
+    if (st === 'cartoon') return model('km_barrel', { w: 1, d: 1 });
+    const list = isTavern(th) ? ['kk_barrel_small', 'q_barrel', 'kk_barrel_small_stack', 'q_barrel_apples', 'barrel', 'kk_keg'] : ['kk_barrel_small', 'q_barrel', 'barrel', 'kk_barrel_large', 'barrel'];
+    return model(pickBy(p, 8, list), { w: 1, d: 1 });
+  },
+  crate(p, st, th) {
+    if (st === 'cartoon') return model('crate');
+    const list = isTavern(th) ? ['kk_box_small', 'q_crate_wooden', 'q_farmcrate_apple', 'kk_box_small_decorated', 'crate'] : ['kk_box_small', 'kk_box_large', 'q_crate_wooden', 'crate', 'q_crate_metal'];
+    return model(pickBy(p, 8, list), { w: 1, d: 1 });
+  },
+  chest(p, st, th) {
+    if (st === 'cartoon') return model('km_chest', { w: 1, d: 1 });
+    const list = isTavern(th) ? ['kk_trunk_medium_a', 'q_chest_wood', 'chest'] : ['kk_chest', 'kk_chest_gold', 'kk_trunk_large_b', 'q_chest_wood', 'chest'];
+    return model(pickBy(p, 8, list), { w: 1, d: 1 });
+  },
+  sack: (p) => model(pickBy(p, 8, ['q_bag', 'q_pouch_large', 'sack']), { w: 1, d: 1, scale: 1.3 }),
+  pillar(p, st, th) {
+    let list = ['kk_pillar', 'kk_pillar_decorated', 'pillar'];
+    if (st === 'cartoon') list = ['km_column'];
+    else if (st === 'gothic') list = ['kg_column_large', 'kg_pillar_large', 'kk_pillar_decorated'];
+    else if (st === 'elven' || isOut(th)) list = ['kn_statue_column', 'kn_statue_columndamaged', 'pillar'];
+    else if (th === 'cave') list = ['pillar'];
+    return model(pickBy(p, 9, list), { w: 1, d: 1, maxH: 1.8, pad: 1 });
+  },
+  statue: (p, st) => model(pickBy(p, 9, st === 'gothic' ? ['statue', 'kg_cross_column', 'kg_pillar_obelisk'] : ['statue', 'kn_statue_head', 'kn_statue_obelisk', 'statue']), { w: 1, d: 1, maxH: 1.9 }),
   well: () => model('well'),
+  table(p, st, th) {
+    const w = p.w || 1, d = p.h || 1;
+    if (w > 1 || d > 1) {
+      let list = ['kk_table_long', 'kk_table_long_decorated_a', 'q_table_large'];
+      if (st === 'cartoon') list = ['km_table'];
+      else if (isTavern(th)) list = ['kk_table_long_decorated_a', 'kk_table_long_tablecloth_decorated_a', 'kk_table_long_decorated_c', 'q_table_large', 'kk_table_long_tablecloth'];
+      else if (st === 'gothic') list = ['kk_table_long_tablecloth', 'kk_table_long_tablecloth_decorated_a', 'kk_table_long_broken'];
+      else if (isUnder(th)) list = ['kk_table_long_broken', 'kk_table_long', 'kk_table_long_decorated_a'];
+      const g = model(pickBy(p, 10, list), { w, d, stretch: true });
+      if (g) g.userData.noRandomTurn = true;
+      return g;
+    }
+    let list = ['kk_table_small', 'kk_table_small_decorated_b', 'kk_table_medium'];
+    if (st === 'cartoon') list = ['km_table'];
+    else if (isTavern(th)) list = ['kk_table_small_decorated_a', 'kk_table_small_decorated_b', 'kk_table_medium_decorated_a', 'kk_table_medium_tablecloth_decorated_b'];
+    else if (isUnder(th)) list = ['kk_table_small', 'kk_table_medium_broken', 'kk_table_small_decorated_b'];
+    return model(pickBy(p, 10, list), { w: 1, d: 1 });
+  },
+  chair(p, st, th) {
+    const list = st === 'cartoon' ? ['km_chair'] : isTavern(th) ? ['kk_chair', 'q_chair_1', 'kk_stool', 'q_stool'] : ['kk_chair', 'kk_stool'];
+    return model(pickBy(p, 11, list), { w: 1, d: 1, turn: Math.floor(hash(p.x, p.y) * 4) });
+  },
+  bed(p, st, th) {
+    const w = p.w || 1, d = p.h || 1;
+    let list = ['kk_bed_decorated', 'q_bed_twin1', 'q_bed_twin2', 'kk_bed_frame'];
+    if (isOut(th)) list = ['ks_bedroll', 'kn_bed', 'ks_bedroll_frame'];
+    else if (isUnder(th)) list = ['kk_bed_floor', 'ks_bedroll', 'kk_bed_frame'];
+    return model(pickBy(p, 12, list), { w, d, pad: 0.95 });
+  },
+  altar(p, st) {
+    const g = model(st === 'elven' || st === 'swamp' ? 'kg_altar_wood' : 'kg_altar_stone', { w: p.w || 1, d: p.h || 1, stretch: true });
+    if (!g) return null;
+    g.userData.light = { color: 0xffb347, intensity: 0.8, distance: 3, y: 0.9 };
+    return g;
+  },
+  mushroom(p, st, th) {
+    if (st === 'frozen') return model('kh_snow_pile', { w: 1, d: 1 });
+    if (th === 'cave' || th === 'dungeon' || st === 'infernal' || st === 'gothic') return null; // світні печерні гриби — прості фігури
+    return model(pickBy(p, 13, ['kn_mushroom_redgroup', 'kn_mushroom_tangroup', 'kn_mushroom_redtall']), { scale: 1.4 });
+  },
   log(p) {
-    const g = model('log');
+    const g = model(pickBy(p, 14, ['log', 'kn_log', 'log', 'kg_trunk_long']), { w: 1, d: 1, pad: 1 });
     if (g) g.rotation.y = p.rot || 0;
     return g;
   },
-  campfire() {
-    const g = model('campfire');
+  campfire(p) {
+    const id = pickBy(p, 15, ['campfire', 'kn_campfire_stones', 'ks_campfire_pit', 'campfire']);
+    const g = model(id, { w: 1, d: 1 });
     if (!g) return null;
-    g.add(mesh(geo('flameB', () => new THREE.ConeGeometry(0.15, 0.42, 6)), glow('#ff7a1a'), 0, 0.27, 0));
-    g.add(mesh(geo('flameS', () => new THREE.ConeGeometry(0.08, 0.28, 6)), glow('#ffd84a'), 0.05, 0.22, 0.04));
+    flames(g, id === 'campfire' ? 0.27 : 0.22, 0.9);
     g.userData.light = { color: 0xff8a2a, intensity: 2, distance: 5, y: 0.5 };
+    return g;
+  },
+  // Предмет, поставлений у редакторі (будь-яка модель із наборів)
+  obj(p) {
+    const c = catalog[p.m];
+    const g = model(p.m, { turn: p.rot || 0 });
+    if (!g) return null;
+    g.userData.noRandomTurn = true;
+    const hgt = g.userData.h || 0.5;
+    if (/campfire_(pit|stand)|campfire_(stones|logs)/.test(p.m)) { flames(g, 0.22, 0.9); g.userData.light = { color: 0xff8a2a, intensity: 2, distance: 5, y: 0.5 }; }
+    else if (p.m === 'kg_fire_basket') { flames(g, hgt + 0.1, 0.6); g.userData.light = { color: 0xff8a2a, intensity: 1.6, distance: 4.5, y: hgt + 0.2 }; }
+    else if (c?.light) {
+      const big = /chandelier|lightpost|lantern|torch/.test(p.m);
+      g.userData.light = { color: 0xffb04a, intensity: big ? 1.4 : 0.7, distance: big ? 4.5 : 2.6, y: Math.max(0.2, hgt * 0.85) };
+    }
     return g;
   },
 };
@@ -390,7 +576,7 @@ export function buildProps3D(map, parent, { maxLights = 6 } = {}) {
   for (const p of map.props) {
     const make = BUILD[p.type];
     if (!make) continue;
-    const o = (models && MODEL_BUILD[p.type]?.(p, map.style, map.theme)) || make(p);
+    const o = (models && MODEL_BUILD[p.type]?.(p, map.style || 'classic', map.theme)) || make(p);
     const w = p.w || 1, h = p.h || 1;
     o.position.set(p.x + w / 2 - map.width / 2, 0, p.y + h / 2 - map.height / 2);
     o.userData.cell = { x: p.x, y: p.y, w, h }; // для туману війни

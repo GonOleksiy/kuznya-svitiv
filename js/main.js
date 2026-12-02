@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { generateMap, layoutToMap, T, WALKABLE, THEMES } from './mapgen.js';
 import { PROVIDERS, FREE_AIS, getEnabled, setEnabled, generateLayout, getApiKey, setApiKey, buildChatPrompt, parseLayoutText } from './ai.js';
 import { Board } from './board.js';
-import { loadPropModels } from './props3d.js';
+import { loadPropModels, onKitLoaded, getCatalog, kitsReady, footprint } from './props3d.js';
 import { Music, MOODS, FLAVORS } from './music.js';
 import { MAP_STYLES, STYLE_LIGHT } from './maprender.js';
 import { ICONS, SIZES, KINDS, drawFigure, drawFromImage, drawLabel } from './tokens.js';
@@ -666,6 +666,11 @@ window.addEventListener('pointermove', (e) => {
     return;
   }
   if (!drag) {
+    if (editTool === 'prop' && e.target === renderer.domElement && e.buttons === 0) {
+      const c = cellAt(e);
+      if (c) { editDrag = { a: c, b: c }; showEditPreview(); editDrag = null; }
+      return;
+    }
     if (e.target === renderer.domElement && e.buttons === 0) {
       setRay(e);
       renderer.domElement.style.cursor = pickToken(raycaster) ? 'grab' : '';
@@ -1408,6 +1413,7 @@ const TOOL_HINTS = {
   height: 'Висота: клікни всередині кімнати — її стіни отримають задану висоту. Або протягни по стінах.',
   gen: 'Згенерувати тут: тягни прямокутник від 8×8 — у ньому з\'явиться нова локація обраного типу.',
   stairs: 'Сходи: клікни по клітинці — з\'являться сходи, а на сусідньому поверсі — вихід з них.',
+  prop: 'Предмет: клікни по клітинці, щоб поставити обране; протягни — заповнити область (паркан, ряд надгробків). Клік по предмету — прибрати його.',
   resize: 'Розмір карти: тягни прямокутник нових меж (можна й за межі столу) — карта розшириться або обріжеться.',
   reveal: 'Відкрити туман: тягни прямокутник — гравці побачать цю частину карти.',
   hide: 'Сховати в туман: тягни прямокутник — ця частина знову стане нерозвіданою.',
@@ -1434,7 +1440,7 @@ editPreview.rotation.x = -Math.PI / 2;
 editPreview.renderOrder = 20;
 editPreview.visible = false;
 scene.add(editPreview);
-const TOOL_COLORS = { room: 0xffd54a, paint: 0x5fd0ff, erase: 0xff5a4a, door: 0xc98b2e, height: 0xb48cff, gen: 0x4cc45a, stairs: 0xffffff, resize: 0xff9a2e, reveal: 0x9fe3ff, hide: 0x223366 };
+const TOOL_COLORS = { room: 0xffd54a, paint: 0x5fd0ff, erase: 0xff5a4a, door: 0xc98b2e, height: 0xb48cff, gen: 0x4cc45a, stairs: 0xffffff, resize: 0xff9a2e, reveal: 0x9fe3ff, hide: 0x223366, prop: 0xff7ad9 };
 
 function cellAt(e) {
   setRay(e);
@@ -1448,7 +1454,8 @@ function editRect() {
 }
 function showEditPreview() {
   const r = editRect();
-  const w = r.x1 - r.x0 + 1, h = r.y1 - r.y0 + 1;
+  let w = r.x1 - r.x0 + 1, h = r.y1 - r.y0 + 1;
+  if (editTool === 'prop' && w === 1 && h === 1) ({ w, h } = propChoice());
   editPreview.scale.set(w, h, 1);
   editPreview.position.set(r.x0 + w / 2 - map.width / 2, 0.06 + (map.heights ? 0 : 0), r.y0 + h / 2 - map.height / 2);
   editPreview.material.color.setHex(TOOL_COLORS[editTool] || 0xffffff);
@@ -1567,9 +1574,110 @@ async function applyEdit(tool, r) {
   } else if (tool === 'stairs') {
     const dir = $('#edit-stairs-dir').value;
     placeStairs(m, c.x0, c.y0, dir);
+  } else if (tool === 'prop') {
+    if (!placeProps(m, c)) return;
   }
   await buildMap(false);
   save();
+}
+
+/* ---------- 🪑 Предмети: меблі й декор із наборів моделей ---------- */
+const PROP_CATS = {
+  basic: '✨ Під стиль карти',
+  furn: '🪑 Меблі',
+  store: '📦 Бочки, ящики, скрині',
+  table: '🍺 Посуд і дрібниці',
+  light: '🕯️ Свічки й світильники',
+  deco: '🛡️ Стяги та зброя',
+  dungeon: '🗝️ Підземелля',
+  grave: '🪦 Цвинтар і готика',
+  nature: '🌲 Природа',
+  winter: '❄️ Зима',
+  camp: '⛺ Табір',
+  town: '🏘️ Місто й облога',
+};
+// Прості типи: модель підбирається під стиль карти (у таверні — свої столи, у «кризі» — засніжені дерева…)
+const BASIC_PROPS = {
+  table: 'Стіл', chair: 'Стілець', bed: 'Ліжко', counter: 'Прилавок', fireplace: 'Камін', stove: 'Піч', barrel: 'Бочка',
+  crate: 'Ящик', chest: 'Скриня', sack: 'Мішок', altar: 'Вівтар', statue: 'Статуя', pillar: 'Колона', well: 'Колодязь',
+  campfire: 'Багаття', tree: 'Дерево', bush: 'Кущ', rock: 'Камінь', log: 'Колода', mushroom: 'Гриби', crystal: 'Кристали',
+  rubble: 'Уламки', bones: 'Кістки', rug: 'Килим', flowers: 'Квіти',
+};
+fillSelect($('#edit-prop-cat'), Object.entries(PROP_CATS));
+function fillPropModels() {
+  const cat = $('#edit-prop-cat').value;
+  const q = $('#edit-prop-q').value.trim().toLowerCase();
+  const all = getCatalog();
+  let items;
+  if (q) {
+    items = [
+      ...Object.entries(BASIC_PROPS).filter(([, l]) => l.toLowerCase().includes(q)).map(([k, l]) => [`t:${k}`, `✨ ${l}`]),
+      ...Object.entries(all).filter(([, c]) => c.label.toLowerCase().includes(q)).map(([id, c]) => [`m:${id}`, c.label]),
+    ];
+  } else if (cat === 'basic') items = Object.entries(BASIC_PROPS).map(([k, l]) => [`t:${k}`, l]);
+  else items = Object.entries(all).filter(([, c]) => c.cat === cat).map(([id, c]) => [`m:${id}`, c.label]);
+  const prev = $('#edit-prop-model').value;
+  fillSelect($('#edit-prop-model'), items.length ? items : [['', kitsReady() ? 'Нічого не знайдено' : 'Моделі ще вантажаться…']]);
+  if (items.some(([v]) => v === prev)) $('#edit-prop-model').value = prev;
+}
+$('#edit-prop-cat').addEventListener('change', () => { $('#edit-prop-q').value = ''; fillPropModels(); });
+$('#edit-prop-q').addEventListener('input', fillPropModels);
+$('#edit-prop-rot').addEventListener('change', () => { if (editPreview.visible) showEditPreview(); });
+// Що зараз обрано: тип, модель і розмір у клітинках з урахуванням повороту
+function propChoice() {
+  const v = $('#edit-prop-model').value || '';
+  const rot = +$('#edit-prop-rot').value || 0;
+  if (v.startsWith('m:')) {
+    const id = v.slice(2);
+    return { kind: 'obj', id, rot, ...footprint(id, rot) };
+  }
+  const type = v.startsWith('t:') ? v.slice(2) : '';
+  let w = 1, h = 1;
+  if (type === 'bed') h = 2;
+  if (type === 'rug') { w = 2; h = 3; }
+  if (rot % 2) [w, h] = [h, w];
+  return { kind: 'type', type, rot, w, h };
+}
+function makeProp(ch, x, y) {
+  if (ch.kind === 'obj') return { type: 'obj', m: ch.id, x, y, w: ch.w, h: ch.h, rot: ch.rot };
+  const p = { type: ch.type, x, y };
+  if (ch.w > 1 || ch.h > 1) { p.w = ch.w; p.h = ch.h; }
+  const rnd = Math.random();
+  if (ch.type === 'tree') { p.v = Math.floor(rnd * 4); p.s = 2 + rnd * 0.8; }
+  if (ch.type === 'log') p.rot = (ch.rot * Math.PI) / 2;
+  return p;
+}
+function placeProps(m, c) {
+  const ch = propChoice();
+  if (ch.kind === 'type' && !ch.type) return toast('Обери предмет у списку', true);
+  const W = m.width, H = m.height;
+  const solid = (x, y) => x < 0 || y < 0 || x >= W || y >= H || m.cells[y * W + x] === T.WALL || m.cells[y * W + x] === T.VOID;
+  const single = c.x0 === c.x1 && c.y0 === c.y1;
+  // Клік по предмету — прибрати його (сходи прибираються гумкою)
+  if (single) {
+    const hit = m.props.find((p) => p.type !== 'stairs' && inRect(p, c));
+    if (hit) { m.props = m.props.filter((p) => p !== hit); return true; }
+  }
+  let n = 0;
+  const fits = (x, y) => {
+    for (let j = 0; j < ch.h; j++) for (let i = 0; i < ch.w; i++) if (solid(x + i, y + j)) return false;
+    return true;
+  };
+  for (let y = c.y0; y + ch.h - 1 <= Math.max(c.y1, c.y0 + ch.h - 1); y += ch.h) {
+    for (let x = c.x0; x + ch.w - 1 <= Math.max(c.x1, c.x0 + ch.w - 1); x += ch.w) {
+      if (!fits(x, y)) continue;
+      const r = { x0: x, y0: y, x1: x + ch.w - 1, y1: y + ch.h - 1 };
+      if (!single && m.props.some((p) => inRect(p, r))) continue; // при заповненні області не чіпаємо наявне
+      m.props = m.props.filter((p) => p.type === 'stairs' || !inRect(p, r));
+      if (m.props.some((p) => inRect(p, r))) continue;
+      m.props.push(makeProp(ch, x, y));
+      n++;
+      if (single) break;
+    }
+    if (single) break;
+  }
+  if (!n) { toast('Тут немає місця — предмети ставляться на підлогу, траву чи стежку', true); return false; }
+  return true;
 }
 
 function placeStairs(m, x, y, dir) {
@@ -2980,7 +3088,8 @@ setInterval(() => {
 /* ================= Старт ================= */
 syncMapForm();
 // Моделі з Blender вантажаться у фоні; щойно готові — перебудовуємо карту з ними
-loadPropModels().then((ok) => { if (ok && board.props3d) buildMap(false); });
+loadPropModels().then((ok) => { fillPropModels(); if (ok && board.props3d) buildMap(false); });
+onKitLoaded(() => { if (board.props3d && state.map.theme !== 'image') buildMap(false); });
 await buildMap(true);
 state.tokens.forEach(upsertTokenView);
 renderInit();

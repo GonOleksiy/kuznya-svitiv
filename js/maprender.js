@@ -265,6 +265,11 @@ function drawProp(ctx, p, s, r, pal) {
   ctx.save();
   ctx.lineWidth = lw;
   switch (p.type) {
+    case 'obj': { // предмет із набору моделей, коли 3D вимкнено — проста плашка
+      shadowOn(); ctx.fillStyle = '#8a6a44'; ctx.fillRect(X + W * 0.12, Y + H * 0.12, W * 0.76, H * 0.76); shadowOff();
+      ctx.strokeStyle = '#3e2814'; ctx.strokeRect(X + W * 0.12, Y + H * 0.12, W * 0.76, H * 0.76);
+      break;
+    }
     case 'barrel':
       shadowOn(); ctx.fillStyle = '#7a4f2a'; circle(ctx, cx, cy, s * 0.33); ctx.fill(); shadowOff();
       ctx.strokeStyle = '#3e2814'; ctx.stroke();
