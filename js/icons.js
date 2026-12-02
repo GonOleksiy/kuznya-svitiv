@@ -198,6 +198,21 @@ defs.innerHTML = `<defs>
 <linearGradient id="gi-ink" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5a3a1a"/><stop offset="1" stop-color="#2a170a"/></linearGradient>
 <linearGradient id="gi-tab" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="t-hi"/><stop offset=".5" class="t-mid"/><stop offset="1" class="t-lo"/></linearGradient>
 <linearGradient id="gi-green" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d8f5a8"/><stop offset=".5" stop-color="#86c25e"/><stop offset="1" stop-color="#3b6a22"/></linearGradient>
+<linearGradient id="gi-rust" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffc39a"/><stop offset=".5" stop-color="#d0652e"/><stop offset="1" stop-color="#6b2410"/></linearGradient>
+<linearGradient id="gi-rose" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd0e4"/><stop offset=".5" stop-color="#d9609a"/><stop offset="1" stop-color="#6e1a48"/></linearGradient>
+<linearGradient id="gi-holy" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#ffe9a8"/><stop offset="1" stop-color="#b98a2e"/></linearGradient>
+<linearGradient id="gi-steel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#eef6ff"/><stop offset=".5" stop-color="#8fb0d0"/><stop offset="1" stop-color="#34506e"/></linearGradient>
+<linearGradient id="gi-teal" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c8fff0"/><stop offset=".5" stop-color="#3fbfa3"/><stop offset="1" stop-color="#11584a"/></linearGradient>
+<linearGradient id="gi-sun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fffbe0"/><stop offset=".5" stop-color="#ffd54a"/><stop offset="1" stop-color="#b0700c"/></linearGradient>
+<linearGradient id="gi-forest" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e4ffb8"/><stop offset=".5" stop-color="#6fae3e"/><stop offset="1" stop-color="#2a5414"/></linearGradient>
+<linearGradient id="gi-shadow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e6dcff"/><stop offset=".5" stop-color="#8a78b8"/><stop offset="1" stop-color="#2e2448"/></linearGradient>
+<linearGradient id="gi-ember" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff0a0"/><stop offset=".5" stop-color="#ff8a2a"/><stop offset="1" stop-color="#9a1e0a"/></linearGradient>
+<linearGradient id="gi-fel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f0c8ff"/><stop offset=".5" stop-color="#a24cd6"/><stop offset="1" stop-color="#3e0d5e"/></linearGradient>
+<linearGradient id="gi-azure" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d8ecff"/><stop offset=".5" stop-color="#4f8fe8"/><stop offset="1" stop-color="#17346e"/></linearGradient>
+<linearGradient id="gi-bronze" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe2b8"/><stop offset=".5" stop-color="#c08a4a"/><stop offset="1" stop-color="#5a3410"/></linearGradient>
+<linearGradient id="gi-stone" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f2efe8"/><stop offset=".5" stop-color="#a8a49a"/><stop offset="1" stop-color="#4e4a44"/></linearGradient>
+<linearGradient id="gi-jade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d8ffd8"/><stop offset=".5" stop-color="#58b46a"/><stop offset="1" stop-color="#1c5a2a"/></linearGradient>
+<linearGradient id="gi-crimson" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb0b8"/><stop offset=".5" stop-color="#d0304a"/><stop offset="1" stop-color="#5a0c1c"/></linearGradient>
 </defs>`;
 document.body.prepend(defs);
 

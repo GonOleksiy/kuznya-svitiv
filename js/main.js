@@ -6,6 +6,7 @@ import { PROVIDERS, FREE_AIS, getEnabled, setEnabled, generateLayout, getApiKey,
 import { Board } from './board.js';
 import { loadPropModels, onKitLoaded, getCatalog, kitsReady, footprint, KEY_HEX } from './props3d.js';
 import { Music, MOODS, FLAVORS } from './music.js';
+import { createTravel } from './travel.js';
 import { MAP_STYLES, STYLE_LIGHT } from './maprender.js';
 import { ICONS, SIZES, KINDS, drawFigure, drawFromImage, drawLabel } from './tokens.js';
 import { rollFormula, describeRoll } from './dice.js';
@@ -1738,6 +1739,8 @@ function nextTurn() {
   const t = getToken(init.order[init.turn]);
   if (t && isRev()) {
     const notes = revStartTurn(t);
+    const hp = travel?.penalty(t.id) || 0;
+    if (hp) { t.od = Math.max(0, t.od - hp); notes.push(`голод і спрага −${hp} ОД`); }
     if (notes.length) { log(`⏳ ${esc(t.name)}: ${notes.join(' · ')}`, 'info'); refreshLabel(t); }
     renderRvPanel();
   }
@@ -3537,6 +3540,7 @@ function packState(peerId) {
       map: { ...state.map, image: pack(state.map.image) },
       levels: state.levels.map((l) => ({ ...l, map: { ...l.map, image: pack(l.map.image) } })),
       tokens: state.tokens.map((t) => ({ ...t, img: pack(t.img) })),
+      travel: travel ? travel.pack(pack) : state.travel,
       players: net.players,
       hostName: net.name,
     },
@@ -3650,6 +3654,7 @@ async function applyRemoteState(s) {
   remotePlayers = s.players || [];
   remoteHostName = s.hostName || '';
   s.tokens.forEach((t) => { t.img = unpack(t.img); });
+  if (s.travel) s.travel.img = unpack(s.travel.img);
   s.props3d = localProps3d;
   delete s.players;
   delete s.hostName;
@@ -3692,6 +3697,7 @@ async function applyRemoteState(s) {
   fogRev++;
   renderZones();
   renderSpellPanel();
+  travel?.sync();
 }
 
 async function joinRoom(code) {
@@ -3799,6 +3805,7 @@ const saveMusicPrefs = () => { try { localStorage.setItem(MUSIC_KEY, JSON.string
 
 // Характер музики: стиль карти (якщо особливий), інакше тема локації
 function musicFlavor() {
+  if (travel?.on) return travel.flavor();
   const st = state.map.style;
   if (st && st !== 'classic' && FLAVORS[st]) return st;
   const th = map?.theme || state.map.theme;
@@ -3867,6 +3874,38 @@ await buildMap(true);
 state.tokens.forEach(upsertTokenView);
 renderInit();
 if (!state.tokens.length) log('Ласкаво просимо! Згенеруй локацію зліва й додай персонажів 🎲', 'info');
+
+/* ================= 🧭 Режим подорожі ================= */
+var travel = null;
+travel = createTravel({
+  stage,
+  getState: () => state,
+  isHost: () => net.role !== 'client',
+  isRev: () => isRev(),
+  save,
+  log,
+  toast,
+  heroes: () => state.tokens.filter(isHero),
+  roll: (n) => 1 + Math.floor(Math.random() * n),
+  // Довгий відпочинок у дорозі: хіти й сили повертаються, якщо герой не виснажений голодом чи спрагою
+  onRest(hs, weak, quiet) {
+    const bad = new Set(weak.map((h) => h.id));
+    for (const h of hs) {
+      if (bad.has(h.id)) continue;
+      h.hp = h.maxHp;
+      if (isRev()) revRest(h); else h.slotsUsed = [];
+      refreshLabel(h);
+    }
+    if (!quiet) log(`🌙 Довгий відпочинок: сили відновлено${weak.length ? ` — крім ${weak.map((h) => esc(h.name)).join(', ')} (голод чи спрага)` : ''}`, 'info');
+    renderInit();
+  },
+  onMode() { syncMusic(); },
+});
+travel.sync();
+if (net.role !== 'client' && state.travel?.mode) travel.setMode(true);
+document.addEventListener('keydown', (e) => {
+  if ((e.key === 'j' || e.key === 'J' || e.key === 'о' || e.key === 'О') && !e.ctrlKey && !e.metaKey && !e.target.closest('input, textarea, select, [contenteditable]')) travel.setMode(!travel.on);
+});
 
 // Вхід за посиланням від майстра: ...?room=KZ-XXXX
 const roomParam = new URLSearchParams(location.search).get('room');
