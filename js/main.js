@@ -38,7 +38,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 stage.prepend(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0f0d14);
+scene.background = new THREE.Color(0x0d0906);
 const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 600);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;

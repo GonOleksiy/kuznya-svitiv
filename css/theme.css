@@ -1,0 +1,199 @@
+/* ================= 📜 Тема «Старовинний гримуар» =================
+   Шкіряні обкладинки, бронза, золоте тиснення й пергамент — усе в одному стилі.
+   Підключається після style.css і лише перевизначає вигляд (розмітка та логіка ті самі). */
+
+html, body { background: var(--bg); }
+::selection { background: #7a5a24; color: #fff7e0; }
+* { scrollbar-width: thin; scrollbar-color: #6b4a26 transparent; }
+::-webkit-scrollbar { width: 9px; height: 9px; }
+::-webkit-scrollbar-thumb { background: linear-gradient(#7a5528, #4a3018); border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* ---------- Бічна панель: обкладинка з темної шкіри ---------- */
+#sidebar {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .6  0 0 0 0 .42  0 0 0 0 .22  0 0 0 .11 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"), radial-gradient(130% 50% at 50% 0%, #2c1c10 0%, transparent 65%), linear-gradient(180deg, #1c130c, #120c07);
+  border-right: 2px solid #3a2716;
+  box-shadow: inset -1px 0 0 #8a5f2255, 8px 0 26px #000b;
+}
+.brand { display: flex; align-items: center; gap: 8px; font-family: var(--f-deco); font-size: 22px; margin: 2px 2px 8px; letter-spacing: .6px; }
+.brand-ic { font-size: 21px; animation: forge 3.4s ease-in-out infinite; }
+.brand-title {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: linear-gradient(100deg, #d4a24c 0%, #f8e0a0 30%, #fffaf0 42%, #f0c46a 55%, #c48d34 80%, #f6d68f 100%);
+  background-size: 260% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 1px 0 #000) drop-shadow(0 0 8px #e2b25733);
+  animation: goldshine 7s linear infinite;
+}
+@keyframes goldshine { from { background-position: 100% 0; } to { background-position: -160% 0; } }
+@keyframes forge { 0%, 100% { filter: drop-shadow(0 0 3px #e2b25755); } 50% { filter: drop-shadow(0 0 10px #ff9a3cdd); } }
+
+/* ---------- Вкладки: бронзові медальйони ---------- */
+#tabs { background: linear-gradient(#1c130c, #1a110bf2); border-bottom: 1px solid #3a2716; box-shadow: 0 8px 10px -8px #000d; }
+#tabs::after { content: ''; position: absolute; left: 8%; right: 8%; bottom: -1px; height: 1px; background: linear-gradient(90deg, transparent, var(--gold), transparent); opacity: .6; }
+#tabs button {
+  background: radial-gradient(circle at 50% 28%, #3c2918, #1d140c 78%); border: 1px solid #3f2c19; border-radius: 8px;
+  box-shadow: inset 0 1px 0 #ffffff12, 0 2px 4px #0008; transition: transform .18s, border-color .2s, box-shadow .25s, background .25s;
+}
+#tabs button:hover { transform: translateY(-2px); border-color: #8a5f22; box-shadow: inset 0 1px 0 #ffffff1c, 0 4px 8px #000a; }
+#tabs button span { font-family: var(--f-body); font-weight: 500; font-size: 10.5px; letter-spacing: .2px; color: var(--muted); }
+#tabs button.on {
+  background: radial-gradient(circle at 50% 28%, #6a4720, #2c1c0e 78%); border-color: var(--gold);
+  box-shadow: 0 0 0 1px #d9a44133, 0 0 14px #e2b25750, inset 0 1px 0 #ffffff2a;
+}
+#tabs button.on span { color: var(--gold-hi); }
+
+/* ---------- Панелі: тиснена шкіра з золотими кутами ---------- */
+.panel {
+  position: relative; isolation: isolate;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .6  0 0 0 0 .42  0 0 0 0 .22  0 0 0 .11 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"), linear-gradient(180deg, #2b1d11, #1f150c);
+  border: 1px solid #4b3521; border-radius: 6px; padding: 14px 14px 12px;
+  box-shadow: inset 0 0 0 3px #170f09, inset 0 0 0 4px #6b4a2640, inset 0 0 30px #00000060, 0 4px 14px #0009;
+}
+.panel::before { content: ''; position: absolute; inset: 3px; z-index: -1; pointer-events: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Cg fill='none' stroke='%23d9a441' stroke-width='1.3' stroke-linecap='round'%3E%3Cpath d='M2 25V10Q2 2 10 2H25'/%3E%3Cpath d='M6 25V13Q6 6 13 6H25' stroke-opacity='.45'/%3E%3Cpath d='M2 10Q9 10 10 2'/%3E%3Cpath d='M10 2Q12 7 17 6' stroke-opacity='.7'/%3E%3Cpath d='M2 10Q7 12 6 17' stroke-opacity='.7'/%3E%3C/g%3E%3Crect x='9.5' y='9.5' width='4' height='4' transform='rotate(45 11.5 11.5)' fill='%23d9a441'/%3E%3C/svg%3E") top left / 24px no-repeat, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Cg transform='translate(26 0) scale(-1 1)'%3E%3Cg fill='none' stroke='%23d9a441' stroke-width='1.3' stroke-linecap='round'%3E%3Cpath d='M2 25V10Q2 2 10 2H25'/%3E%3Cpath d='M6 25V13Q6 6 13 6H25' stroke-opacity='.45'/%3E%3Cpath d='M2 10Q9 10 10 2'/%3E%3Cpath d='M10 2Q12 7 17 6' stroke-opacity='.7'/%3E%3Cpath d='M2 10Q7 12 6 17' stroke-opacity='.7'/%3E%3C/g%3E%3Crect x='9.5' y='9.5' width='4' height='4' transform='rotate(45 11.5 11.5)' fill='%23d9a441'/%3E%3C/g%3E%3C/svg%3E") top right / 24px no-repeat, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Cg transform='translate(0 26) scale(1 -1)'%3E%3Cg fill='none' stroke='%23d9a441' stroke-width='1.3' stroke-linecap='round'%3E%3Cpath d='M2 25V10Q2 2 10 2H25'/%3E%3Cpath d='M6 25V13Q6 6 13 6H25' stroke-opacity='.45'/%3E%3Cpath d='M2 10Q9 10 10 2'/%3E%3Cpath d='M10 2Q12 7 17 6' stroke-opacity='.7'/%3E%3Cpath d='M2 10Q7 12 6 17' stroke-opacity='.7'/%3E%3C/g%3E%3Crect x='9.5' y='9.5' width='4' height='4' transform='rotate(45 11.5 11.5)' fill='%23d9a441'/%3E%3C/g%3E%3C/svg%3E") bottom left / 24px no-repeat, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Cg transform='translate(26 26) scale(-1 -1)'%3E%3Cg fill='none' stroke='%23d9a441' stroke-width='1.3' stroke-linecap='round'%3E%3Cpath d='M2 25V10Q2 2 10 2H25'/%3E%3Cpath d='M6 25V13Q6 6 13 6H25' stroke-opacity='.45'/%3E%3Cpath d='M2 10Q9 10 10 2'/%3E%3Cpath d='M10 2Q12 7 17 6' stroke-opacity='.7'/%3E%3Cpath d='M2 10Q7 12 6 17' stroke-opacity='.7'/%3E%3C/g%3E%3Crect x='9.5' y='9.5' width='4' height='4' transform='rotate(45 11.5 11.5)' fill='%23d9a441'/%3E%3C/g%3E%3C/svg%3E") bottom right / 24px no-repeat; opacity: .9; }
+#sidebar section.tab-on { animation: panelIn .5s cubic-bezier(.2, .8, .2, 1) both; }
+#sidebar section.tab-on ~ section.tab-on { animation-delay: .07s; }
+#sidebar section.tab-on ~ section.tab-on ~ section.tab-on { animation-delay: .14s; }
+#sidebar section.tab-on ~ section.tab-on ~ section.tab-on ~ section.tab-on { animation-delay: .21s; }
+@keyframes panelIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+
+.panel h2 {
+  position: relative; font-family: var(--f-head); font-weight: 700; font-size: 15.5px; color: var(--gold-hi); letter-spacing: .9px;
+  text-shadow: 0 1px 0 #000, 0 0 12px #e2b25738; padding-bottom: 10px; margin: -2px 0 10px;
+}
+.panel h2::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 10px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='34' height='10' viewBox='0 0 34 10'%3E%3Cpath d='M17 0.5L21.5 5L17 9.5L12.5 5Z' fill='%23d9a441'/%3E%3Cpath d='M17 3L19 5L17 7L15 5Z' fill='%232a1c11'/%3E%3Ccircle cx='6' cy='5' r='1.4' fill='%23d9a441'/%3E%3Ccircle cx='28' cy='5' r='1.4' fill='%23d9a441'/%3E%3C/svg%3E") center / 34px 10px no-repeat, linear-gradient(90deg, transparent, #8a5f22 12%, var(--gold) 50%, #8a5f22 88%, transparent) center 5px / 100% 1px no-repeat;
+}
+.panel h2 .muted { font-family: var(--f-body); }
+.note { font-family: var(--f-lore); font-style: italic; font-size: 12.5px; color: #c4ab84; }
+.sub-h { font-family: var(--f-head); color: var(--gold); letter-spacing: .8px; }
+.sep { background: linear-gradient(90deg, transparent, #7a5528, transparent); }
+.lore-intro, #city-intro { font-family: var(--f-lore); font-style: italic; font-size: 14px; color: #ead6b0; }
+
+/* ---------- Поля: вдавлені в шкіру ---------- */
+input, select, textarea {
+  background: linear-gradient(#0d0805, #161009); border: 1px solid #4a3420; border-radius: 5px; color: var(--text);
+  box-shadow: inset 0 2px 5px #000c; transition: border-color .2s, box-shadow .2s;
+}
+input:focus, select:focus, textarea:focus { border-color: var(--gold); box-shadow: inset 0 2px 5px #000c, 0 0 0 2px #d9a44130, 0 0 12px #e2b25730; }
+select option, select optgroup { background: #1a120c; color: var(--text); }
+label { font-family: var(--f-head); font-weight: 600; font-size: 10.5px; letter-spacing: .5px; color: #c8ae84; }
+label.check, label.file { font-family: var(--f-body); font-weight: 400; font-size: 13.5px; letter-spacing: 0; }
+input[type=checkbox] {
+  appearance: none; -webkit-appearance: none; width: 17px; height: 17px; flex: none; margin: 0; padding: 0; cursor: pointer;
+  border: 1px solid #8a5f22; border-radius: 4px; background: #110b07; box-shadow: inset 0 1px 3px #000;
+  display: inline-grid; place-items: center; transition: background .2s, border-color .2s, box-shadow .2s;
+}
+input[type=checkbox]:hover { border-color: var(--gold); }
+input[type=checkbox]:checked { background: radial-gradient(circle at 40% 35%, #f8dc92, #b27b25); border-color: #f3cf7a; box-shadow: 0 0 8px #e2b25766; }
+input[type=checkbox]:checked::after { content: '✓'; font: 700 12px/1 var(--f-body); color: #2a1606; animation: tick .25s ease-out; }
+@keyframes tick { from { transform: scale(0) rotate(-30deg); } to { transform: none; } }
+input[type=radio] {
+  appearance: none; -webkit-appearance: none; width: 15px; height: 15px; flex: none; margin: 0 2px 0 0; padding: 0; cursor: pointer;
+  border: 1px solid #8a5f22; border-radius: 50%; background: #110b07; box-shadow: inset 0 1px 3px #000; vertical-align: -2px;
+  transition: background .2s, box-shadow .2s;
+}
+input[type=radio]:checked { background: radial-gradient(circle, #fbe3a2 0 30%, #b27b25 36% 55%, #110b07 60%); border-color: #f3cf7a; box-shadow: 0 0 8px #e2b25766; }
+input[type=range] { accent-color: var(--gold); background: none; box-shadow: none; border: none; }
+
+/* ---------- Кнопки: бронза з відблиском ---------- */
+button {
+  position: relative; overflow: hidden;
+  background: linear-gradient(180deg, #4b3421, #2b1d12); border: 1px solid #5c4127; border-radius: 5px; color: #f3e3c0;
+  text-shadow: 0 1px 0 #0009; box-shadow: inset 0 1px 0 #ffffff1c, inset 0 -1px 0 #0007, 0 2px 4px #0007;
+  transition: transform .12s, border-color .2s, box-shadow .2s, filter .2s;
+}
+button:hover { border-color: var(--gold); box-shadow: inset 0 1px 0 #ffffff28, 0 0 12px #e2b25740, 0 2px 6px #0008; }
+button:active { transform: translateY(1px) scale(.97); }
+button:disabled { filter: grayscale(.6) brightness(.75); cursor: not-allowed; }
+button::after {
+  content: ''; position: absolute; top: -2px; bottom: -2px; left: -70%; width: 45%; pointer-events: none;
+  background: linear-gradient(100deg, transparent, #fff3cf40, transparent); transform: skewX(-20deg);
+}
+button:hover:not(:disabled)::after { animation: glint .75s ease; }
+@keyframes glint { from { left: -70%; } to { left: 140%; } }
+button.primary {
+  background: linear-gradient(180deg, #f7da90 0%, #dca84c 46%, #a46c1d 100%); color: #2a1606; border: 1px solid #f6d68a;
+  font-family: var(--f-head); font-weight: 700; letter-spacing: .7px; text-shadow: 0 1px 0 #fff3cf99;
+  box-shadow: inset 0 1px 0 #fff8, 0 0 0 1px #4a2f0e, 0 3px 10px #0009, 0 0 18px #e2b25733;
+}
+button.primary:hover { filter: brightness(1.07); box-shadow: inset 0 1px 0 #fff8, 0 0 0 1px #4a2f0e, 0 4px 12px #000a, 0 0 26px #e2b25770; }
+button.primary::after { background: linear-gradient(100deg, transparent, #ffffffa0, transparent); animation: glintLoop 4.5s ease-in-out infinite; }
+@keyframes glintLoop { 0%, 72% { left: -70%; } 100% { left: 140%; } }
+label.file.btn { background: linear-gradient(180deg, #4b3421, #2b1d12); border-color: #5c4127; }
+label.file { background: #120c08; border-color: #5c4127; }
+.link-btn, .link-btn:hover { background: none; box-shadow: none; border: none; color: var(--gold); }
+.link-btn::after { display: none; }
+
+/* ---------- Списки й картки ---------- */
+.token-item, .lib-card, .map-card, .hero-card, #art-ais li, #free-ais li {
+  background: linear-gradient(180deg, #2a1d12, #1c130b); border: 1px solid #3f2c19;
+  box-shadow: inset 0 1px 0 #ffffff0b, 0 2px 6px #0007; transition: transform .2s, border-color .2s, box-shadow .25s;
+}
+.lib-card:hover, .map-card:hover, .hero-card:hover { transform: translateY(-3px); border-color: #8a5f22; box-shadow: 0 8px 16px #000a, 0 0 12px #e2b25726; }
+.token-item:hover { border-color: #6b4a26; }
+.token-item.selected { border-color: var(--gold); box-shadow: 0 0 0 1px #d9a44144, 0 0 14px #e2b25733; }
+.token-item.active, #init-list li.active { animation: turnGlow 1.8s ease-in-out infinite; }
+@keyframes turnGlow { 0%, 100% { box-shadow: inset 3px 0 0 var(--active), 0 0 4px #6fd3e822; } 50% { box-shadow: inset 3px 0 0 var(--active), 0 0 16px #6fd3e866; } }
+#init-list li { font-family: var(--f-head); font-weight: 600; font-size: 13px; transition: background .2s; }
+#init-list li:hover { background: #2d1f12; }
+.lc-name, .hc-name { font-family: var(--f-head); }
+
+/* ---------- Над картою: бронзові пластини ---------- */
+#cam-bar, #music-pop, #spell-panel, #net-badge, #busy {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .6  0 0 0 0 .42  0 0 0 0 .22  0 0 0 .11 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"), linear-gradient(#2b1d11f2, #1a110af2); border: 1px solid #5c4127;
+  box-shadow: 0 8px 22px #000b, inset 0 1px 0 #ffffff14;
+}
+#cam-bar { border-radius: 9px; animation: dropIn .6s cubic-bezier(.2, .9, .3, 1.2) both; }
+#cam-bar button { font-family: var(--f-head); font-weight: 600; font-size: 13px; }
+#spell-panel { border-color: var(--gold); animation: dropIn .35s ease both; }
+#music-pop { border-color: var(--gold); animation: dropIn .3s ease both; }
+@keyframes dropIn { from { opacity: 0; translate: 0 -10px; } to { opacity: 1; translate: 0 0; } }
+#levels-bar button { background: linear-gradient(180deg, #3b2919f0, #22170ef0); font-family: var(--f-head); font-weight: 600; }
+#levels-bar button.on { background: linear-gradient(180deg, #5a3d1cf0, #2c1c0ef0); color: var(--gold-hi); box-shadow: 0 0 12px #e2b25744; }
+#hint { font-family: var(--f-lore); font-style: italic; }
+
+/* Кубики — скринька з тисненням */
+#dice-panel {
+  isolation: isolate;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .6  0 0 0 0 .42  0 0 0 0 .22  0 0 0 .11 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"), linear-gradient(#2b1d11f5, #1a110af5); border: 1px solid #5c4127; border-radius: 8px;
+  box-shadow: 0 12px 30px #000c, inset 0 0 0 3px #140d08, inset 0 0 0 4px #6b4a2640;
+}
+#dice-panel::before { content: ''; position: absolute; inset: 3px; z-index: -1; pointer-events: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Cg fill='none' stroke='%23d9a441' stroke-width='1.3' stroke-linecap='round'%3E%3Cpath d='M2 25V10Q2 2 10 2H25'/%3E%3Cpath d='M6 25V13Q6 6 13 6H25' stroke-opacity='.45'/%3E%3Cpath d='M2 10Q9 10 10 2'/%3E%3Cpath d='M10 2Q12 7 17 6' stroke-opacity='.7'/%3E%3Cpath d='M2 10Q7 12 6 17' stroke-opacity='.7'/%3E%3C/g%3E%3Crect x='9.5' y='9.5' width='4' height='4' transform='rotate(45 11.5 11.5)' fill='%23d9a441'/%3E%3C/svg%3E") top left / 24px no-repeat, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Cg transform='translate(26 0) scale(-1 1)'%3E%3Cg fill='none' stroke='%23d9a441' stroke-width='1.3' stroke-linecap='round'%3E%3Cpath d='M2 25V10Q2 2 10 2H25'/%3E%3Cpath d='M6 25V13Q6 6 13 6H25' stroke-opacity='.45'/%3E%3Cpath d='M2 10Q9 10 10 2'/%3E%3Cpath d='M10 2Q12 7 17 6' stroke-opacity='.7'/%3E%3Cpath d='M2 10Q7 12 6 17' stroke-opacity='.7'/%3E%3C/g%3E%3Crect x='9.5' y='9.5' width='4' height='4' transform='rotate(45 11.5 11.5)' fill='%23d9a441'/%3E%3C/g%3E%3C/svg%3E") top right / 24px no-repeat, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Cg transform='translate(0 26) scale(1 -1)'%3E%3Cg fill='none' stroke='%23d9a441' stroke-width='1.3' stroke-linecap='round'%3E%3Cpath d='M2 25V10Q2 2 10 2H25'/%3E%3Cpath d='M6 25V13Q6 6 13 6H25' stroke-opacity='.45'/%3E%3Cpath d='M2 10Q9 10 10 2'/%3E%3Cpath d='M10 2Q12 7 17 6' stroke-opacity='.7'/%3E%3Cpath d='M2 10Q7 12 6 17' stroke-opacity='.7'/%3E%3C/g%3E%3Crect x='9.5' y='9.5' width='4' height='4' transform='rotate(45 11.5 11.5)' fill='%23d9a441'/%3E%3C/g%3E%3C/svg%3E") bottom left / 24px no-repeat, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Cg transform='translate(26 26) scale(-1 -1)'%3E%3Cg fill='none' stroke='%23d9a441' stroke-width='1.3' stroke-linecap='round'%3E%3Cpath d='M2 25V10Q2 2 10 2H25'/%3E%3Cpath d='M6 25V13Q6 6 13 6H25' stroke-opacity='.45'/%3E%3Cpath d='M2 10Q9 10 10 2'/%3E%3Cpath d='M10 2Q12 7 17 6' stroke-opacity='.7'/%3E%3Cpath d='M2 10Q7 12 6 17' stroke-opacity='.7'/%3E%3C/g%3E%3Crect x='9.5' y='9.5' width='4' height='4' transform='rotate(45 11.5 11.5)' fill='%23d9a441'/%3E%3C/g%3E%3C/svg%3E") bottom right / 24px no-repeat; opacity: .8; }
+#dice-panel.collapsed::before { display: none; }
+.dice-head > span:first-child { font-family: var(--f-head); font-weight: 700; color: var(--gold-hi); letter-spacing: .6px; }
+#dice-log li { animation: logIn .45s ease both; }
+#dice-log li:first-child { animation-name: logInHot; }
+@keyframes logIn { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
+@keyframes logInHot { from { opacity: 0; transform: translateX(-10px); background: #e2b25733; } 60% { background: #e2b25718; } to { opacity: 1; transform: none; background: transparent; } }
+
+/* Сповіщення — сувій пергаменту */
+#toast {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='200' viewBox='0 0 400 200'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.03 .06' numOctaves='4' seed='3'/%3E%3CfeColorMatrix values='0 0 0 0 .45  0 0 0 0 .3  0 0 0 0 .12  0 0 0 .35 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)'/%3E%3C/svg%3E"), linear-gradient(#f2e2bb, #dcc28c); color: var(--parch-ink); border: 1px solid #9c763a; border-radius: 3px;
+  font-family: var(--f-lore); font-weight: 600; font-size: 14.5px; padding: 9px 20px;
+  box-shadow: 0 10px 24px #000b, inset 0 0 22px #9a723c66; transform: translateX(-50%) scaleY(.15); transform-origin: 50% 0;
+  transition: opacity .25s, transform .45s cubic-bezier(.2, 1.3, .4, 1);
+}
+#toast.show { transform: translateX(-50%) scaleY(1); }
+#toast::before, #toast::after { content: ''; position: absolute; top: -4px; bottom: -4px; width: 9px; border-radius: 5px; background: linear-gradient(90deg, #4a2e12, #b5864a 50%, #4a2e12); box-shadow: 0 2px 4px #0008; }
+#toast::before { left: -6px; }
+#toast::after { right: -6px; }
+#toast.err { color: #6e1a10; border-color: #8a2a1a; }
+
+/* Вікно персонажа — розгорнута книга */
+.cb-win { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .6  0 0 0 0 .42  0 0 0 0 .22  0 0 0 .11 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"), linear-gradient(#20160d, #160f09); border: 1px solid #5c4127; box-shadow: 0 20px 60px #000, inset 0 0 0 3px #140d08, inset 0 0 0 4px #6b4a2640; }
+.cb-top { background: linear-gradient(#2e1f12, #23170d); }
+
+/* Крутилка завантаження — руна */
+.ai-status.busy::before, #busy .spin { border-color: var(--gold); border-right-color: transparent; }
+
+/* ---------- Телефон ---------- */
+@media (max-width: 760px) {
+  #sidebar { border-top: 2px solid var(--gold-lo); box-shadow: 0 -10px 26px #000b, inset 0 1px 0 #f8e0a033; }
+  .panel { padding: 12px 12px 10px; }
+}
+
+/* Менше руху — для тих, кому так зручніше */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
