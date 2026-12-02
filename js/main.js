@@ -1527,10 +1527,14 @@ function checkStairs(t) {
 // Масив, а не об'єкт: у об'єкта з числовими ключами першою стала б «порожнеча» (0) — і пензель за замовчуванням стирав би
 const MATERIALS = [[T.FLOOR, '🟫 Підлога'], [T.WALL, '🧱 Стіна'], [T.WATER, '🌊 Вода / лава / лід'], [T.GRASS, '🌿 Трава / сніг / пісок'], [T.PATH, '🟨 Стежка'], [T.DOOR, '🚪 Двері'], [T.VOID, '⬛ Скеля (порожнеча)']];
 fillSelect($('#edit-material'), MATERIALS);
+// Галочка «Обнести стінами» має сенс лише для підлоги
+function syncWallsOpt() {
+  $('#edit-walls').closest('label').classList.toggle('hidden', editTool !== 'paint' || +$('#edit-material').value !== T.FLOOR);
+}
+$('#edit-material').addEventListener('change', syncWallsOpt);
 fillSelect($('#edit-gen-theme'), Object.entries(THEMES));
 const TOOL_HINTS = {
-  room: 'Кімната: тягни мишкою прямокутник — з\'явиться кімната зі стінами заданої висоти. Накладені кімнати з\'єднуються.',
-  paint: 'Пензель: обери матеріал (підлога, стіна, вода, трава…) і тягни прямокутник — клітинки стануть цим матеріалом. Щоб стерти — 🧽 Гумка.',
+  paint: 'Пензель: обери матеріал і тягни прямокутник. Підлога з галочкою «Обнести стінами» — це кімната: стіни по краю, накладені кімнати з\'єднуються. Щоб стерти — 🧽 Гумка.',
   erase: 'Гумка: тягни прямокутник — усе в ньому зникне.',
   door: 'Двері: клікни по стіні (або протягни вздовж стіни). Клік по наявних дверях змінює їхній замок. Ключ до замка постав інструментом 🪑 «Предмет».',
   height: 'Висота: клікни всередині кімнати — її стіни отримають задану висоту. Або протягни по стінах.',
@@ -1549,6 +1553,7 @@ function setEditTool(tool) {
   document.querySelectorAll('#edit-tools button').forEach((b) => b.classList.toggle('on', b.dataset.tool === editTool));
   $('#edit-hint').textContent = editTool ? TOOL_HINTS[editTool] : 'Обери інструмент. Права кнопка миші — рухати камеру, колесо — зум.';
   document.querySelectorAll('.edit-opt').forEach((el) => el.classList.toggle('hidden', !el.dataset.for.split(' ').includes(editTool)));
+  syncWallsOpt();
   renderer.domElement.style.cursor = editTool ? 'crosshair' : '';
   $('#stage').classList.toggle('editing', !!editTool);
   if (!editTool) editPreview.visible = false;
@@ -1639,8 +1644,10 @@ async function applyEdit(tool, r) {
   const roomH = clamp(parseFloat($('#edit-height').value) || 1, 0.2, 4);
   const cw = c.x1 - c.x0 + 1, ch = c.y1 - c.y0 + 1;
 
-  if (tool === 'room') {
-    if (cw < 3 || ch < 3) return toast('Кімната має бути щонайменше 3×3 клітинки', true);
+  const mat = +$('#edit-material').value;
+  // Пензель із підлогою й галочкою «обнести стінами» — це кімната: підлога всередині, стіни по краю
+  const asRoom = tool === 'paint' && mat === T.FLOOR && $('#edit-walls').checked && cw >= 3 && ch >= 3;
+  if (asRoom) {
     each((x, y, i) => {
       const border = x === c.x0 || x === c.x1 || y === c.y0 || y === c.y1;
       if (!border) { m.cells[i] = T.FLOOR; setH(m, i, 0); return; }
@@ -1651,7 +1658,6 @@ async function applyEdit(tool, r) {
     m.props = m.props.filter((p) => !(inRect(p, c) && m.cells[p.y * W + p.x] === T.WALL));
     autoWalls(m);
   } else if (tool === 'paint') {
-    const mat = +$('#edit-material').value;
     each((x, y, i) => { m.cells[i] = mat; setH(m, i, mat === T.WALL ? roomH : 0); });
     if (mat === T.WALL || mat === T.VOID) m.props = m.props.filter((p) => !inRect(p, c));
     autoWalls(m, mat === T.WALL ? c : null);
