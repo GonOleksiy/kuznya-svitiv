@@ -18,7 +18,7 @@ import { SPELLS, SPELL, DMG_TYPES } from './spells.js';
 import { SpellFX, inShape } from './spellfx.js';
 import { sideOf, gap, bestAttack, critFormula, canSee, planMove, botPlan, aiPrompt, parsePlan } from './aiplayer.js';
 import { aiLangWord, tr } from './i18n.js';
-import { RULES, COST, revMax, revEnsure, revStartTurn, revRegen, revRest, spellCost, revBadge } from './reverse.js';
+import { RULES, COST, revMax, revEnsure, revStartTurn, revRegen, revRest, spellCost, revBadge, rvOf, rvPanelHtml, rvSaveForm, useSkill, skillCost, sanitizeRv, STATE_PRESETS, rid } from './reverse.js';
 import { Net, hashStr } from './net.js';
 import { FogLayer, computeVisible, emptyExplored, mergeExplored, setExploredRect } from './fog.js';
 
@@ -930,7 +930,7 @@ function placeToken(src) {
     level: viewLevel,
     x: 0, y: 0,
   };
-  for (const k of ['spells', 'spellDC', 'spellAtk', 'castMod', 'charLevel', 'slotsMax', 'pact', 'spellSrc', 'dexMod', 'intMod']) if (src[k] != null) t[k] = structuredClone(src[k]);
+  for (const k of ['spells', 'spellDC', 'spellAtk', 'castMod', 'charLevel', 'slotsMax', 'pact', 'spellSrc', 'dexMod', 'intMod', 'rv']) if (src[k] != null) t[k] = structuredClone(src[k]);
   const p = findFreeCell(occ(t));
   t.x = p.x; t.y = p.y;
   state.tokens.push(t);
@@ -1135,6 +1135,7 @@ function renderTokenList() {
       <div class="ti-actions">
         <button class="focus" title="Показати на карті">🎯</button>
         ${net.role !== 'client' || canMove(t) ? `<button class="cast" title="Заклинання">✨</button>` : ''}
+        ${isRev() ? `<button class="rv-open" title="Книга: уміння, стани, предмети (Реверс)">📖</button>` : ''}
         <button class="ai-tog host-only ${t.ai ? 'on' : ''}" title="${t.ai ? 'Грає ШІ — натисни, щоб забрати' : 'Віддати персонажа ШІ: сам ходить і б\'ється у свою чергу'}">🤖</button>
         <button class="paint host-only" title="Намалювати ШІ">🎨</button>
         <button class="recut host-only" title="Довирізати фон нейромережею">✂️</button>
@@ -1152,6 +1153,7 @@ $('#token-list').addEventListener('click', async (e) => {
   const t = getToken(id);
   if (!t) return;
   if (e.target.closest('.cast')) return openSpellPanel(id);
+  if (e.target.closest('.rv-open')) return openRvPanel(id);
   if (net.role === 'client' && !e.target.closest('.focus')) { if (!e.target.closest('input, select')) selectToken(id); return; }
   if (e.target.closest('.del')) return removeToken(id);
   if (e.target.closest('.ai-tog')) {
@@ -1165,7 +1167,7 @@ $('#token-list').addEventListener('click', async (e) => {
   if (e.target.closest('.paint')) return paintToken(t);
   if (e.target.closest('.recut')) return recutToken(t);
   if (e.target.closest('.to-lib')) {
-    await libPut({ id: uid(), name: t.name, kind: t.kind, icon: t.icon, color: t.color, size: t.size, maxHp: t.maxHp, initBonus: t.initBonus || 0, desc: t.desc || '', img: t.img || null });
+    await libPut({ id: uid(), name: t.name, kind: t.kind, icon: t.icon, color: t.color, size: t.size, maxHp: t.maxHp, initBonus: t.initBonus || 0, desc: t.desc || '', img: t.img || null, ...(t.rv ? { rv: structuredClone(t.rv), dexMod: t.dexMod, intMod: t.intMod } : {}) });
     toast(`${t.name} — збережено в бібліотеку 📚`);
     return renderLibrary();
   }
@@ -1415,7 +1417,7 @@ async function aiTurn(t, auto) {
     let plan = null;
     if (hasFreeAI()) {
       toast(`🤖 ${t.name} обмірковує хід…`);
-      const { system, user } = aiPrompt(world, t, s, P, others, { round: state.init.round || 1, lang: aiLangWord(), rev: isRev() ? { od: t.od, mana: t.mana } : null });
+      const { system, user } = aiPrompt(world, t, s, P, others, { round: state.init.round || 1, lang: aiLangWord(), rev: isRev() ? { od: t.od, mana: t.mana, skills: (t.rv?.skills || []).filter((x) => x.cat !== 'ps' && (!x.prog || x.learned)).map((x) => { const c = skillCost(x); return `${c.name} (${c.pts} ${c.type === 'or' ? 'ОР' : 'ОД'}${c.mana ? `, ${c.mana} мани` : ''}${c.desc ? `: ${c.desc.slice(0, 80)}` : ''})`; }).slice(0, 12) } : null });
       const text = await Promise.race([askFreeText(system, user).catch(() => null), sleep(25000).then(() => null)]);
       plan = parsePlan(text, t, P, others);
     }
@@ -1427,6 +1429,11 @@ async function aiTurn(t, auto) {
       return;
     }
     if (plan.say) log(`🤖 <b>${esc(t.name)}</b>: «${esc(plan.say)}»`, 'info');
+    if (isRev() && plan.skill) {
+      const sk = (t.rv?.skills || []).find((x) => skillCost(x).name.toLowerCase() === plan.skill.toLowerCase());
+      const r = sk && useSkill(t, sk);
+      if (r?.ok) log(`🔄 <b>${esc(t.name)}</b> застосовує «${esc(r.cost.name)}» (${r.msg})${r.cost.desc ? `: ${esc(r.cost.desc)}` : ''} — майстре, розіграй ефект`, 'info');
+    }
     const mv = planMove(world, t, s, P, plan, foes);
     await walkToken(t, mv.path);
     if (plan.tactic === 'retreat') log(`↩️ ${esc(t.name)} відступає`, 'info');
@@ -1516,6 +1523,7 @@ function renderRev() {
   const num = (k, v, lbl, attr = 'rb') => `<label>${lbl}<input type="number" data-${attr}="${k}" value="${v || 0}"></label>`;
   box.innerHTML = `
     <div class="rv-head"><b>${esc(t.name)}</b>${t === cur ? ' <small>— його хід</small>' : ''}${revBadge(t)}</div>
+    <button class="rv-book" data-rv="book" title="Уміння, прийоми, стани й предмети персонажа">📖 Книга: уміння, стани, предмети${(t.rv?.skills?.length || 0) + (t.rv?.states?.filter((s) => s.active).length || 0) ? ` <small>(${t.rv.skills.length} · ${t.rv.states.filter((s) => s.active).length})</small>` : ''}</button>
     ${mine ? `<div class="rv-btns">
       <button data-rv="act" title="Атака, заклинання, ривок, допомога, пошук…">⚔️ Дія −${COST.action} ОД</button>
       <button data-rv="bonus" title="Швидка дія: удар другою рукою, зілля, бонусне заклинання">✨ Швидка −${COST.bonus} ОД</button>
@@ -1538,6 +1546,7 @@ $('#rev-box').addEventListener('click', (e) => {
   const t = getToken(selectedId) || (state.init.round ? getToken(state.init.order[state.init.turn]) : null);
   if (!b || !t) return;
   const k = b.dataset.rv, host = net.role !== 'client';
+  if (k === 'book') return openRvPanel(t.id);
   revEnsure(t);
   if (revSpend[k]) {
     const [f, n, what] = revSpend[k];
@@ -1569,6 +1578,118 @@ $('#rev-box').addEventListener('change', (e) => {
   save();
 });
 
+/* ----- 📖 Книга персонажа (Реверс): уміння, стани, предмети ----- */
+const rvPanel = document.createElement('div');
+rvPanel.id = 'rv-panel';
+rvPanel.className = 'hidden';
+stage.appendChild(rvPanel);
+let rvp = { id: null, view: 'skills', edit: null };
+function openRvPanel(id) {
+  const t = getToken(id);
+  if (!t) return;
+  rvp = { id, view: rvp.id === id ? rvp.view : 'skills', edit: null };
+  selectToken(id);
+  renderRvPanel();
+}
+function renderRvPanel() {
+  const t = rvp.id && getToken(rvp.id);
+  if (!t || !isRev()) { rvPanel.classList.add('hidden'); return; }
+  // Не перемальовувати під час заповнення форми (інакше зітреться введене)
+  if (rvp.edit && rvPanel.contains(document.activeElement) && document.activeElement.matches('input, textarea, select')) return;
+  rvPanel.innerHTML = rvPanelHtml(t, rvp.view, rvp.edit, net.role !== 'client' || canMove(t));
+  rvPanel.classList.remove('hidden');
+}
+// Книга героя з аркуша зберігається і в аркуші — наступного разу він прийде з нею
+async function saveRvToSheet(t) {
+  if (!t.sheetId || net.role === 'client') return;
+  try {
+    const s = (await sheetsAll()).find((x) => x.id === t.sheetId);
+    if (s) { s.rev = sanitizeRv(t.rv); await sheetPut(s); }
+  } catch { /* аркуш недоступний */ }
+}
+// Зміна книги: у майстра — одразу, у гравця — через майстра
+function commitRv(t, extra = {}) {
+  if (net.role === 'client') { net.send({ t: 'tpatch', id: t.id, patch: { rv: t.rv, ...extra } }); renderRvPanel(); return; }
+  if (extra.rvLog) log(`🔄 ${esc(t.name)}: ${esc(extra.rvLog)}`, 'info');
+  saveRvToSheet(t);
+  renderInit();
+  renderRvPanel();
+  save();
+}
+rvPanel.addEventListener('click', (e) => {
+  const t = getToken(rvp.id);
+  const b = e.target.closest('[data-rk]');
+  if (e.target.closest('.rk-close')) { rvp.id = null; return renderRvPanel(); }
+  if (!t || !b) return;
+  const rv = rvOf(t), k = b.dataset.rk, card = b.closest('[data-id]'), cid = card?.dataset.id, upEl = b.closest('[data-up]');
+  const sk = rvp.view === 'skills' && cid ? rv.skills.find((s) => s.id === cid) : null;
+  if (k === 'tab') { rvp.view = b.dataset.v; rvp.edit = null; return renderRvPanel(); }
+  if (!(net.role !== 'client' || canMove(t))) return;
+  if (k === 'new') { rvp.edit = {}; return renderRvPanel(); }
+  if (k === 'cancel') { rvp.edit = null; return renderRvPanel(); }
+  if (k === 'save') {
+    const err = rvSaveForm(t, rvp.view, rvp.edit, rvPanel);
+    if (err) return toast(err, true);
+    rvp.edit = null;
+    return commitRv(t);
+  }
+  if (k === 'edit') { rvp.edit = { id: cid }; document.activeElement?.blur(); return renderRvPanel(); }
+  if (k === 'up') { rvp.edit = { parent: cid }; return renderRvPanel(); }
+  if (k === 'upedit') { rvp.edit = { parent: cid, id: upEl.dataset.up }; return renderRvPanel(); }
+  if (k === 'del') {
+    const list = { skills: rv.skills, states: rv.states, items: rv.items }[rvp.view];
+    const i = list.findIndex((x) => x.id === cid);
+    if (i >= 0 && confirm(`Видалити «${list[i].name}»?`)) list.splice(i, 1);
+    return commitRv(t);
+  }
+  if (k === 'updel' && sk) { sk.ups = sk.ups.filter((u) => u.id !== upEl.dataset.up); if (sk.upId === upEl.dataset.up) sk.upId = null; return commitRv(t); }
+  if (k === 'upact' && sk) { sk.upId = sk.upId === upEl.dataset.up ? null : upEl.dataset.up; return commitRv(t); }
+  if (k === 'use' && sk) {
+    const r = useSkill(t, sk);
+    if (!r.ok) return toast(r.msg, true);
+    const text = `застосовує «${r.cost.name}» (${r.msg})${r.cost.desc ? ` — ${r.cost.desc}` : ''}${r.learned ? ` · 🎓 вивчено «${r.learned}»!` : ''}`;
+    if (r.learned) toast(`🎓 ${t.name} опанував «${r.learned}»`);
+    return commitRv(t, { od: t.od, or: t.or, mana: t.mana, rvLog: text });
+  }
+  if (k === 'prog' || k === 'learn') {
+    const uid2 = b.dataset.u;
+    const x = rv.skills.find((s) => s.id === uid2) || rv.skills.flatMap((s) => s.ups || []).find((u) => u.id === uid2);
+    if (!x?.prog) return;
+    if (k === 'learn') x.prog.cur = x.prog.target; else x.prog.cur = clamp((x.prog.cur || 0) + +b.dataset.d, 0, x.prog.target);
+    let extra = {};
+    if (x.prog.cur >= x.prog.target) { x.learned = true; extra = { rvLog: `🎓 вивчено «${x.name}»` }; }
+    return commitRv(t, extra);
+  }
+  if (k === 'preset') {
+    const p = STATE_PRESETS[+b.dataset.i];
+    rv.states.push({ id: rid(), active: true, od: 0, or: 0, hp: 0, mana: 0, ...structuredClone(p) });
+    return commitRv(t, { rvLog: `отримує стан «${p.name}»` });
+  }
+  if (k === 'stog') {
+    const s = rv.states.find((x) => x.id === cid);
+    if (s) { s.active = !s.active; if (s.active && s.rounds === 0) s.rounds = 1; }
+    return commitRv(t);
+  }
+  if (k === 'itog') {
+    const it = rv.items.find((x) => x.id === cid);
+    if (it) it.active = !it.active;
+    const m = revMax(t);
+    t.od = Math.min(t.od, m.od); t.or = Math.min(t.or, m.or); t.mana = Math.min(t.mana, m.mana);
+    return commitRv(t, { rvLog: `${it.active ? 'активує' : 'знімає'} «${it.name}»` });
+  }
+  if (k === 'iuse') {
+    const it = rv.items.find((x) => x.id === cid);
+    if (!it) return;
+    if (it.max && !it.charges) return toast(`«${it.name}»: зарядів немає`, true);
+    if (it.max) it.charges -= 1;
+    const m = revEnsure(t), before = t.mana;
+    if (it.restore) t.mana = Math.min(m.mana, Math.round((t.mana + it.restore) * 10) / 10);
+    return commitRv(t, { mana: t.mana, rvLog: `використовує «${it.name}»${it.restore ? ` (+${Math.round((t.mana - before) * 10) / 10} мани)` : ''}${it.max ? ` · зарядів ${it.charges}/${it.max}` : ''}` });
+  }
+});
+rvPanel.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { rvp.edit ? (rvp.edit = null) : (rvp.id = null); renderRvPanel(); } });
+rvPanel.addEventListener('pointerdown', (e) => e.stopPropagation());
+
 /* ================= Ініціатива ================= */
 function renderInit() {
   const { order, turn, round } = state.init;
@@ -1580,6 +1701,7 @@ function renderInit() {
   }).join('');
   renderTokenList();
   renderRev();
+  renderRvPanel();
 }
 $('#init-roll').addEventListener('click', () => {
   if (!state.tokens.length) return toast('Спершу додай персонажів на карту');
@@ -1614,7 +1736,11 @@ function nextTurn() {
     }
   }
   const t = getToken(init.order[init.turn]);
-  if (t && isRev()) revStartTurn(t);
+  if (t && isRev()) {
+    const notes = revStartTurn(t);
+    if (notes.length) { log(`⏳ ${esc(t.name)}: ${notes.join(' · ')}`, 'info'); refreshLabel(t); }
+    renderRvPanel();
+  }
   renderInit();
   if (t) { selectToken(t.id); focusToken(t.id); toast(`Хід: ${t.name}`); }
   save();
@@ -2772,7 +2898,7 @@ function receiveHero(peerId, name, tok) {
     spells: Array.isArray(tok.spells) ? tok.spells.filter((id) => SPELL[id]).slice(0, 60) : null,
     spellDC: tok.spellDC != null ? clamp(tok.spellDC | 0, 1, 40) : null, spellAtk: tok.spellAtk != null ? clamp(tok.spellAtk | 0, -5, 25) : null,
     castMod: tok.castMod != null ? clamp(tok.castMod | 0, -5, 15) : null, charLevel: clamp(tok.charLevel | 0, 1, 20),
-    dexMod: clamp(tok.dexMod | 0, -5, 10), intMod: clamp(tok.intMod | 0, -5, 10),
+    dexMod: clamp(tok.dexMod | 0, -5, 10), intMod: clamp(tok.intMod | 0, -5, 10), rv: tok.rv ? sanitizeRv(tok.rv) : null,
     slotsMax: Array.isArray(tok.slotsMax) ? tok.slotsMax.slice(0, 9).map((v) => clamp(v | 0, 0, 9)) : null,
     pact: tok.pact ? { count: clamp(tok.pact.count | 0, 0, 4), level: clamp(tok.pact.level | 0, 1, 5) } : null,
     spellSrc: tok.spellSrc && typeof tok.spellSrc === 'object' ? Object.fromEntries(Object.entries(tok.spellSrc).filter(([id, v]) => SPELL[id] && Array.isArray(v)).slice(0, 60)
@@ -2967,7 +3093,10 @@ function requestTokenPatch(t, patch, dropZones = false) {
 function applyTokenPatch(t, patch, dropZones) {
   if ('slotsUsed' in patch) t.slotsUsed = Array.isArray(patch.slotsUsed) ? patch.slotsUsed.map((v) => clamp(v | 0, 0, 9)) : [];
   if ('conc' in patch) t.conc = patch.conc ? String(patch.conc).slice(0, 60) : null;
-  for (const k of ['od', 'or', 'mana']) if (k in patch) t[k] = clamp(parseInt(patch[k], 10) || 0, 0, revMax(t)[k]);
+  if ('rv' in patch) { t.rv = sanitizeRv(patch.rv); saveRvToSheet(t); }
+  for (const k of ['od', 'or', 'mana']) if (k in patch) t[k] = Math.round(clamp(+patch[k] || 0, 0, revMax(t)[k]) * 10) / 10;
+  if (patch.rvLog) log(`🔄 ${esc(t.name)}: ${esc(String(patch.rvLog).slice(0, 200))}`, 'info');
+  renderRvPanel();
   if ('rest' in patch && isRev()) revRest(t);
   renderInit();
   if (dropZones) state.zones = (state.zones || []).filter((z) => z.casterId !== t.id || !z.conc);

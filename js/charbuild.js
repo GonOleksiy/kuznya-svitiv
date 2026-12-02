@@ -318,6 +318,7 @@ export function sheetToToken(s) {
     name: s.name || `${d.C.name}`, kind: 'hero', icon: CLASS_ICON[s.classId] || 'warrior', color: s.color || '#3d7bd9',
     size: d.size === 'Малий' ? 'small' : 'medium', maxHp: d.hp, initBonus: d.init, desc: s.desc || '', img: s.portrait || null, sheetId: s.id,
     ...revFromSheet(d),
+    ...(s.rev ? { rv: structuredClone(s.rev) } : {}),
     ...(d.spells ? {
       spells: [...d.spells.cantripList, ...d.spells.preparedList], spellDC: d.spells.dc, spellAtk: d.spells.attack, castMod: d.spells.mod,
       charLevel: d.L, slotsMax: d.spells.slots.length ? d.spells.slots : null, pact: d.spells.pact, spellSrc,

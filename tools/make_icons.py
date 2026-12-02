@@ -2,7 +2,7 @@ import json, sys, io
 # usage: python -I tools/make_icons.py <icons.json з @iconify-json/game-icons> js/icons-data.js
 # usage: python -I make_icons.py <icons.json> <out js>
 MAP = {
-    '✨': 'sparkles', '✖': 'cross-mark', '✕': 'cross-mark', '🏰': 'castle', '🎨': 'palette', '🗺': 'treasure-map',
+    '🎒': 'knapsack', '🎓': 'graduate-cap', '⚡': 'lightning-helix', '⭐': 'round-star', '✨': 'sparkles', '✖': 'cross-mark', '✕': 'cross-mark', '🏰': 'castle', '🎨': 'palette', '🗺': 'treasure-map',
     '📚': 'bookshelf', '📜': 'scroll-unfurled', '🤖': 'robot-golem', '✔': 'check-mark', '✓': 'check-mark',
     '🔀': 'perspective-dice-six-faces-random', '🗝': 'key', '🌐': 'globe', '🎲': 'perspective-dice-six-faces-random',
     '🔁': 'cycle', '🔄': 'cycle', '⚔': 'crossed-swords', '🚪': 'door', '🌫': 'fog', '⬆': 'arrow-up', '⬇': 'plain-arrow',

@@ -162,13 +162,13 @@ export function aiPrompt(world, me, s, P, others, opts) {
   const system = 'Ти граєш за персонажа в бою D&D 5e. Обери дію на цей хід згідно з характером персонажа й тактикою. '
     + 'Відповідай ЛИШЕ одним JSON-об\'єктом без пояснень.';
   const user = `Ти — ${me.name} (${kindLbl[me.kind] || me.kind}).${me.desc ? ` Опис: ${me.desc.slice(0, 300)}` : ''}
-HP ${me.hp}/${me.maxHp}, КЗ ${P.ac}, швидкість ${P.speed} фт. Раунд ${opts.round}.${opts.rev ? `\nПравила «Реверс»: замість дій — очки дії (ОД). У тебе ${opts.rev.od} ОД (атака чи заклинання — 8 ОД, швидка дія — 4), мана ${opts.rev.mana} (заклинання 1 рівня — 15 мани, кожен рівень +10; замовляння безкоштовні). Якщо ОД вистачає, програма сама атакує кілька разів.` : ''}
+HP ${me.hp}/${me.maxHp}, КЗ ${P.ac}, швидкість ${P.speed} фт. Раунд ${opts.round}.${opts.rev ? `\nПравила «Реверс»: замість дій — очки дії (ОД). У тебе ${opts.rev.od} ОД (атака чи заклинання — 8 ОД, швидка дія — 4), мана ${opts.rev.mana} (заклинання 1 рівня — 15 мани, кожен рівень +10; замовляння безкоштовні). Якщо ОД вистачає, програма сама атакує кілька разів.${opts.rev.skills?.length ? `\nТвої вміння й прийоми (можна застосувати одне перед атакою, поле "skill"): ${opts.rev.skills.join('; ')}.` : ''}` : ''}
 Атаки: ${atk || 'немає'}.${P.spells?.length ? `\nЗаклинання: ${P.spells.slice(0, 20).join(', ')}.` : ''}
 Інші на полі бою (1 клітинка = 5 фт):
 ${lines.join('\n') || '— нікого'}
 
 Поверни JSON:
-{"target": <номер цілі зі списку або 0>, "tactic": "melee" | "ranged" | "spell" | "retreat" | "hold", "attack": "<назва атаки зі списку>", "spell": "<назва заклинання, якщо tactic = spell>", "say": "<коротка репліка або дія від першої особи, до 15 слів, ${opts.lang}>"}
+{"target": <номер цілі зі списку або 0>, "tactic": "melee" | "ranged" | "spell" | "retreat" | "hold", "attack": "<назва атаки зі списку>", "spell": "<назва заклинання, якщо tactic = spell>", "skill": "<назва вміння зі списку або порожньо>", "say": "<коротка репліка або дія від першої особи, до 15 слів, ${opts.lang}>"}
 Ходити програма буде сама: обери лише намір. Не атакуй союзників.`;
   return { system, user };
 }
@@ -186,5 +186,6 @@ export function parsePlan(text, me, P, others) {
   const attack = P.attacks.find((a) => a.name.toLowerCase() === name) || null;
   const spell = tactic === 'spell' ? String(j.spell || '').slice(0, 60) : '';
   const say = String(j.say || '').replace(/[<>]/g, '').slice(0, 160);
-  return { tactic, target, attack, spell, say };
+  const skill = String(j.skill || '').slice(0, 60);
+  return { tactic, target, attack, spell, say, skill };
 }

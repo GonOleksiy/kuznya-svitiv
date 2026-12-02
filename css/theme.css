@@ -380,3 +380,55 @@ input[type="range"] { accent-color: var(--tab); }
 .sh-rev div { text-align: center; } .sh-rev b { display: block; color: #eaf2ff; } .sh-rev small { color: var(--muted); font-size: 10.5px; }
 #init-list li .rv { float: none; display: flex; margin: 4px 0 2px 26px; }
 .sp-odc { white-space: nowrap; }
+
+/* ----- 📖 Книга персонажа (Реверс) ----- */
+#rv-panel { position: absolute; top: 56px; left: 12px; width: 360px; max-height: calc(100% - 120px); display: flex; flex-direction: column; background: linear-gradient(180deg, rgba(38, 26, 15, .97), rgba(26, 18, 11, .97)); border: 1px solid var(--gold); border-radius: 10px; z-index: 21; box-shadow: 0 10px 30px #0009; font-size: 13px; animation: dropIn .35s ease both; }
+#rv-panel.hidden { display: none; }
+.rk-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.rk-bar .rv { margin: 0; }
+.rk-tabs { display: flex; gap: 4px; padding: 6px 8px 0; }
+.rk-tabs button { flex: 1; margin: 0; padding: 5px 4px; border-radius: 8px 8px 0 0; border-bottom: none; opacity: .7; }
+.rk-tabs button.on { opacity: 1; background: linear-gradient(180deg, var(--tab-hi, #7a5a2a), var(--tab-lo, #3a2a14)); color: #fff6dc; }
+.rk-body { overflow-y: auto; padding: 8px; flex: 1; min-height: 60px; border-top: 1px solid var(--line); }
+.rk-cat { margin-bottom: 8px; }
+.rk-cat-h { font-family: Cinzel, serif; color: var(--gold); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; border-bottom: 1px dashed var(--line); margin-bottom: 4px; padding-bottom: 2px; }
+.rk-card { background: rgba(255, 240, 200, .05); border: 1px solid var(--line); border-radius: 8px; padding: 5px 7px; margin-bottom: 5px; }
+.rk-card.locked { opacity: .65; border-style: dashed; }
+.rk-card.off { opacity: .5; }
+.rk-card.act { border-color: var(--gold); box-shadow: inset 0 0 8px rgba(230, 190, 90, .25); }
+.rk-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.rk-top > b { margin-right: auto; }
+.rk-up { color: var(--gold); font-style: italic; }
+.rk-cost { font-size: 11px; padding: 1px 6px; border-radius: 10px; background: rgba(255, 255, 255, .08); white-space: nowrap; }
+.rk-cost.od { background: rgba(214, 140, 50, .3); }
+.rk-cost.or { background: rgba(80, 150, 210, .3); }
+.rk-cost.mana { background: rgba(120, 90, 220, .35); }
+.rk-cost.pos { background: rgba(70, 160, 90, .3); }
+.rk-cost.neg { background: rgba(190, 60, 50, .35); }
+.rk-tools { display: inline-flex; gap: 2px; }
+.rk-tools button { margin: 0; padding: 1px 5px; font-size: 11px; min-width: 0; }
+.rk-desc { font-size: 12px; opacity: .85; margin-top: 3px; white-space: pre-wrap; }
+.rk-prog { display: flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 11px; }
+.rk-prog progress, .rk-prog .bar { flex: 1; height: 6px; }
+.rk-prog button { margin: 0; padding: 0 5px; font-size: 11px; }
+.rk-ups { margin: 5px 0 0 10px; border-left: 2px solid var(--line); padding-left: 6px; }
+.rk-upc { padding: 3px 0; opacity: .8; }
+.rk-upc.ok { opacity: 1; }
+.rk-upc.on { color: var(--gold); }
+.rk-presets { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 6px 0; }
+.rk-presets button { margin: 0; padding: 2px 7px; font-size: 11px; }
+.rk-drain { font-size: 12px; color: #c8b4ff; margin-bottom: 5px; }
+.rk-form { border-top: 1px solid var(--line); padding: 8px; max-height: 50%; overflow-y: auto; }
+.rk-add { width: 100%; margin: 0; }
+.rk-fh { grid-column: 1 / -1; font-family: Cinzel, serif; color: var(--gold); }
+.rk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 8px; }
+.rk-grid label { display: flex; flex-direction: column; font-size: 11px; gap: 2px; margin: 0; }
+.rk-grid label.wide { grid-column: 1 / -1; }
+.rk-grid label.check { flex-direction: row; align-items: center; gap: 6px; }
+.rk-grid input, .rk-grid select, .rk-grid textarea { width: 100%; box-sizing: border-box; margin: 0; }
+.rk-fbtn { display: flex; gap: 6px; margin-top: 6px; }
+.rk-fbtn button { flex: 1; margin: 0; }
+.rev-box .rv-book { width: 100%; margin: 6px 0 4px; }
+@media (max-width: 900px) { #rv-panel { left: 6px; right: 6px; width: auto; top: 50px; max-height: calc(100% - 60px); } }
+.rk-prog > span { flex: 1; height: 6px; background: rgba(255, 255, 255, .1); border-radius: 3px; overflow: hidden; }
+.rk-prog > span > i { display: block; height: 100%; background: linear-gradient(90deg, var(--gold), #f3d98a); }
