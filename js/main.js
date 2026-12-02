@@ -673,7 +673,7 @@ window.addEventListener('pointermove', (e) => {
     return;
   }
   if (!drag) {
-    if (editTool === 'prop' && e.target === renderer.domElement && e.buttons === 0) {
+    if ((editTool === 'prop' || editTool === 'unprop') && e.target === renderer.domElement && e.buttons === 0) {
       const c = cellAt(e);
       if (c) { editDrag = { a: c, b: c }; showEditPreview(); editDrag = null; }
       return;
@@ -1536,6 +1536,7 @@ const TOOL_HINTS = {
   height: 'Висота: клікни всередині кімнати — її стіни отримають задану висоту. Або протягни по стінах.',
   gen: 'Згенерувати тут: тягни прямокутник від 8×8 — у ньому з\'явиться нова локація обраного типу.',
   stairs: 'Сходи: клікни по клітинці — з\'являться сходи, а на сусідньому поверсі — вихід з них.',
+  unprop: 'Прибрати предмети: клікни по предмету або протягни прямокутник — усі предмети в ньому зникнуть, а підлога й стіни лишаться. (Сходи прибирає 🧽 Гумка.)',
   prop: 'Предмет: клікни по клітинці, щоб поставити обране; протягни — заповнити область (паркан, ряд надгробків). Клік по предмету — прибрати його.',
   resize: 'Розмір карти: тягни прямокутник нових меж (можна й за межі столу) — карта розшириться або обріжеться.',
   reveal: 'Відкрити туман: тягни прямокутник — гравці побачать цю частину карти.',
@@ -1563,7 +1564,7 @@ editPreview.rotation.x = -Math.PI / 2;
 editPreview.renderOrder = 20;
 editPreview.visible = false;
 scene.add(editPreview);
-const TOOL_COLORS = { room: 0xffd54a, paint: 0x5fd0ff, erase: 0xff5a4a, door: 0xc98b2e, height: 0xb48cff, gen: 0x4cc45a, stairs: 0xffffff, resize: 0xff9a2e, reveal: 0x9fe3ff, hide: 0x223366, prop: 0xff7ad9 };
+const TOOL_COLORS = { room: 0xffd54a, paint: 0x5fd0ff, erase: 0xff5a4a, door: 0xc98b2e, height: 0xb48cff, gen: 0x4cc45a, stairs: 0xffffff, resize: 0xff9a2e, reveal: 0x9fe3ff, hide: 0x223366, prop: 0xff7ad9, unprop: 0xff9f43 };
 
 function cellAt(e) {
   setRay(e);
@@ -1706,6 +1707,12 @@ async function applyEdit(tool, r) {
     placeStairs(m, c.x0, c.y0, dir);
   } else if (tool === 'prop') {
     if (!placeProps(m, c)) return;
+  } else if (tool === 'unprop') {
+    const before = m.props.length;
+    m.props = m.props.filter((p) => p.type === 'stairs' || !inRect(p, c));
+    const n = before - m.props.length;
+    if (!n) return toast('Тут немає предметів', true);
+    toast(`Прибрано предметів: ${n}`);
   }
   await buildMap(false);
   save();
