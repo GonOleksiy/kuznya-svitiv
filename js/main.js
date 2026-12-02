@@ -3145,9 +3145,22 @@ function showTab(name) {
   $('#sidebar').scrollTop = 0;
   try { localStorage.setItem(TAB_KEY, name); } catch { /* нема сховища */ }
 }
+// 📱 На телефоні меню — нижня шторка: повторний дотик до вкладки або ▾ згортає її, лишаючи більше місця карті
+const isPhone = () => matchMedia('(max-width: 760px)').matches;
+function setSideMin(on) {
+  document.body.classList.toggle('side-min', on);
+  $('#side-toggle').firstChild.textContent = on ? '▴' : '▾';
+  $('#side-toggle span').textContent = on ? 'Меню' : 'Карта';
+}
+$('#side-toggle').addEventListener('click', (e) => { e.stopPropagation(); setSideMin(!document.body.classList.contains('side-min')); });
 $('#tabs').addEventListener('click', (e) => {
   const b = e.target.closest('button');
-  if (b) showTab(b.dataset.tab);
+  if (!b || !b.dataset.tab) return;
+  if (isPhone()) {
+    if (b.classList.contains('on') && !document.body.classList.contains('side-min')) return setSideMin(true);
+    setSideMin(false);
+  }
+  showTab(b.dataset.tab);
 });
 let startTab = 'map';
 try { startTab = localStorage.getItem(TAB_KEY) || 'map'; } catch { /* нема сховища */ }
@@ -3163,7 +3176,10 @@ function setDiceCollapsed(on) {
   try { localStorage.setItem(DICE_KEY, on ? '1' : ''); } catch { /* нема сховища */ }
 }
 $('#dice-toggle').addEventListener('click', () => setDiceCollapsed(!$('#dice-panel').classList.contains('collapsed')));
-try { setDiceCollapsed(localStorage.getItem(DICE_KEY) === '1'); } catch { /* нема сховища */ }
+try {
+  const v = localStorage.getItem(DICE_KEY);
+  setDiceCollapsed(v === '1' || matchMedia('(max-width: 760px)').matches); // на телефоні кубики спершу згорнуті
+} catch { /* нема сховища */ }
 
 /* ================= 🎵 Автомузика ================= */
 const music = new Music();
