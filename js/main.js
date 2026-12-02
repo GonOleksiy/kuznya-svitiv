@@ -706,7 +706,7 @@ window.addEventListener('pointerup', (e) => {
     const r = editRect();
     editDrag = null;
     editPreview.visible = false;
-    applyEdit(editTool, r);
+    editWithUndo(editTool, r);
     return;
   }
   if (drag) {
@@ -1633,6 +1633,60 @@ function autoWalls(m, keep = null) {
   }
 }
 
+/* ---------- ↶ Скасування правок редактора (Ctrl+Z / Ctrl+Y) ---------- */
+const undoStack = [];
+const redoStack = [];
+// Знімок поверхів і місць фігурок. Великі картинки-карти не копіюємо — беремо посилання
+function editSnap() {
+  const imgs = [];
+  const json = JSON.stringify({ levels: state.levels, tok: state.tokens.map((t) => [t.id, t.x, t.y, t.level ?? 0]) },
+    (k, v) => (k === 'image' && typeof v === 'string' && v.length > 2000 ? (imgs.push(v), `\u0000img${imgs.length - 1}`) : v));
+  return { json, imgs };
+}
+async function editWithUndo(tool, r) {
+  state.levels[viewLevel].map = state.map;
+  const before = editSnap();
+  await applyEdit(tool, r);
+  if (editSnap().json === before.json) return; // нічого не змінилось
+  undoStack.push(before);
+  if (undoStack.length > 40) undoStack.shift();
+  redoStack.length = 0;
+  updateUndoBtns();
+}
+async function restoreSnap(snap) {
+  const o = JSON.parse(snap.json, (k, v) => (typeof v === 'string' && v.startsWith('\u0000img') ? snap.imgs[+v.slice(4)] : v));
+  state.levels = o.levels;
+  viewLevel = clamp(viewLevel, 0, state.levels.length - 1);
+  if (net.role !== 'client') state.level = viewLevel;
+  state.map = state.levels[viewLevel].map;
+  for (const [id, x, y, l] of o.tok) {
+    const t = getToken(id);
+    if (t) Object.assign(t, { x, y, level: l });
+  }
+  await buildMap(false);
+  for (const t of state.tokens) if ((t.level ?? 0) === viewLevel) upsertTokenView(t);
+  syncMapForm();
+  fogRev++;
+  refreshFog();
+  save();
+}
+async function undoEdit(redo = false) {
+  const from = redo ? redoStack : undoStack, to = redo ? undoStack : redoStack;
+  if (!from.length) return toast(redo ? 'Нема чого повертати' : 'Нема чого скасовувати');
+  state.levels[viewLevel].map = state.map;
+  to.push(editSnap());
+  await restoreSnap(from.pop());
+  updateUndoBtns();
+  toast(redo ? '↷ Повернуто' : '↶ Скасовано');
+}
+function updateUndoBtns() {
+  $('#edit-undo').disabled = !undoStack.length;
+  $('#edit-redo').disabled = !redoStack.length;
+}
+$('#edit-undo').addEventListener('click', () => undoEdit(false));
+$('#edit-redo').addEventListener('click', () => undoEdit(true));
+updateUndoBtns();
+
 async function applyEdit(tool, r) {
   if (tool === 'resize') return resizeAll(r);
   if (tool === 'reveal' || tool === 'hide') return fogRect(r, tool === 'reveal');
@@ -2148,6 +2202,12 @@ document.querySelectorAll('#cam-bar button').forEach((b) => b.addEventListener('
 window.addEventListener('keydown', (e) => {
   if (e.target.closest('input, select, textarea')) return;
   const k = e.key.toLowerCase();
+  // Ctrl+Z / Ctrl+Y (і Ctrl+Shift+Z) — скасувати / повернути правку карти (працює й на кирилиці: я / н)
+  if ((e.ctrlKey || e.metaKey) && net.role !== 'client' && ['z', 'я', 'y', 'н'].includes(k)) {
+    e.preventDefault();
+    undoEdit(k === 'y' || k === 'н' || e.shiftKey);
+    return;
+  }
   if (e.key === 'Escape' && casting) { cancelCasting(); return; }
   if (e.key === 'Escape' && spellTokenId) { closeSpellPanel(); return; }
   if (e.key === 'Escape' && editTool) { setEditTool(editTool); return; }
