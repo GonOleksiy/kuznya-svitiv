@@ -440,3 +440,8 @@ body.cb-open { overflow: hidden; }
   .lib-grid, .maps-grid { max-height: none; }
   .edit-tools button { padding: 7px 2px 5px; }
 }
+
+/* ---------- 🌐 Мова ---------- */
+.brand { display: flex; align-items: center; gap: 8px; }
+.brand .lang-select { margin-left: auto; font: 12px "Segoe UI", system-ui, sans-serif; padding: 3px 4px; letter-spacing: 0; }
+#lang-slot .lang-select { width: 100%; }
