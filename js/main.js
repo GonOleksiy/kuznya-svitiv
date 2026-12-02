@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { generateMap, layoutToMap, T, WALKABLE, THEMES, KEY_COLORS } from './mapgen.js';
 import { CITY_KINDS, CITY_SIZE, RELIEFS } from './citygen.js';
 import { PROVIDERS, FREE_AIS, getEnabled, setEnabled, generateLayout, getApiKey, setApiKey, buildChatPrompt, parseLayoutText, askFreeText } from './ai.js';
@@ -201,6 +202,7 @@ function computeMap(m) {
 }
 
 async function buildMap(resetCamera) {
+  if (typeof selectPropObj === 'function') selectPropObj(null, true);
   state.levels[viewLevel].map = state.map;
   const m = state.map;
   board.props3d = state.props3d !== false;
@@ -217,6 +219,7 @@ async function buildMap(resetCamera) {
   }
   board.setWallHeight(state.wallHeight);
   board.setGridVisible(state.grid);
+  board.group.updateMatrixWorld(true);
   syncLevelTokens();
   renderLevels();
   for (const t of state.tokens.filter((o) => (o.level ?? 0) === viewLevel)) {
@@ -541,7 +544,28 @@ const getToken = (id) => state.tokens.find((t) => t.id === id);
 function tokenWorld(t) {
   const s = occ(t);
   const x = t.x + s / 2 - map.width / 2, z = t.y + s / 2 - map.height / 2;
-  return new THREE.Vector3(x, board.heightAt(x, z), z);
+  return new THREE.Vector3(x, surfaceY(x, z) + altOf(t), z);
+}
+function altOf(t) { return clamp(+t.alt || 0, 0, 500) / 5; } // 1 клітинка = 5 фт
+// На що можна вилізти: стіни (і дахи будинків по стінах), столи, ящики, бочки, вози…; дерева, вогні й стяги — ні
+var NO_CLIMB = new Set(['tree', 'bush', 'torch', 'banner', 'candles', 'lantern', 'flowers', 'mushroom', 'key', 'stairs', 'campfire', 'rug', 'cage']);
+var NO_CLIMB_RE = /tree|bush|torch|lantern|candle|banner|flag|fire|grass|flower|plant|chandelier|lamp|light|rug|carpet|key/;
+function climbable(o) {
+  const p = o.userData.prop;
+  if (!p || NO_CLIMB.has(p.type)) return false;
+  return !(p.type === 'obj' && NO_CLIMB_RE.test(p.m || ''));
+}
+var downRay = new THREE.Raycaster(), DOWN = new THREE.Vector3(0, -1, 0), rayFrom = new THREE.Vector3();
+function surfaceY(x, z) {
+  const ground = board.heightAt(x, z);
+  const objs = [];
+  if (board.wallMesh) objs.push(board.wallMesh);
+  for (const o of board.propObjects || []) if (o.visible !== false && climbable(o)) objs.push(o);
+  if (!objs.length) return ground;
+  board.group.updateMatrixWorld();
+  downRay.set(rayFrom.set(x, 80, z), DOWN);
+  const h = downRay.intersectObjects(objs, true)[0];
+  return h ? Math.max(ground, h.point.y) : ground;
 }
 
 function labelTexture(t) {
@@ -597,7 +621,18 @@ async function upsertTokenView(t) {
   label.position.y = hgt + 0.12;
   label.renderOrder = 10;
 
-  group.add(base, ring, sprite, label);
+  // Політ: тінь на землі й тонка лінія до неї
+  const fly = new THREE.Group();
+  const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.4 * s, 32), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false }));
+  shadow.rotation.x = -Math.PI / 2;
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(t.color), transparent: true, opacity: 0.6 }));
+  fly.add(shadow, stem);
+  const a = altOf(t);
+  fly.visible = a > 0.01;
+  shadow.position.y = -a + 0.02;
+  stem.scale.y = Math.max(0.01, a);
+  stem.position.y = -a / 2;
+  group.add(base, ring, sprite, label, fly);
   const target = tokenWorld(t);
   group.position.copy(target);
   tokenGroup.add(group);
@@ -721,6 +756,14 @@ stage.addEventListener('pointerdown', (e) => {
     return;
   }
   if (e.button !== 0) return;
+  if (editTool === 'move' && net.role !== 'client') {
+    if (gizmoSel && gizmo.axis) return; // тягнемо стрілку гізмо
+    const o = pickPropObj(e);
+    if (o) { e.stopPropagation(); selectPropObj(o); }
+    else selectPropObj(null);
+    return;
+  }
+  if (editTool === 'prop' && net.role !== 'client') propAim = aimProp(e);
   if (editTool && net.role !== 'client') {
     const c = cellAt(e);
     if (!c) return;
@@ -1127,6 +1170,7 @@ function renderTokenList() {
           <input class="hp" type="number" value="${t.hp}" title="Поточні HP" ${net.role === 'client' ? 'disabled' : ''}>/
           <input class="maxhp" type="number" min="0" value="${t.maxHp}" title="Макс. HP" ${net.role === 'client' ? 'disabled' : ''}>
           <span class="host-only"><button class="hp-btn" data-d="-1" title="−1 HP">−</button><button class="hp-btn" data-d="1" title="+1 HP">+</button></span>
+          <label class="ti-alt" title="Висота над поверхнею, фт — політ, левітація (PageUp / PageDown для вибраної фігурки)">🪽<input class="alt" type="number" step="5" min="0" max="500" value="${+t.alt || 0}" ${net.role === 'client' && !canMove(t) ? 'disabled' : ''}></label>
         </div>
         ${isRev() ? `<div class="ti-rev">${revBadge(t)}</div>` : ''}
         ${t.ai && net.role !== 'client' && !t.sheetId ? `<div class="ti-ai" title="Бойові дані для ШІ (у героя з аркуша беруться з аркуша)">
@@ -1193,6 +1237,7 @@ $('#token-list').addEventListener('click', async (e) => {
 $('#token-list').addEventListener('change', (e) => {
   const li = e.target.closest('li');
   const t = li && getToken(li.dataset.id);
+  if (t && e.target.classList.contains('alt')) return setAlt(t, +e.target.value || 0);
   if (!t || net.role === 'client') return;
   if (e.target.classList.contains('ti-owner')) { t.owner = e.target.value || null; save(); return; }
   const aiRow = e.target.closest('.ti-ai');
@@ -2063,7 +2108,8 @@ const TOOL_HINTS = {
   gen: 'Згенерувати тут: тягни прямокутник від 8×8 — у ньому з\'явиться нова локація обраного типу.',
   stairs: 'Сходи: клікни по клітинці — з\'являться сходи, а на сусідньому поверсі — вихід з них.',
   unprop: 'Прибрати предмети: клікни по предмету або протягни прямокутник — усі предмети в ньому зникнуть, а підлога й стіни лишаться. (Сходи прибирає 🧽 Гумка.)',
-  prop: 'Предмет: клікни по клітинці, щоб поставити обране; протягни — заповнити область (паркан, ряд надгробків). Клік по предмету — прибрати його.',
+  prop: 'Предмет: клікни — став точно туди, куди клікнув: на підлогу, на стіл чи полицю, а стяг, щит чи смолоскип — на стіну. Протягни — заповнити область (паркан, ряд надгробків). Потім ✋ «Рухати» — підсунути, покрутити, змінити розмір.',
+  move: 'Рухати: клікни по предмету — з\'являться стрілки, як у Blender. G — рухати, R — крутити (по всіх осях), S — розмір, Delete — видалити, Ctrl+D — копія, Esc — зняти вибір.',
   resize: 'Розмір карти: тягни прямокутник нових меж (можна й за межі столу) — карта розшириться або обріжеться.',
   reveal: 'Відкрити туман: тягни прямокутник — гравці побачать цю частину карти.',
   hide: 'Сховати в туман: тягни прямокутник — ця частина знову стане нерозвіданою.',
@@ -2076,9 +2122,11 @@ function setEditTool(tool) {
   $('#edit-hint').textContent = editTool ? TOOL_HINTS[editTool] : 'Обери інструмент. Права кнопка миші — рухати камеру, колесо — зум.';
   document.querySelectorAll('.edit-opt').forEach((el) => el.classList.toggle('hidden', !el.dataset.for.split(' ').includes(editTool)));
   syncWallsOpt();
-  renderer.domElement.style.cursor = editTool ? 'crosshair' : '';
+  renderer.domElement.style.cursor = editTool === 'move' ? 'pointer' : editTool ? 'crosshair' : '';
   $('#stage').classList.toggle('editing', !!editTool);
   if (!editTool) editPreview.visible = false;
+  if (editTool !== 'move' && typeof selectPropObj === 'function') selectPropObj(null, true);
+  if (editTool === 'move') showMoveInfo();
 }
 $('#edit-tools').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-tool]');
@@ -2091,7 +2139,7 @@ editPreview.rotation.x = -Math.PI / 2;
 editPreview.renderOrder = 20;
 editPreview.visible = false;
 scene.add(editPreview);
-const TOOL_COLORS = { room: 0xffd54a, paint: 0x5fd0ff, erase: 0xff5a4a, door: 0xc98b2e, height: 0xb48cff, gen: 0x4cc45a, stairs: 0xffffff, resize: 0xff9a2e, reveal: 0x9fe3ff, hide: 0x223366, prop: 0xff7ad9, unprop: 0xff9f43 };
+const TOOL_COLORS = { move: 0x5fd0ff, room: 0xffd54a, paint: 0x5fd0ff, erase: 0xff5a4a, door: 0xc98b2e, height: 0xb48cff, gen: 0x4cc45a, stairs: 0xffffff, resize: 0xff9a2e, reveal: 0x9fe3ff, hide: 0x223366, prop: 0xff7ad9, unprop: 0xff9f43 };
 
 function cellAt(e) {
   setRay(e);
@@ -2367,7 +2415,7 @@ function fillPropModels() {
   } else if (cat === 'basic') items = Object.entries(BASIC_PROPS).map(([k, l]) => [`t:${k}`, l]);
   else items = Object.entries(all).filter(([, c]) => c.cat === cat).map(([id, c]) => [`m:${id}`, c.label]);
   const prev = $('#edit-prop-model').value;
-  fillSelect($('#edit-prop-model'), items.length ? items : [['', kitsReady() ? 'Нічого не знайдено' : 'Моделі ще вантажаться…']]);
+  fillSelect($('#edit-prop-model'), items.length ? [['', '— обери предмет —'], ...items] : [['', kitsReady() ? 'Нічого не знайдено' : 'Моделі ще вантажаться…']]);
   if (items.some(([v]) => v === prev)) $('#edit-prop-model').value = prev;
 }
 $('#edit-prop-cat').addEventListener('change', () => { $('#edit-prop-q').value = ''; fillPropModels(); });
@@ -2402,15 +2450,13 @@ function makeProp(ch, x, y) {
 }
 function placeProps(m, c) {
   const ch = propChoice();
-  if (ch.kind === 'type' && !ch.type) return toast('Обери предмет у списку', true);
+  if (ch.kind === 'type' && !ch.type) { propAim = null; toast('Обери предмет у списку «Предмет»', true); return false; }
   const W = m.width, H = m.height;
   const solid = (x, y) => x < 0 || y < 0 || x >= W || y >= H || m.cells[y * W + x] === T.WALL || m.cells[y * W + x] === T.VOID;
   const single = c.x0 === c.x1 && c.y0 === c.y1;
-  // Клік по предмету — прибрати його (сходи прибираються гумкою)
-  if (single) {
-    const hit = m.props.find((p) => p.type !== 'stairs' && inRect(p, c));
-    if (hit) { m.props = m.props.filter((p) => p !== hit); return true; }
-  }
+  const aim = propAim;
+  propAim = null;
+  if (single && aim) return placeFree(m, ch, aim);
   let n = 0;
   const fits = (x, y) => {
     for (let j = 0; j < ch.h; j++) for (let i = 0; i < ch.w; i++) if (solid(x + i, y + j)) return false;
@@ -2432,6 +2478,202 @@ function placeProps(m, c) {
   if (!n) { toast('Тут немає місця — предмети ставляться на підлогу, траву чи стежку', true); return false; }
   return true;
 }
+
+/* ---------- Вільне розміщення: точно в точку кліку, на стіл, на стіну ---------- */
+var propAim = null;
+const WALL_ITEM = /banner|shield|wreath|keyring|torch|sign|flag|trophy|painting|mirror|wall|plaque|hanging/;
+const isWallItem = (ch) => (ch.kind === 'obj' ? WALL_ITEM.test(ch.id) : ['torch', 'banner', 'shelf', 'weapons'].includes(ch.type));
+const topOf = (o) => { let x = o; while (x && !(board.propObjects || []).includes(x)) x = x.parent; return x || null; };
+// Куди цілиться мишка: на верх предмета, на бік стіни чи на підлогу
+function aimProp(e) {
+  setRay(e);
+  const objs = [];
+  if (board.wallMesh) objs.push(board.wallMesh);
+  for (const o of board.propObjects || []) if (o.visible !== false) objs.push(o);
+  board.group.updateMatrixWorld();
+  const h = raycaster.intersectObjects(objs, true)[0];
+  const ground = new THREE.Vector3();
+  if (h) {
+    const n = h.face ? h.face.normal.clone() : new THREE.Vector3(0, 1, 0);
+    if (h.object !== board.wallMesh) n.transformDirection(h.object.matrixWorld);
+    if (n.y > 0.6) return { kind: 'top', p: h.point.clone() };
+    if (h.object === board.wallMesh && Math.abs(n.y) < 0.4) {
+      n.y = 0; n.normalize();
+      // нормаль стіни — по осі, до кімнати
+      if (Math.abs(n.x) > Math.abs(n.z)) n.set(Math.sign(n.x), 0, 0); else n.set(0, 0, Math.sign(n.z));
+      return { kind: 'wall', p: h.point.clone(), n };
+    }
+    // бік предмета — ставимо на підлогу під кліком
+  }
+  if (!rayGround(ground)) return null;
+  return { kind: 'floor', p: ground };
+}
+function placeFree(m, ch, aim) {
+  const W = m.width, H = m.height;
+  const size = ch.kind === 'obj' ? (getCatalog()[ch.id]?.size || [1, 1, 1]) : [0.8, 0.8, 1];
+  const depth = Math.min(size[0], size[1]) * 0.5;
+  const pt = aim.p.clone();
+  let fy = 0, r = null;
+  if (aim.kind === 'wall') {
+    if (isWallItem(ch)) {
+      pt.addScaledVector(aim.n, Math.max(0.04, depth * 0.6));
+      fy = Math.max(0, pt.y - board.heightAt(pt.x, pt.z) - size[2] * 0.5);
+    } else {
+      pt.addScaledVector(aim.n, Math.max(0.3, depth + 0.05)); // біля стіни, на підлозі
+      fy = 0;
+    }
+    r = [0, Math.atan2(aim.n.x, aim.n.z), 0];
+  } else if (aim.kind === 'top') {
+    fy = Math.max(0, pt.y - board.heightAt(pt.x, pt.z));
+  }
+  const fx = pt.x + W / 2, fz = pt.z + H / 2;
+  if (fx < 0 || fz < 0 || fx > W || fz > H) { toast('Це за межами карти', true); return false; }
+  const p = makeProp({ ...ch, w: 1, h: 1 }, clamp(Math.floor(fx), 0, W - 1), clamp(Math.floor(fz), 0, H - 1));
+  delete p.w; delete p.h;
+  p.fx = +fx.toFixed(3); p.fz = +fz.toFixed(3);
+  if (fy > 0.01) p.fy = +fy.toFixed(3);
+  if (r) p.r = r.map((v) => +v.toFixed(4));
+  else if (ch.rot) p.r = [0, -(ch.rot * Math.PI) / 2, 0];
+  if (p.type === 'obj') p.rot = 0;
+  m.props.push(p);
+  return true;
+}
+
+/* ---------- ✋ Рухати: гізмо як у Blender (рух / поворот / розмір) ---------- */
+var gizmo = new TransformControls(camera, renderer.domElement);
+gizmo.setSize(0.85);
+scene.add(gizmo);
+var gizmoSel = null; // { obj, ref, before }
+gizmo.addEventListener('dragging-changed', (e) => {
+  controls.enabled = !e.value;
+  if (!gizmoSel) return;
+  if (e.value) { state.levels[viewLevel].map = state.map; gizmoSel.before = editSnap(); }
+  else commitGizmo();
+});
+gizmo.addEventListener('objectChange', () => {
+  if (gizmoSel?.obj && gizmo.mode === 'translate') gizmoSel.obj.position.y = Math.max(board.heightAt(gizmoSel.obj.position.x, gizmoSel.obj.position.z) - 0.5, gizmoSel.obj.position.y);
+  showMoveInfo();
+});
+function pickPropObj(e) {
+  setRay(e);
+  board.group.updateMatrixWorld();
+  const hits = raycaster.intersectObjects((board.propObjects || []).filter((o) => o.visible !== false), true);
+  for (const h of hits) { const o = topOf(h.object); if (o?.userData.prop && o.userData.prop.type !== 'stairs') return o; }
+  return null;
+}
+function selectPropObj(o, silent) {
+  if (!gizmo) return;
+  if (!o) { gizmo.detach(); gizmoSel = null; if (!silent) showMoveInfo(); return; }
+  gizmoSel = { obj: o, ref: o.userData.prop };
+  gizmo.attach(o);
+  setGizmoMode(gizmo.mode || 'translate');
+  showMoveInfo();
+}
+function setGizmoMode(mode) {
+  gizmo.setMode(mode);
+  const snap = $('#mv-snap')?.checked;
+  gizmo.setTranslationSnap(snap ? 0.5 : null);
+  gizmo.setRotationSnap(snap ? Math.PI / 12 : null);
+  gizmo.setScaleSnap(snap ? 0.1 : null);
+  gizmo.setSpace(mode === 'translate' ? 'world' : 'local');
+  document.querySelectorAll('[data-mv]').forEach((b) => b.classList.toggle('on', b.dataset.mv === mode));
+}
+function showMoveInfo() {
+  const el = $('#mv-info');
+  if (!el) return;
+  if (!gizmoSel) { el.textContent = tr('Клікни по предмету на карті.'); return; }
+  const o = gizmoSel.obj, p = o.userData.prop, deg = (v) => Math.round((v * 180) / Math.PI);
+  const name = p.type === 'obj' ? (getCatalog()[p.m]?.label || p.m) : (BASIC_PROPS[p.type] || p.type);
+  el.textContent = `${tr(name)} · ${tr('висота')} ${(o.position.y - board.heightAt(o.position.x, o.position.z)).toFixed(2)} · ${tr('поворот')} ${deg(o.rotation.x)}° / ${deg(o.rotation.y)}° / ${deg(o.rotation.z)}° · ×${(o.scale.x / (o.userData.baseScale?.x || 1)).toFixed(2)}`;
+}
+// Знайти той самий предмет у даних карти (після перетворення згенерованої карти на свою об'єкти нові)
+function findProp(m, ref) {
+  return m.props.find((p) => p === ref) || m.props.find((p) => p.type === ref.type && p.x === ref.x && p.y === ref.y && (p.m || '') === (ref.m || '') && (p.fx ?? null) === (ref.fx ?? null) && (p.fz ?? null) === (ref.fz ?? null));
+}
+function pushUndo(before) {
+  if (!before || editSnap().json === before.json) return;
+  undoStack.push(before);
+  if (undoStack.length > 40) undoStack.shift();
+  redoStack.length = 0;
+  updateUndoBtns();
+}
+function writeObjToProp(o, p, m) {
+  const r3 = (v) => +v.toFixed(3);
+  p.fx = r3(o.position.x + m.width / 2);
+  p.fz = r3(o.position.z + m.height / 2);
+  const fy = o.position.y - board.heightAt(o.position.x, o.position.z);
+  if (Math.abs(fy) > 0.005) p.fy = r3(fy); else delete p.fy;
+  const r = [o.rotation.x, o.rotation.y, o.rotation.z].map((v) => +v.toFixed(4));
+  p.r = r;
+  const b = o.userData.baseScale || new THREE.Vector3(1, 1, 1);
+  const sc = [o.scale.x / b.x, o.scale.y / b.y, o.scale.z / b.z].map((v) => +clamp(v, 0.05, 20).toFixed(3));
+  if (sc.some((v) => Math.abs(v - 1) > 0.001)) p.sc = sc; else delete p.sc;
+  const w = p.w || 1, h = p.h || 1;
+  p.x = clamp(Math.round(p.fx - w / 2), 0, m.width - w);
+  p.y = clamp(Math.round(p.fz - h / 2), 0, m.height - h);
+  o.userData.cell = { x: Math.floor(p.fx), y: Math.floor(p.fz), w: 1, h: 1 };
+}
+function commitGizmo() {
+  if (!gizmoSel) return;
+  const m = materializeLevel(viewLevel);
+  if (!m) return;
+  const p = findProp(m, gizmoSel.ref);
+  if (!p) { toast('Не знайшов предмет у карті — спробуй ще раз', true); return; }
+  writeObjToProp(gizmoSel.obj, p, m);
+  gizmoSel.ref = p;
+  gizmoSel.obj.userData.prop = p;
+  pushUndo(gizmoSel.before);
+  gizmoSel.before = null;
+  fogRev++;
+  save();
+}
+async function moveAction(k) {
+  if (!gizmoSel) return toast('Спершу клікни по предмету', true);
+  const o = gizmoSel.obj;
+  if (['translate', 'rotate', 'scale'].includes(k)) return setGizmoMode(k);
+  state.levels[viewLevel].map = state.map;
+  const before = editSnap();
+  const m = materializeLevel(viewLevel);
+  if (!m) return;
+  const p = findProp(m, gizmoSel.ref);
+  if (!p) return;
+  if (k === 'flat') { o.rotation.set(0, o.rotation.y, 0); o.position.y = board.heightAt(o.position.x, o.position.z); writeObjToProp(o, p, m); }
+  else if (k === 'reset') { o.rotation.set(0, 0, 0); o.scale.copy(o.userData.baseScale || o.scale); writeObjToProp(o, p, m); delete p.r; }
+  else if (k === 'del' || k === 'dup') {
+    let np = null;
+    if (k === 'del') m.props = m.props.filter((x) => x !== p);
+    else {
+      writeObjToProp(o, p, m);
+      np = structuredClone(p);
+      np.fx = clamp(np.fx + 1, 0.2, m.width - 0.2);
+      np.x = clamp(np.x + 1, 0, m.width - (np.w || 1));
+      m.props.push(np);
+    }
+    pushUndo(before);
+    await buildMap(false);
+    if (np) { const no = (board.propObjects || []).find((x) => x.userData.prop === np); if (no) selectPropObj(no); }
+    save();
+    return;
+  }
+  pushUndo(before);
+  showMoveInfo();
+  fogRev++;
+  save();
+}
+function moveKey(e, k) {
+  const map1 = { g: 'translate', 'п': 'translate', r: 'rotate', 'к': 'rotate', s: 'scale', 'і': 'scale', 'ы': 'scale' };
+  if ((e.ctrlKey || e.metaKey) && (k === 'd' || k === 'в')) { e.preventDefault(); moveAction('dup'); return true; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return false;
+  if (map1[k]) { moveAction(map1[k]); return true; }
+  if (e.key === 'Delete' || e.key === 'Backspace') { moveAction('del'); return true; }
+  if (e.key === 'Escape') { selectPropObj(null); return true; }
+  return false;
+}
+document.querySelector('.mv-tools')?.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-mv]');
+  if (b) moveAction(b.dataset.mv);
+});
+$('#mv-snap')?.addEventListener('change', () => setGizmoMode(gizmo.mode));
 
 function placeStairs(m, x, y, dir) {
   const W = m.width;
@@ -2760,6 +3002,13 @@ window.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && net.role !== 'client' && ['z', 'я', 'y', 'н'].includes(k)) {
     e.preventDefault();
     undoEdit(k === 'y' || k === 'н' || e.shiftKey);
+    return;
+  }
+  if (editTool === 'move' && gizmoSel && moveKey(e, k)) return;
+  if ((e.key === 'PageUp' || e.key === 'PageDown') && selectedId) {
+    e.preventDefault();
+    const t = getToken(selectedId);
+    if (t) setAlt(t, (+t.alt || 0) + (e.key === 'PageUp' ? 5 : -5));
     return;
   }
   if (e.key === 'Escape' && casting) { cancelCasting(); return; }
@@ -3149,6 +3398,13 @@ spellPanel.addEventListener('keydown', (e) => e.stopPropagation());
 spellPanel.addEventListener('pointerdown', (e) => e.stopPropagation());
 
 // Зміни фігурки від гравця йдуть через майстра
+// Висота польоту фігурки (фт)
+function setAlt(t, ft) {
+  if (net.role === 'client' && !canMove(t)) return;
+  ft = clamp(Math.round(ft / 5) * 5, 0, 500);
+  if (net.role === 'client') return net.send({ t: 'tpatch', id: t.id, patch: { alt: ft } });
+  applyTokenPatch(t, { alt: ft });
+}
 function requestTokenPatch(t, patch, dropZones = false) {
   if (net.role === 'client') { net.send({ t: 'tpatch', id: t.id, patch, dropZones }); return; }
   applyTokenPatch(t, patch, dropZones);
@@ -3156,6 +3412,11 @@ function requestTokenPatch(t, patch, dropZones = false) {
 function applyTokenPatch(t, patch, dropZones) {
   if ('slotsUsed' in patch) t.slotsUsed = Array.isArray(patch.slotsUsed) ? patch.slotsUsed.map((v) => clamp(v | 0, 0, 9)) : [];
   if ('conc' in patch) t.conc = patch.conc ? String(patch.conc).slice(0, 60) : null;
+  if ('alt' in patch) {
+    const before = +t.alt || 0;
+    t.alt = clamp(Math.round((+patch.alt || 0) / 5) * 5, 0, 500);
+    if (t.alt !== before) { log(`🪽 ${esc(t.name)} ${t.alt ? `${t.alt > before ? 'злітає' : 'знижується'} на висоту ${t.alt} фт` : 'приземляється'}`, 'info'); upsertTokenView(t); }
+  }
   if ('rv' in patch) { t.rv = sanitizeRv(patch.rv); saveRvToSheet(t); }
   for (const k of ['od', 'or', 'mana']) if (k in patch) t[k] = Math.round(clamp(+patch[k] || 0, 0, revMax(t)[k]) * 10) / 10;
   if (patch.rvLog) log(`🔄 ${esc(t.name)}: ${esc(String(patch.rvLog).slice(0, 200))}`, 'info');
@@ -4131,3 +4392,4 @@ if (roomParam) {
   if ($('#net-name').value.trim()) joinRoom(roomParam);
   else { netStatus('Введи своє ім’я в грі й натисни «Увійти»'); $('#net-name').focus(); }
 }
+window.__dbg = { board, aimProp: (e) => aimProp(e), raycaster, setRay };

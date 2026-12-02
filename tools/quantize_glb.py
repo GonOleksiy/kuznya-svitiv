@@ -96,6 +96,7 @@ def quantize(path):
         if 'mesh' in n:
             n['scale'] = [x * scale for x in n.get('scale', [1, 1, 1])]
     j['accessors'], j['bufferViews'] = accs, views
+    j.pop('animations', None)  # анімації посилаються на старі accessors — нам вони не потрібні
     j['buffers'] = [{'byteLength': len(out)}]
     j.setdefault('extensionsUsed', []).append('KHR_mesh_quantization')
     j.setdefault('extensionsRequired', []).append('KHR_mesh_quantization')

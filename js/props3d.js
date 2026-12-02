@@ -46,7 +46,11 @@ export function loadPropModels() {
     const own = new GLTFLoader().loadAsync(MODELS_URL).then((gltf) => {
       const m = new Map();
       collect(gltf, m);
-      models = m;
+      // набори (kit_*.glb) могли довантажитись раніше — не затираємо їх
+      if (models) {
+        for (const [k, g] of m) { if (!models.has(k)) models.set(k, g); }
+        kitListeners.forEach((fn) => fn('props'));
+      } else models = m;
       return m.size > 0;
     }).catch((e) => {
       console.warn('3D-моделі не завантажились, лишаю прості фігури', e);
@@ -765,6 +769,17 @@ export function buildProps3D(map, parent, { maxLights = 10 } = {}) {
         o.position.z += dy * off;
       }
     }
+    // Вільне розміщення (інструмент ✋ «Рухати» чи клік на стіл / стіну): точна позиція, висота, поворот по всіх осях, розмір
+    o.userData.prop = p;
+    o.userData.baseScale = o.scale.clone();
+    if (p.fx != null && p.fz != null) {
+      o.position.x = p.fx - map.width / 2;
+      o.position.z = p.fz - map.height / 2;
+      o.userData.cell = { x: Math.floor(p.fx), y: Math.floor(p.fz), w: 1, h: 1 };
+    }
+    if (p.fy != null) o.position.y = p.fy;
+    if (Array.isArray(p.r)) o.rotation.set(+p.r[0] || 0, +p.r[1] || 0, +p.r[2] || 0);
+    if (Array.isArray(p.sc)) o.scale.set(o.scale.x * (+p.sc[0] || 1), o.scale.y * (+p.sc[1] || 1), o.scale.z * (+p.sc[2] || 1));
     // Вогонь світить (обмежуємо кількість ламп заради швидкості)
     if (o.userData.light && lights < maxLights) {
       const L = o.userData.light;
@@ -778,3 +793,4 @@ export function buildProps3D(map, parent, { maxLights = 10 } = {}) {
   parent.add(group);
   return group;
 }
+window.__p3 = { m: () => models, kitState, catalog: () => catalog };

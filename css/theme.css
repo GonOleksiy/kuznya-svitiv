@@ -438,7 +438,8 @@ input[type="range"] { accent-color: var(--tab); }
 #travel { position: absolute; inset: 0; z-index: 15; background: #2a1d12; overflow: hidden; animation: pageTurn .45s ease both; }
 #travel.hidden { display: none; }
 body.travel-on #cam-bar [data-view], body.travel-on #cam-bar [data-rot] { display: none; }
-#rules-btn.on { background: linear-gradient(180deg, #8a4fd0, #2e1250); color: #f4e2ff; box-shadow: 0 0 10px rgba(164, 110, 224, .7); }
+/* панель над картою в «Реверсі» повернута по відтінку на 245°, тож «помаранчеве» тут стає фіолетовим */
+#rules-btn.on { background: linear-gradient(180deg, #d0903f, #4e2a0c); color: #fff0dc; box-shadow: 0 0 10px rgba(224, 160, 90, .7); }
 #rules-btn.ro { opacity: .75; cursor: default; }
 #travel-btn.on { background: linear-gradient(180deg, var(--tab-hi, #7a5a2a), var(--tab-lo, #3a2a14)); color: #fff6dc; }
 .tv-map { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
@@ -557,7 +558,7 @@ body.rev-mode #sidebar, body.rev-mode #cam-bar, body.rev-mode #music-pop, body.r
 body.rev-mode #hint, body.rev-mode #toast, body.rev-mode #roll-toast, body.rev-mode #cb-modal, body.rev-mode #rv-panel,
 body.rev-mode .isel-menu, body.rev-mode #travel { filter: hue-rotate(245deg) saturate(1.15); }
 body.rev-mode #sidebar img, body.rev-mode #sidebar canvas, body.rev-mode #cb-modal img, body.rev-mode #cb-modal canvas,
-body.rev-mode #travel canvas, body.rev-mode #travel img, body.rev-mode .cb-card .gi, body.rev-mode #rules-btn { filter: saturate(.87) hue-rotate(-245deg); }
+body.rev-mode #travel canvas, body.rev-mode #travel img, body.rev-mode .cb-card .gi { filter: saturate(.87) hue-rotate(-245deg); }
 body.rev-mode #sidebar::before { box-shadow: inset 0 0 40px #8a4fd040; }
 
 /* Список фігурок: кнопки — окремим рядком унизу, щоб хітам вистачало місця */
@@ -587,3 +588,12 @@ body.rev-mode #sidebar::before { box-shadow: inset 0 0 40px #8a4fd040; }
 body.rev-mode #loc-bar { filter: hue-rotate(245deg) saturate(1.15); }
 body.rev-mode #loc-pop img { filter: saturate(.87) hue-rotate(-245deg); }
 @media (max-width: 760px) { #loc-bar { top: 50px; right: 6px; } }
+
+/* ✋ Рухати предмети */
+.mv-tools .row { gap: 4px; margin-bottom: 4px; }
+.mv-tools button { margin: 0; flex: 1; padding: 5px 4px; font-size: 12.5px; }
+.mv-tools button small { opacity: .6; font-size: 10px; }
+.mv-tools button.on { background: linear-gradient(180deg, var(--tab-hi, #7a5a2a), var(--tab-lo, #3a2a14)); color: #fff6dc; border-color: var(--tab); }
+/* 🪽 висота польоту фігурки */
+.ti-alt { display: inline-flex !important; flex-direction: row !important; align-items: center; gap: 2px; margin: 0 0 0 4px; font-size: 12px; }
+.ti-alt input { width: 46px !important; padding: 2px 3px; }
