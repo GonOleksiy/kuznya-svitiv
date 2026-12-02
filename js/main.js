@@ -18,6 +18,7 @@ import { SPELLS, SPELL, DMG_TYPES } from './spells.js';
 import { SpellFX, inShape } from './spellfx.js';
 import { sideOf, gap, bestAttack, critFormula, canSee, planMove, botPlan, aiPrompt, parsePlan } from './aiplayer.js';
 import { aiLangWord, tr } from './i18n.js';
+import { RULES, COST, revMax, revEnsure, revStartTurn, revRegen, revRest, spellCost, revBadge } from './reverse.js';
 import { Net, hashStr } from './net.js';
 import { FogLayer, computeVisible, emptyExplored, mergeExplored, setExploredRect } from './fog.js';
 
@@ -127,6 +128,7 @@ function defaultState() {
     grid: true,
     tokens: [],
     init: { order: [], turn: 0, round: 0 },
+    rules: 'srd', // 'reverse' — ОД, ОР і мана
     fog: { on: false, auto: true, radius: 12 },
     zones: [],
     musicMood: 'auto',
@@ -657,6 +659,7 @@ function selectToken(id) {
   renderTokenList();
   const t = id && getToken(id);
   $('#dice-who').textContent = t ? `кидає: ${t.name}` : '';
+  renderRev();
 }
 
 function focusToken(id) {
@@ -927,7 +930,7 @@ function placeToken(src) {
     level: viewLevel,
     x: 0, y: 0,
   };
-  for (const k of ['spells', 'spellDC', 'spellAtk', 'castMod', 'charLevel', 'slotsMax', 'pact', 'spellSrc']) if (src[k] != null) t[k] = structuredClone(src[k]);
+  for (const k of ['spells', 'spellDC', 'spellAtk', 'castMod', 'charLevel', 'slotsMax', 'pact', 'spellSrc', 'dexMod', 'intMod']) if (src[k] != null) t[k] = structuredClone(src[k]);
   const p = findFreeCell(occ(t));
   t.x = p.x; t.y = p.y;
   state.tokens.push(t);
@@ -1116,6 +1119,7 @@ function renderTokenList() {
           <input class="maxhp" type="number" min="0" value="${t.maxHp}" title="Макс. HP" ${net.role === 'client' ? 'disabled' : ''}>
           <span class="host-only"><button class="hp-btn" data-d="-1" title="−1 HP">−</button><button class="hp-btn" data-d="1" title="+1 HP">+</button></span>
         </div>
+        ${isRev() ? `<div class="ti-rev">${revBadge(t)}</div>` : ''}
         ${t.ai && net.role !== 'client' && !t.sheetId ? `<div class="ti-ai" title="Бойові дані для ШІ (у героя з аркуша беруться з аркуша)">
           КЗ <input class="ai-ac" type="number" value="${t.ac ?? 12}">
           <input class="ai-atk" value="${esc(t.atk?.name || tr(t.kind === 'monster' ? 'Атака' : 'Зброя'))}" title="Назва атаки">
@@ -1403,6 +1407,7 @@ async function aiTurn(t, auto) {
   try {
     if (t.hp <= 0) { log(t.kind === 'monster' ? `☠️ ${esc(t.name)} переможений — хід пропущено` : `🤖 ${esc(t.name)} лежить без тями — хід пропущено (кидки від смерті — за майстром)`, 'info'); return; }
     const P = await aiProfile(t);
+    if (isRev()) revEnsure(t);
     const world = aiWorld();
     const s = occ(t);
     const others = state.tokens.filter((o) => o.id !== t.id && (o.level ?? 0) === (t.level ?? 0) && o.hp > 0);
@@ -1410,7 +1415,7 @@ async function aiTurn(t, auto) {
     let plan = null;
     if (hasFreeAI()) {
       toast(`🤖 ${t.name} обмірковує хід…`);
-      const { system, user } = aiPrompt(world, t, s, P, others, { round: state.init.round || 1, lang: aiLangWord() });
+      const { system, user } = aiPrompt(world, t, s, P, others, { round: state.init.round || 1, lang: aiLangWord(), rev: isRev() ? { od: t.od, mana: t.mana } : null });
       const text = await Promise.race([askFreeText(system, user).catch(() => null), sleep(25000).then(() => null)]);
       plan = parsePlan(text, t, P, others);
     }
@@ -1425,18 +1430,39 @@ async function aiTurn(t, auto) {
     const mv = planMove(world, t, s, P, plan, foes);
     await walkToken(t, mv.path);
     if (plan.tactic === 'retreat') log(`↩️ ${esc(t.name)} відступає`, 'info');
-    else if (mv.dash) log(`🏃 ${esc(t.name)} біжить до ${esc(plan.target?.name || 'ворога')} (ривок — без атаки)`, 'info');
+    else if (mv.dash) {
+      if (isRev()) t.od = Math.max(0, t.od - COST.action);
+      log(`🏃 ${esc(t.name)} біжить до ${esc(plan.target?.name || 'ворога')} (ривок — без атаки${isRev() ? `, −${COST.action} ОД` : ''})`, 'info');
+    }
     else if (plan.tactic === 'hold') log(`🛡️ ${esc(t.name)} ${foes.length ? 'ухиляється й чекає' : 'не бачить ворогів'}`, 'info');
     else if (plan.tactic === 'spell' && plan.spell) {
-      log(`✨ <b>${esc(t.name)}</b> читає «${esc(plan.spell)}»${plan.target ? ` на ${esc(plan.target.name)}` : ''} — майстре, розіграй ефект (✨ біля персонажа)`, 'info');
+      const sp = isRev() && SPELLS.find((x) => x.name === plan.spell);
+      const c = sp && spellCost(sp, sp.level);
+      if (c) { t.mana = Math.max(0, t.mana - c.mana); t.od = Math.max(0, t.od - c.od); t.or = Math.max(0, t.or - c.or); }
+      log(`✨ <b>${esc(t.name)}</b> читає «${esc(plan.spell)}»${plan.target ? ` на ${esc(plan.target.name)}` : ''}${c ? ` (−${c.mana} мани)` : ''} — майстре, розіграй ефект (✨ біля персонажа)`, 'info');
     } else if (mv.act) {
       // Обрана ціль, а якщо до неї не дістати — будь-який ворог у досяжності
       const reachable = (o, a) => (a.ranged ? gap(t, s, o, occ(o)) <= 16 && canSee(world, t, s, o, occ(o)) : gap(t, s, o, occ(o)) <= 1);
       const pick = (o) => [plan.attack, bestAttack(P, plan.tactic === 'ranged'), bestAttack(P, false), bestAttack(P, true)].filter(Boolean).find((a) => reachable(o, a));
       let target = plan.target, a = target && pick(target);
       if (!a) for (const o of [...foes].sort((x, y) => x.hp - y.hp)) { a = pick(o); if (a) { target = o; break; } }
-      if (a) await aiAttack(t, a, target);
-      else log(`${esc(t.name)} не дістає до ворогів`, 'info');
+      if (a) {
+        await aiAttack(t, a, target);
+        if (isRev()) {
+          // Реверс: кожна атака — 8 ОД; поки вистачає — б'є ще (ту саму ціль або іншу в досяжності)
+          t.od = Math.max(0, t.od - COST.action);
+          while (t.od >= COST.action) {
+            let tg = target.hp > 0 ? target : null, aa = tg && pick(tg);
+            if (!aa) for (const o of foes.filter((x) => x.hp > 0).sort((x, y) => x.hp - y.hp)) { aa = pick(o); if (aa) { tg = o; break; } }
+            if (!aa) break;
+            t.od -= COST.action;
+            await sleep(600);
+            log(`⚡ ${esc(t.name)}: ОД ще є — атакує знову (лишилось ${t.od} ОД)`, 'info');
+            await aiAttack(t, aa, tg);
+          }
+          renderInit();
+        }
+      } else log(`${esc(t.name)} не дістає до ворогів`, 'info');
     }
   } finally {
     aiBusy = false;
@@ -1447,6 +1473,102 @@ async function aiTurn(t, auto) {
   }
 }
 
+/* ================= 🔄 Правила бою: класика або «Реверс» (ОД · ОР · мана) ================= */
+function isRev() { return state.rules === 'reverse'; }
+// Герої, поставлені на карту раніше, ще не мають СПР/ІНТ — беремо з їхніх аркушів
+async function fillSheetMods() {
+  if (net.role === 'client' || !state.tokens.some((t) => t.sheetId && t.dexMod == null)) return;
+  try {
+    const all = await sheetsAll();
+    for (const t of state.tokens.filter((o) => o.sheetId && o.dexMod == null)) {
+      const s = all.find((x) => x.id === t.sheetId);
+      if (!s) continue;
+      const d = computeSheet(s);
+      t.dexMod = d.m.dex; t.intMod = d.m.int;
+      if (isRev()) revRest(t);
+    }
+    renderInit();
+    save();
+  } catch { /* аркуші недоступні */ }
+}
+if (isRev()) setTimeout(fillSheetMods, 500);
+$('#rules-select').innerHTML = Object.entries(RULES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+$('#rules-select').addEventListener('change', (e) => {
+  if (net.role === 'client') return renderRev();
+  state.rules = e.target.value === 'reverse' ? 'reverse' : 'srd';
+  if (isRev()) { state.tokens.forEach(revEnsure); fillSheetMods(); }
+  log(`🔄 Правила бою: <b>${esc(RULES[state.rules])}</b>`, 'info');
+  renderInit();
+  renderSpellPanel();
+  save();
+});
+
+function renderRev() {
+  const box = $('#rev-box'), on = isRev(), sel = $('#rules-select');
+  if (sel.value !== (state.rules || 'srd')) sel.value = state.rules || 'srd';
+  sel.disabled = net.role === 'client';
+  box.classList.toggle('hidden', !on);
+  if (!on) return;
+  const cur = state.init.round ? getToken(state.init.order[state.init.turn]) : null;
+  const t = getToken(selectedId) || cur;
+  if (!t) { box.innerHTML = '<p class="note">Обери персонажа, щоб витрачати його ОД, ОР і ману. ОД і ОР відновлюються на початку його ходу, мана — щораунду.</p>'; return; }
+  const m = revEnsure(t), host = net.role !== 'client', mine = host || canMove(t);
+  const num = (k, v, lbl, attr = 'rb') => `<label>${lbl}<input type="number" data-${attr}="${k}" value="${v || 0}"></label>`;
+  box.innerHTML = `
+    <div class="rv-head"><b>${esc(t.name)}</b>${t === cur ? ' <small>— його хід</small>' : ''}${revBadge(t)}</div>
+    ${mine ? `<div class="rv-btns">
+      <button data-rv="act" title="Атака, заклинання, ривок, допомога, пошук…">⚔️ Дія −${COST.action} ОД</button>
+      <button data-rv="bonus" title="Швидка дія: удар другою рукою, зілля, бонусне заклинання">✨ Швидка −${COST.bonus} ОД</button>
+      <button data-rv="react" title="Дія в чужий хід: атака навздогін, «Щит»…">🛡️ Реакція −${COST.reaction} ОР</button>
+      <button data-rv="od-1" class="shrink" title="−1 ОД">−1</button><button data-rv="od+1" class="shrink" title="+1 ОД">+1</button>
+    </div>` : ''}
+    ${host ? `<div class="rv-pen"><span>Ефект на наступний хід:</span><input type="number" class="rv-n" min="1" max="30" value="4">
+      <button data-rv="penod" title="Наступного ходу в нього буде менше ОД">−ОД</button><button data-rv="penor" title="Наступного ходу в нього буде менше ОР">−ОР</button>
+      ${t.odPen || t.orPen ? `<small>чекає: ${t.odPen ? `−${t.odPen} ОД ` : ''}${t.orPen ? `−${t.orPen} ОР` : ''}</small>` : ''}</div>
+    <details class="rv-more"><summary>⚙️ Характеристики й спорядження</summary>
+      <div class="rv-grid">${t.sheetId ? '' : num('dexMod', t.dexMod, 'СПР', 'rf') + num('intMod', t.intMod, 'ІНТ', 'rf')}
+        ${num('od', t.rb?.od, 'ОД ±')}${num('or', t.rb?.or, 'ОР ±')}${num('mana', t.rb?.mana, 'Мана ±')}${num('regen', t.rb?.regen, 'Відн. ±')}</div>
+      <p class="note">${t.sheetId ? 'СПР та ІНТ беруться з аркуша героя.' : 'СПР та ІНТ — модифікатори характеристик.'} Бонуси — від спорядження чи ефектів. Разом: ОД ${m.od}, ОР ${m.or}, мана ${m.mana} (+${m.regen} за раунд).</p>
+      <button data-rv="rest">🌙 Відпочинок: усе повне</button>
+    </details>` : ''}`;
+}
+const revSpend = { act: ['od', COST.action, 'дія'], bonus: ['od', COST.bonus, 'швидка дія'], react: ['or', COST.reaction, 'реакція'], 'od-1': ['od', 1, ''], 'od+1': ['od', -1, ''] };
+$('#rev-box').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-rv]');
+  const t = getToken(selectedId) || (state.init.round ? getToken(state.init.order[state.init.turn]) : null);
+  if (!b || !t) return;
+  const k = b.dataset.rv, host = net.role !== 'client';
+  revEnsure(t);
+  if (revSpend[k]) {
+    const [f, n, what] = revSpend[k];
+    if (n > 0 && t[f] < n) return toast(`${t.name}: не вистачає ${f === 'od' ? 'ОД' : 'ОР'} (${t[f]})`, true);
+    const v = clamp(t[f] - n, 0, revMax(t)[f]);
+    if (what) log(`${f === 'or' ? '🛡️' : '⚔️'} ${esc(t.name)}: ${what} (−${n} ${f === 'od' ? 'ОД' : 'ОР'}, лишилось ${v})`, 'info');
+    return requestTokenPatch(t, { [f]: v });
+  }
+  if (!host) return;
+  if (k === 'penod' || k === 'penor') {
+    const n = clamp(parseInt($('#rev-box .rv-n').value, 10) || 1, 1, 30), f = k === 'penod' ? 'odPen' : 'orPen';
+    t[f] = (t[f] || 0) + n;
+    log(`⏬ ${esc(t.name)}: −${n} ${f === 'odPen' ? 'ОД' : 'ОР'} на наступний хід`, 'info');
+  }
+  if (k === 'rest') { revRest(t); log(`🌙 ${esc(t.name)} відпочиває: ОД, ОР і мана повні`, 'info'); }
+  renderInit();
+  save();
+});
+$('#rev-box').addEventListener('change', (e) => {
+  const t = getToken(selectedId) || (state.init.round ? getToken(state.init.order[state.init.turn]) : null);
+  if (!t || net.role === 'client') return;
+  const el = e.target, v = clamp(parseInt(el.value, 10) || 0, -50, 200);
+  if (el.dataset.rf) t[el.dataset.rf] = clamp(v, -5, 10);
+  else if (el.dataset.rb) t.rb = { ...(t.rb || {}), [el.dataset.rb]: v };
+  else return;
+  const m = revMax(t);
+  t.od = Math.min(t.od, m.od); t.or = Math.min(t.or, m.or); t.mana = Math.min(t.mana, m.mana);
+  renderInit();
+  save();
+});
+
 /* ================= Ініціатива ================= */
 function renderInit() {
   const { order, turn, round } = state.init;
@@ -1454,9 +1576,10 @@ function renderInit() {
   $('#init-list').innerHTML = order.map((id, i) => {
     const t = getToken(id);
     if (!t) return '';
-    return `<li data-id="${id}" class="${i === turn && round ? 'active' : ''}"><span class="score">${t.initRoll ?? '–'}</span> ${esc(t.name)}</li>`;
+    return `<li data-id="${id}" class="${i === turn && round ? 'active' : ''}"><span class="score">${t.initRoll ?? '–'}</span> ${esc(t.name)}${isRev() ? revBadge(t) : ''}</li>`;
   }).join('');
   renderTokenList();
+  renderRev();
 }
 $('#init-roll').addEventListener('click', () => {
   if (!state.tokens.length) return toast('Спершу додай персонажів на карту');
@@ -1468,6 +1591,7 @@ $('#init-roll').addEventListener('click', () => {
   }
   const sorted = [...state.tokens].sort((a, b) => b.initRoll - a.initRoll || (b.initBonus || 0) - (a.initBonus || 0));
   state.init = { order: sorted.map((t) => t.id), turn: 0, round: 1 };
+  if (isRev()) state.tokens.forEach(revRest);
   log(`⚔️ Ініціатива: ${lines.join(', ')}`);
   renderInit();
   const first = getToken(state.init.order[0]);
@@ -1484,8 +1608,13 @@ function nextTurn() {
     init.turn = 0;
     init.round++;
     log(`— Раунд ${init.round} —`, 'info');
+    if (isRev()) {
+      const got = state.tokens.map((o) => [o, revRegen(o)]).filter(([, g]) => g > 0);
+      if (got.length) log(`💧 Мана відновлюється: ${got.map(([o, g]) => `${esc(o.name)} +${g}`).join(', ')}`, 'info');
+    }
   }
   const t = getToken(init.order[init.turn]);
+  if (t && isRev()) revStartTurn(t);
   renderInit();
   if (t) { selectToken(t.id); focusToken(t.id); toast(`Хід: ${t.name}`); }
   save();
@@ -2620,7 +2749,7 @@ function syncSheetTokens(s) {
   for (const t of state.tokens.filter((o) => o.sheetId === s.id)) {
     const full = t.hp >= t.maxHp;
     Object.assign(t, { name: src.name, color: src.color, size: src.size, initBonus: src.initBonus, maxHp: src.maxHp, img: src.img, desc: src.desc });
-    for (const k of ['spells', 'spellDC', 'spellAtk', 'castMod', 'charLevel', 'slotsMax', 'pact', 'spellSrc']) t[k] = src[k] ?? null;
+    for (const k of ['spells', 'spellDC', 'spellAtk', 'castMod', 'charLevel', 'slotsMax', 'pact', 'spellSrc', 'dexMod', 'intMod']) t[k] = src[k] ?? null;
     t.hp = full ? src.maxHp : Math.min(t.hp, src.maxHp);
     upsertTokenView(t);
     n++;
@@ -2643,6 +2772,7 @@ function receiveHero(peerId, name, tok) {
     spells: Array.isArray(tok.spells) ? tok.spells.filter((id) => SPELL[id]).slice(0, 60) : null,
     spellDC: tok.spellDC != null ? clamp(tok.spellDC | 0, 1, 40) : null, spellAtk: tok.spellAtk != null ? clamp(tok.spellAtk | 0, -5, 25) : null,
     castMod: tok.castMod != null ? clamp(tok.castMod | 0, -5, 15) : null, charLevel: clamp(tok.charLevel | 0, 1, 20),
+    dexMod: clamp(tok.dexMod | 0, -5, 10), intMod: clamp(tok.intMod | 0, -5, 10),
     slotsMax: Array.isArray(tok.slotsMax) ? tok.slotsMax.slice(0, 9).map((v) => clamp(v | 0, 0, 9)) : null,
     pact: tok.pact ? { count: clamp(tok.pact.count | 0, 0, 4), level: clamp(tok.pact.level | 0, 1, 5) } : null,
     spellSrc: tok.spellSrc && typeof tok.spellSrc === 'object' ? Object.fromEntries(Object.entries(tok.spellSrc).filter(([id, v]) => SPELL[id] && Array.isArray(v)).slice(0, 60)
@@ -2766,7 +2896,7 @@ function renderSpellPanel() {
         : `<span>СЛ <b>${t.spellDC ?? 13}</b></span><span>Атака <b>${fmtMod(t.spellAtk ?? 5) || '+0'}</b></span>`}
       ${t.conc ? `<span class="sp-conc" title="Концентрація">🔁 ${esc(t.conc)} <button class="sp-drop" title="Перервати концентрацію">✖</button></span>` : ''}
     </div>
-    ${hasSlots(t) ? `<div class="sp-slots">${slots.map((s, i) => `<span title="${s.pact ? 'Комірки договору' : `Комірки ${s.level} рівня`}"><small>${s.level}</small>${Array.from({ length: s.max }, (_, j) => `<i class="${j < s.used ? 'used' : ''}" data-slot="${i}" data-j="${j}"></i>`).join('')}</span>`).join('')}
+    ${isRev() ? `<div class="sp-slots sp-rev">${revBadge(t)}<button class="sp-rest" title="Відпочинок: усе повне">🌙</button></div>` : hasSlots(t) ? `<div class="sp-slots">${slots.map((s, i) => `<span title="${s.pact ? 'Комірки договору' : `Комірки ${s.level} рівня`}"><small>${s.level}</small>${Array.from({ length: s.max }, (_, j) => `<i class="${j < s.used ? 'used' : ''}" data-slot="${i}" data-j="${j}"></i>`).join('')}</span>`).join('')}
       <button class="sp-rest" title="Довгий відпочинок: відновити всі комірки">🌙</button></div>` : ''}
     <div class="sp-tools"><input class="sp-q" placeholder="Пошук заклинання" value="${esc(spellQuery)}">
       ${host || !t.spells?.length ? `<label class="check"><input type="checkbox" class="sp-all" ${spellShowAll ? 'checked' : ''}> усі</label>` : ''}</div>
@@ -2777,7 +2907,9 @@ function renderSpellPanel() {
       const tag = f.dmg ? `<em style="color:#${(DMG_TYPES[f.type]?.color ?? 0xffffff).toString(16).padStart(6, '0')}">${f.dmg.replace(/d/g, 'к')}</em>` : f.heal ? '<em style="color:#5dff8a">лікує</em>' : '';
       return `<div class="sp-row ${open ? 'open' : ''}" data-id="${x.id}"><div class="sp-name">${esc(x.name)}${x.conc ? ' 🔁' : ''} ${tag}</div>
         ${open ? `<div class="sp-desc">${esc(x.desc)}<br><small>${esc(x.time)} · ${esc(x.range)} · ${esc(x.duration)}${t.spellSrc?.[x.id] ? ` · СЛ ${t.spellSrc[x.id][0]} · атака ${fmtMod(t.spellSrc[x.id][1]) || '+0'}` : ''}</small></div>
-          <div class="sp-cast">${x.level && avail.length > 0 ? `<select class="sp-slot">${avail.map((s) => `<option value="${s.pact ? 'p' : ''}${s.level}">${s.pact ? 'договір' : 'комірка'} ${s.level} рів.</option>`).join('')}</select>` : ''}
+          <div class="sp-cast">${isRev() ? (() => { const c0 = spellCost(x, x.level); const lv = x.level ? Array.from({ length: 10 - x.level }, (_, k) => x.level + k) : [0];
+            return `${x.level ? `<select class="sp-slot">${lv.map((l) => `<option value="${l}">${l} рів. — ${spellCost(x, l).mana} мани</option>`).join('')}</select>` : '<small>без мани</small>'}<small class="sp-odc">${c0.or ? `${c0.or} ОР` : `${c0.od} ОД`}</small>`; })()
+            : x.level && avail.length > 0 ? `<select class="sp-slot">${avail.map((s) => `<option value="${s.pact ? 'p' : ''}${s.level}">${s.pact ? 'договір' : 'комірка'} ${s.level} рів.</option>`).join('')}</select>` : ''}
           <button class="primary sp-go">🎯 ${f.shape === 'self' ? 'Створити' : 'Навести на карті'}</button></div>` : ''}</div>`;
     }).join('')}`).join('') || '<p class="note">Немає заклинань. Обери їх в аркуші героя (вкладка 📜 Герої) або постав галочку «усі».</p>'}</div>
     ${myZones.length ? `<div class="sp-zones">${myZones.map((z) => `<span>${esc(z.name)} <button data-zone="${z.id}" title="Прибрати ефект">✖</button></span>`).join('')}</div>` : ''}`;
@@ -2795,7 +2927,7 @@ spellPanel.addEventListener('click', (e) => {
     used[i] = (used[i] || 0) > j ? j : j + 1;
     return requestTokenPatch(t, { slotsUsed: used });
   }
-  if (e.target.closest('.sp-rest')) return requestTokenPatch(t, { slotsUsed: [], conc: null }, true);
+  if (e.target.closest('.sp-rest')) return requestTokenPatch(t, isRev() ? { rest: 1, conc: null } : { slotsUsed: [], conc: null }, true);
   if (e.target.closest('.sp-drop')) return requestTokenPatch(t, { conc: null }, true);
   const zb = e.target.closest('[data-zone]');
   if (zb) return removeZone(zb.dataset.zone);
@@ -2835,6 +2967,9 @@ function requestTokenPatch(t, patch, dropZones = false) {
 function applyTokenPatch(t, patch, dropZones) {
   if ('slotsUsed' in patch) t.slotsUsed = Array.isArray(patch.slotsUsed) ? patch.slotsUsed.map((v) => clamp(v | 0, 0, 9)) : [];
   if ('conc' in patch) t.conc = patch.conc ? String(patch.conc).slice(0, 60) : null;
+  for (const k of ['od', 'or', 'mana']) if (k in patch) t[k] = clamp(parseInt(patch[k], 10) || 0, 0, revMax(t)[k]);
+  if ('rest' in patch && isRev()) revRest(t);
+  renderInit();
   if (dropZones) state.zones = (state.zones || []).filter((z) => z.casterId !== t.id || !z.conc);
   renderSpellPanel();
   renderZones();
@@ -2933,7 +3068,15 @@ function performCast(req, fromName) {
 
   // Комірка заклинання
   let slotNote = '';
-  if (sp.level > 0 && hasSlots(t)) {
+  if (isRev()) {
+    // Реверс: мана за рівень і ОД (або ОР для реакції)
+    const c = spellCost(sp, slot);
+    revEnsure(t);
+    const short = [c.mana > t.mana && 'мани', c.od > t.od && 'ОД', c.or > t.or && 'ОР'].filter(Boolean);
+    if (short.length) slotNote = ` ⚠️ не вистачає ${short.join(', ')}`;
+    t.mana = Math.max(0, t.mana - c.mana); t.od = Math.max(0, t.od - c.od); t.or = Math.max(0, t.or - c.or);
+    slotNote += ` <small>(−${c.mana ? `${c.mana} мани, ` : ''}${c.or ? `${c.or} ОР` : `${c.od} ОД`})</small>`;
+  } else if (sp.level > 0 && hasSlots(t)) {
     const st = slotState(t);
     const usePact = t.pact && (req.pact || !t.slotsMax?.length);
     const idx = usePact ? (t.slotsMax?.length || 0) : slot - 1;

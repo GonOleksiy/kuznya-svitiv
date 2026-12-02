@@ -3,6 +3,7 @@ import {
   SRD_CREDIT, ABILITIES, AB, SKILLS, SPECIES, BACKGROUNDS, FEATS, FIGHTING_STYLES, ARMOR, WEAPONS,
   CLASSES, FULL_SLOTS, PACT_SLOTS, ASI_LEVELS,
 } from './srd.js';
+import { revFromSheet, revSummary } from './reverse.js';
 import { SPELL, SCHOOLS, DMG_TYPES, spellsForClass } from './spells.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -316,6 +317,7 @@ export function sheetToToken(s) {
   return {
     name: s.name || `${d.C.name}`, kind: 'hero', icon: CLASS_ICON[s.classId] || 'warrior', color: s.color || '#3d7bd9',
     size: d.size === 'Малий' ? 'small' : 'medium', maxHp: d.hp, initBonus: d.init, desc: s.desc || '', img: s.portrait || null, sheetId: s.id,
+    ...revFromSheet(d),
     ...(d.spells ? {
       spells: [...d.spells.cantripList, ...d.spells.preparedList], spellDC: d.spells.dc, spellAtk: d.spells.attack, castMod: d.spells.mod,
       charLevel: d.L, slotsMax: d.spells.slots.length ? d.spells.slots : null, pact: d.spells.pact, spellSrc,
@@ -525,6 +527,7 @@ function renderSheet() {
       <div class="rollable" ${roll(`1d20${sign(d.init)}`, 'Ініціатива')}><b>${sign(d.init)}</b><small>Ініціатива</small></div>
       <div><b>${d.speed}</b><small>Швидкість</small></div><div><b>+${d.pb}</b><small>Майстерність</small></div><div><b>${d.passive}</b><small>Пас. уважн.</small></div>
     </div>
+    ${(() => { const r = revSummary(d.m.dex, d.m.int); return `<div class="sh-rev" title="Правила «Реверс»: ОД = 12 + 2×СПР + ІНТ · ОР = 2 + ⌈(СПР + 2×ІНТ)/3⌉ · мана = 120 + 10×ІНТ, відновлення 6 + ІНТ за раунд"><span class="sh-rev-t">🔄 Реверс</span><div><b>${r.od}</b><small>ОД</small></div><div><b>${r.or}</b><small>ОР</small></div><div><b>${r.mana}</b><small>Мана</small></div><div><b>+${r.regen}</b><small>за раунд</small></div></div>`; })()}
     <div class="sh-abil">${ABILITIES.map((a) => `<div class="rollable" ${roll(`1d20${sign(d.m[a.id])}`, `Перевірка: ${a.name}`)}><small>${a.short}</small><b>${sign(d.m[a.id])}</b><span>${d.ab[a.id]}</span></div>`).join('')}</div>
     <div class="sh-cols">
       <div><h4>Рятівні кидки</h4>${d.saves.map((v) => `<div class="sh-line rollable ${v.prof ? 'p' : ''}" ${roll(`1d20${sign(v.value)}`, `Рятівний кидок: ${AB[v.id].name}`)}><i>${v.prof ? '●' : '○'}</i>${AB[v.id].name}<b>${sign(v.value)}</b></div>`).join('')}
