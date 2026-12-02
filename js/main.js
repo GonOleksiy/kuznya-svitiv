@@ -1528,7 +1528,8 @@ function renderRev() {
   const rb = $('#rules-btn');
   if (rb) {
     rb.classList.toggle('on', on);
-    rb.innerHTML = on ? '🔄 ' + tr('Реверс') : '⚔️ 5e';
+    rb.innerHTML = on ? '🔄' : '⚔️';
+    rb.title = tr(on ? 'Правила бою: «Реверс» (ОД · ОР · мана). Клік — класика 5e' : 'Правила бою: класика 5e. Клік — «Реверс» (ОД · ОР · мана)');
     rb.classList.toggle('ro', net.role === 'client');
   }
   box.classList.toggle('hidden', !on);
