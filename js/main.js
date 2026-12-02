@@ -4,6 +4,7 @@ import { generateMap, layoutToMap, T, WALKABLE, THEMES } from './mapgen.js';
 import { PROVIDERS, FREE_AIS, getEnabled, setEnabled, generateLayout, getApiKey, setApiKey, buildChatPrompt, parseLayoutText } from './ai.js';
 import { Board } from './board.js';
 import { loadPropModels } from './props3d.js';
+import { Music, MOODS, FLAVORS } from './music.js';
 import { MAP_STYLES, STYLE_LIGHT } from './maprender.js';
 import { ICONS, SIZES, KINDS, drawFigure, drawFromImage, drawLabel } from './tokens.js';
 import { rollFormula, describeRoll } from './dice.js';
@@ -125,6 +126,7 @@ function defaultState() {
     init: { order: [], turn: 0, round: 0 },
     fog: { on: false, auto: true, radius: 12 },
     zones: [],
+    musicMood: 'auto',
   };
 }
 let state = store.load() || defaultState();
@@ -1891,7 +1893,9 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && casting) { cancelCasting(); return; }
   if (e.key === 'Escape' && spellTokenId) { closeSpellPanel(); return; }
   if (e.key === 'Escape' && editTool) { setEditTool(editTool); return; }
-  if (k === 'q' || k === 'й') rotateView(-45);
+  if (e.key === 'Escape' && !$('#music-pop').classList.contains('hidden')) { toggleMusicPop(false); return; }
+  if (k === 'm' || k === 'ь') toggleMusicPop();
+  else if (k === 'q' || k === 'й') rotateView(-45);
   else if (k === 'e' || k === 'у') rotateView(45);
   else if (k === 't' || k === 'е') setView('top');
   else if (k === 'i' || k === 'ш') setView('iso');
@@ -2893,6 +2897,75 @@ function setDiceCollapsed(on) {
 }
 $('#dice-toggle').addEventListener('click', () => setDiceCollapsed(!$('#dice-panel').classList.contains('collapsed')));
 try { setDiceCollapsed(localStorage.getItem(DICE_KEY) === '1'); } catch { /* нема сховища */ }
+
+/* ================= 🎵 Автомузика ================= */
+const music = new Music();
+const MUSIC_KEY = 'kuznya-svitiv.music';
+let musicPrefs = { on: false, volume: 0.5 };
+try { musicPrefs = { ...musicPrefs, ...JSON.parse(localStorage.getItem(MUSIC_KEY) || '{}') }; } catch { /* нема сховища */ }
+music.setVolume(musicPrefs.volume);
+const saveMusicPrefs = () => { try { localStorage.setItem(MUSIC_KEY, JSON.stringify(musicPrefs)); } catch { /* нема сховища */ } };
+
+// Характер музики: стиль карти (якщо особливий), інакше тема локації
+function musicFlavor() {
+  const st = state.map.style;
+  if (st && st !== 'classic' && FLAVORS[st]) return st;
+  const th = map?.theme || state.map.theme;
+  return FLAVORS[th] ? th : 'dungeon';
+}
+function musicMood() {
+  const m = state.musicMood || 'auto';
+  if (m !== 'auto') return m;
+  return state.init?.round ? 'combat' : 'explore';
+}
+function syncMusic() {
+  music.setScene(musicFlavor(), musicMood());
+  $('#music-now').textContent = music.on ? `Грає: ${music.label}` : `Буде: ${music.label}`;
+  $('#music-btn').classList.toggle('on', music.on);
+}
+function setMusicOn(on) {
+  if (!music.setEnabled(on)) return toast('Браузер не підтримує Web Audio', true);
+  musicPrefs.on = on;
+  saveMusicPrefs();
+  $('#music-toggle').textContent = on ? '⏸ Вимкнути' : '▶ Увімкнути';
+  syncMusic();
+}
+function toggleMusicPop(show = $('#music-pop').classList.contains('hidden')) {
+  $('#music-pop').classList.toggle('hidden', !show);
+  if (show) renderMusicPop();
+}
+function renderMusicPop() {
+  const sel = $('#music-mood');
+  if (!sel.options.length) sel.innerHTML = Object.entries(MOODS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+  sel.value = state.musicMood || 'auto';
+  sel.disabled = net.role === 'client';
+  sel.title = sel.disabled ? 'Настрій обирає майстер' : '';
+  $('#music-vol').value = musicPrefs.volume;
+  syncMusic();
+}
+$('#music-btn').addEventListener('click', () => toggleMusicPop());
+$('#music-close').addEventListener('click', () => toggleMusicPop(false));
+$('#music-toggle').addEventListener('click', () => setMusicOn(!music.on));
+$('#music-vol').addEventListener('input', (e) => {
+  musicPrefs.volume = +e.target.value;
+  music.setVolume(musicPrefs.volume);
+  saveMusicPrefs();
+});
+$('#music-mood').addEventListener('change', (e) => {
+  if (net.role === 'client') return;
+  state.musicMood = MOODS[e.target.value] ? e.target.value : 'auto';
+  syncMusic();
+  save();
+});
+// Браузер дозволяє звук лише після дії користувача: якщо музика була увімкнена — вмикаємо з першим кліком
+if (musicPrefs.on) {
+  const resume = () => { window.removeEventListener('pointerdown', resume, true); if (musicPrefs.on && !music.on) setMusicOn(true); };
+  window.addEventListener('pointerdown', resume, true);
+}
+setInterval(() => {
+  syncMusic();
+  if (!$('#music-pop').classList.contains('hidden')) $('#music-mood').value = state.musicMood || 'auto';
+}, 1000);
 
 /* ================= Старт ================= */
 syncMapForm();

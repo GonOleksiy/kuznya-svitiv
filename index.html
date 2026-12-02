@@ -6,31 +6,32 @@
   <title>Кузня Світів</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&display=swap">
-  <link rel="stylesheet" href="css/style.css?v=202612020929">
+  <link rel="stylesheet" href="css/style.css?v=202612021000">
   <script type="importmap">
     {
       "imports": {
         "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
         "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
         "@anthropic-ai/sdk": "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.8.0/+esm",
-        "./js/ai.js": "./js/ai.js?v=202612020929",
-        "./js/art.js": "./js/art.js?v=202612020929",
-        "./js/charbuild.js": "./js/charbuild.js?v=202612020929",
-        "./js/board.js": "./js/board.js?v=202612020929",
-        "./js/dice.js": "./js/dice.js?v=202612020929",
-        "./js/fog.js": "./js/fog.js?v=202612020929",
-        "./js/library.js": "./js/library.js?v=202612020929",
-        "./js/main.js": "./js/main.js?v=202612020929",
-        "./js/mapgen.js": "./js/mapgen.js?v=202612020929",
-        "./js/maprender.js": "./js/maprender.js?v=202612020929",
-        "./js/net.js": "./js/net.js?v=202612020929",
-        "./js/props3d.js": "./js/props3d.js?v=202612020929",
-        "./js/spells.js": "./js/spells.js?v=202612020929",
-        "./js/spellfx.js": "./js/spellfx.js?v=202612020929",
-        "./js/srd.js": "./js/srd.js?v=202612020929",
-        "./js/storage.js": "./js/storage.js?v=202612020929",
-        "./js/tokens.js": "./js/tokens.js?v=202612020929",
-        "./js/translate.js": "./js/translate.js?v=202612020929"
+        "./js/ai.js": "./js/ai.js?v=202612021000",
+        "./js/art.js": "./js/art.js?v=202612021000",
+        "./js/charbuild.js": "./js/charbuild.js?v=202612021000",
+        "./js/board.js": "./js/board.js?v=202612021000",
+        "./js/dice.js": "./js/dice.js?v=202612021000",
+        "./js/fog.js": "./js/fog.js?v=202612021000",
+        "./js/library.js": "./js/library.js?v=202612021000",
+        "./js/main.js": "./js/main.js?v=202612021000",
+        "./js/mapgen.js": "./js/mapgen.js?v=202612021000",
+        "./js/maprender.js": "./js/maprender.js?v=202612021000",
+        "./js/music.js": "./js/music.js?v=202612021000",
+        "./js/net.js": "./js/net.js?v=202612021000",
+        "./js/props3d.js": "./js/props3d.js?v=202612021000",
+        "./js/spells.js": "./js/spells.js?v=202612021000",
+        "./js/spellfx.js": "./js/spellfx.js?v=202612021000",
+        "./js/srd.js": "./js/srd.js?v=202612021000",
+        "./js/storage.js": "./js/storage.js?v=202612021000",
+        "./js/tokens.js": "./js/tokens.js?v=202612021000",
+        "./js/translate.js": "./js/translate.js?v=202612021000"
       }
     }
   </script>
@@ -335,6 +336,15 @@
       <button data-rot="-45" title="Повернути (Q)">⟲</button>
       <button data-rot="45" title="Повернути (E)">⟳</button>
       <button data-view="fit" title="Вся карта (F)">⌖</button>
+      <button id="music-btn" title="Автомузика (M)">🎵</button>
+    </div>
+    <div id="music-pop" class="hidden">
+      <div class="mp-head"><b>🎵 Автомузика</b><button id="music-close" title="Закрити">✕</button></div>
+      <button id="music-toggle" class="primary">▶ Увімкнути</button>
+      <label>Гучність <input type="range" id="music-vol" min="0" max="1" step="0.01" value="0.5"></label>
+      <div id="music-now" class="mp-now"></div>
+      <label>Настрій <select id="music-mood"></select></label>
+      <p class="note">Музика складається наживо під локацію: тема й стиль карти задають лад, інструменти й звуки довкілля. У режимі «Авто» бій починається, щойно кинуто ініціативу. У грі по мережі настрій обирає майстер, а гучність — кожен сам.</p>
     </div>
     <div id="levels-bar"></div>
     <div id="hint">ЛКМ — крутити камеру · ПКМ — рухати · Колесо — зум · Q/E — поворот · Тягни фігурку мишкою · Del — видалити вибрану</div>
@@ -369,6 +379,6 @@
     <div id="toast"></div>
   </main>
 </div>
-<script type="module" src="./js/main.js?v=202612020929"></script>
+<script type="module" src="./js/main.js?v=202612021000"></script>
 </body>
 </html>
