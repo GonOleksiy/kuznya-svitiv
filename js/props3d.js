@@ -793,4 +793,3 @@ export function buildProps3D(map, parent, { maxLights = 10 } = {}) {
   parent.add(group);
   return group;
 }
-window.__p3 = { m: () => models, kitState, catalog: () => catalog };

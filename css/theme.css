@@ -585,7 +585,7 @@ body.rev-mode #sidebar::before { box-shadow: inset 0 0 40px #8a4fd040; }
 #loc-pop .lp-acts { display: flex; gap: 4px; }
 #loc-pop .lp-acts button { margin: 0; flex: 1; }
 #loc-pop .lp-acts [data-lp="world"] { flex: none; }
-body.rev-mode #loc-bar { filter: hue-rotate(245deg) saturate(1.15); }
+body.rev-mode #loc-bar, body.rev-mode #spell-panel { filter: hue-rotate(245deg) saturate(1.15); }
 body.rev-mode #loc-pop img { filter: saturate(.87) hue-rotate(-245deg); }
 @media (max-width: 760px) { #loc-bar { top: 50px; right: 6px; } }
 

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { generateMap, layoutToMap, T, WALKABLE, THEMES, KEY_COLORS } from './mapgen.js';
+import { generateMap, layoutToMap, castleLayout, T, WALKABLE, THEMES, KEY_COLORS } from './mapgen.js';
 import { CITY_KINDS, CITY_SIZE, RELIEFS } from './citygen.js';
 import { PROVIDERS, FREE_AIS, getEnabled, setEnabled, generateLayout, getApiKey, setApiKey, buildChatPrompt, parseLayoutText, askFreeText } from './ai.js';
 import { Board } from './board.js';
@@ -220,6 +220,7 @@ async function buildMap(resetCamera) {
   board.setWallHeight(state.wallHeight);
   board.setGridVisible(state.grid);
   board.group.updateMatrixWorld(true);
+  if (typeof ghostIllusionProps === 'function') ghostIllusionProps();
   syncLevelTokens();
   renderLevels();
   for (const t of state.tokens.filter((o) => (o.level ?? 0) === viewLevel)) {
@@ -569,7 +570,10 @@ function surfaceY(x, z) {
 }
 
 function labelTexture(t) {
-  const tex = new THREE.CanvasTexture(drawLabel(t));
+  // 🎭 Маскування: гравці бачать вигадане ім'я, майстер — обидва; ✨ ілюзію майстер бачить позначеною
+  const host = net.role !== 'client';
+  const shownName = t.disguise ? (host ? `${t.name} 🎭 ${t.disguise}` : t.disguise) : t.illusion && host ? `✨ ${t.name}` : t.name;
+  const tex = new THREE.CanvasTexture(drawLabel({ ...t, shownName }));
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -594,7 +598,8 @@ async function upsertTokenView(t) {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, alphaTest: 0.5 }));
+  const ghost = net.role !== 'client' ? (t.illusion || t.invis) : t.invis && canMove(t);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, alphaTest: 0.5, transparent: !!ghost, opacity: ghost ? 0.45 : 1 }));
   sprite.center.set(0.5, 0.03);
   const hgt = (t.img ? 1.8 : 1.45) * scale; // намальовані ШІ фігурки вищі й тонші — робимо їх більшими
   sprite.scale.set((hgt * canvas.width) / canvas.height, hgt, 1);
@@ -633,6 +638,7 @@ async function upsertTokenView(t) {
   stem.scale.y = Math.max(0.01, a);
   stem.position.y = -a / 2;
   group.add(base, ring, sprite, label, fly);
+  if (net.role === 'client' && t.invis && !canMove(t)) group.visible = false; // невидимого гравці не бачать
   const target = tokenWorld(t);
   group.position.copy(target);
   tokenGroup.add(group);
@@ -2098,7 +2104,7 @@ function syncWallsOpt() {
   $('#edit-walls').closest('label').classList.toggle('hidden', editTool !== 'paint' || +$('#edit-material').value !== T.FLOOR);
 }
 $('#edit-material').addEventListener('change', syncWallsOpt);
-fillSelect($('#edit-gen-theme'), Object.entries(THEMES));
+fillSelect($('#edit-gen-theme'), [...Object.entries(THEMES), ['castle', '🏰 Замок (мури, вежі, донжон)']]);
 const TOOL_HINTS = {
   paint: 'Пензель: обери матеріал і тягни прямокутник. Підлога з галочкою «Обнести стінами» — це кімната: стіни по краю, накладені кімнати з\'єднуються. Щоб стерти — 🧽 Гумка.',
   erase: 'Гумка: тягни прямокутник — усе в ньому зникне.',
@@ -2354,11 +2360,48 @@ async function applyEdit(tool, r) {
     if (!e.some((v) => v !== 0)) m.elev = null;
   } else if (tool === 'gen') {
     if (cw < 8 || ch < 8) return toast('Для генерації потрібна область щонайменше 8×8', true);
-    const sub = generateMap({ width: cw, height: ch, theme: $('#edit-gen-theme').value, seed: randomSeed() });
-    each((x, y, i) => { m.cells[i] = sub.cells[(y - c.y0) * sub.width + (x - c.x0)]; setH(m, i, 0); });
+    const wish = $('#edit-gen-ai').value.trim(), kind = $('#edit-gen-theme').value;
+    let sub, layout = null;
+    if (wish) {
+      // 🤖 ШІ-пензель: план лише для виділеної ділянки
+      const around = state.map.theme === 'city' || m.city ? 'місто' : THEMES[m.base || state.map.theme] || 'локація';
+      toast('🤖 ШІ малює ділянку…');
+      try {
+        ({ layout } = await generateLayout($('#ai-provider').value, {
+          description: `${wish}. Це ділянка ${cw}×${ch} клітинок усередині більшої карти (${around}) — заповни її всю, залиш прохід до країв ділянки, щоб туди можна було зайти.`,
+          width: cw, height: ch, withCreatures: false,
+        }, (s) => aiStatus(s, 'busy')));
+        aiStatus('');
+      } catch (err) { aiStatus(err.message || String(err), 'err'); return toast(`ШІ не впорався: ${err.message || err}`, true); }
+      sub = layoutToMap(layout, cw, ch);
+    } else if (kind === 'castle') {
+      if (cw < 14 || ch < 12) return toast('Для замку потрібна область щонайменше 14×12', true);
+      layout = castleLayout(cw, ch, randomSeed());
+      sub = layoutToMap(layout, cw, ch);
+    } else sub = generateMap({ width: cw, height: ch, theme: kind, seed: randomSeed() });
+    each((x, y, i) => { m.cells[i] = sub.cells[(y - c.y0) * sub.width + (x - c.x0)]; setH(m, i, 0); if (m.tone) m.tone[i] = 0; });
+    // Висоти мурів і веж із плану (wallH)
+    for (const a of layout?.areas || []) {
+      if (!a.wallH || a.type !== 'building') continue;
+      for (let y = a.y; y < a.y + a.h; y++) for (let x = a.x; x < a.x + a.w; x++) {
+        if (x < 0 || y < 0 || x >= cw || y >= ch) continue;
+        const edge = x === a.x || y === a.y || x === a.x + a.w - 1 || y === a.y + a.h - 1;
+        const i = (y + c.y0) * W + (x + c.x0);
+        if (edge && m.cells[i] === T.WALL) {
+          setH(m, i, Math.max(m.heights?.[i] || 0, a.wallH));
+          if (!wish && kind === 'castle') { m.tone ||= new Array(W * m.height).fill(0); m.tone[i] = a.wallH >= 2 ? 0x9a978f : 0xb0a58e; } // сірий камінь мурів
+        }
+      }
+    }
     m.props = m.props.filter((p) => !inRect(p, c));
     for (const p of sub.props) if (p.x < cw && p.y < ch) m.props.push({ ...p, x: p.x + c.x0, y: p.y + c.y0 });
+    if (layout?.areas?.length) {
+      m.layout ||= state.map.layout || { name: state.map.layout?.name || '', areas: [] };
+      m.layout.areas ||= [];
+      for (const a of layout.areas) if (a.label || a.notes) m.layout.areas.push({ ...a, x: (a.x | 0) + c.x0, y: (a.y | 0) + c.y0 });
+    }
     autoWalls(m);
+    log(`✨ Ділянка ${cw}×${ch} перебудована: ${esc(wish || (kind === 'castle' ? 'замок' : THEMES[kind] || kind))}`, 'info');
   } else if (tool === 'stairs') {
     const dir = $('#edit-stairs-dir').value;
     placeStairs(m, c.x0, c.y0, dir);
@@ -3480,6 +3523,12 @@ function clickCasting(e) {
   if (!sh.ok && net.role === 'client') return toast(`Задалеко: дальність ${casting.spell.range}`, true);
   if (!sh.ok) toast(`Поза дальністю (${casting.spell.range}) — майстрові можна`, false);
   const req = { tokenId: casting.tokenId, spellId: casting.spell.id, slot: casting.slot, pact: casting.pact, x: sh.x, z: sh.z, ox: sh.ox, oz: sh.oz, dir: sh.dir, targetId: sh.targetId };
+  const ask = MANIFEST[casting.spell.id]?.ask;
+  if (ask) {
+    const what = prompt(tr(ask), '');
+    if (what == null) return cancelCasting();
+    req.what = what.trim().slice(0, 60);
+  }
   cancelCasting();
   sendCast(req);
 }
@@ -3541,6 +3590,7 @@ function performCast(req, fromName) {
   if (sp.conc) {
     if (t.conc && t.conc !== sp.name) log(`🔁 ${esc(t.name)} втрачає концентрацію на «${esc(t.conc)}»`, 'info');
     state.zones = (state.zones || []).filter((z) => !(z.casterId === t.id && z.conc));
+    endConcSummons(t.id);
     t.conc = sp.name;
   }
 
@@ -3606,6 +3656,8 @@ function performCast(req, fromName) {
     (state.zones ||= []).push(z);
   }
 
+  manifest(sp, t, req, sh, targets, slot);
+
   // Ефект для всіх
   const fx = { ...sh, level, n: nShots, targets: (f.shape === 'self' ? [t] : targets.length ? targets : []).map((o) => { const w = tokenWorld(o); return { x: w.x, z: w.z }; }) };
   if (!fx.targets.length && !area) fx.targets = [{ x: sh.x, z: sh.z }];
@@ -3639,12 +3691,158 @@ $('#dice-log').addEventListener('click', (e) => {
   save();
 });
 
+/* ----- ✨ Заклинання, що створюють справжнє на карті -----
+   ілюзії (предмет чи істота: гравці бачать як справжнє, майстер — напівпрозорим із ✨), викликані істоти
+   (зникають, коли заклинач втрачає концентрацію), невидимість, маскування, телепорт, політ. */
+const MANIFEST = {
+  minorIllusion: { ask: 'Що зобразити? Предмет (напр. «ящик», «бочка», «стіна») або істоту (напр. «стражник»). Ілюзія нерухома, гравці вважають її справжньою.', illusion: true },
+  silentImage: { ask: 'Яку ілюзію створити? (предмет чи істоту — вона може рухатися)', illusion: true, conc: true },
+  majorImage: { ask: 'Яку ілюзію створити? (зі звуком і запахом)', illusion: true, conc: true },
+  disguiseSelf: { ask: 'Ким ти стаєш на вигляд? (напр. «старий жебрак», «стражник міста»)', disguise: true },
+  polymorph: { ask: 'На кого перетворити ціль? (напр. «ведмідь», «жаба»)', polymorph: true },
+  invisibility: { invis: true },
+  greaterInvisibility: { invis: true },
+  mistyStep: { teleport: 30 },
+  dimensionDoor: { teleport: 500 },
+  fly: { fly: 30 },
+  mageHand: { summon: { name: 'Рука мага', icon: 'hand', color: '#9fe3ff', size: 'tiny', hp: 1 } },
+  dancingLights: { summon: { name: 'Танцюючі вогники', icon: 'wisp', color: '#ffe27a', size: 'tiny', hp: 1 } },
+  spiritualWeapon: { summon: { name: 'Духовна зброя', icon: 'blade', color: '#ffd54a', size: 'small', hp: 1 } },
+  flamingSphere: { summon: { name: 'Палаюча сфера', icon: 'flame', color: '#ff7a2a', size: 'medium', hp: 1 } },
+  guardianOfFaith: { summon: { name: 'Вартовий віри', icon: 'guardian', color: '#ffe9a8', size: 'large', hp: 60 } },
+  conjureAnimals: { summon: { name: 'Дух-звір', icon: 'bear', color: '#86c25e', size: 'large', hp: 30 } },
+  animateObjects: { summon: { name: 'Ожилий предмет', icon: 'object', color: '#c8a27a', size: 'small', hp: 10, n: 4 } },
+};
+// Свої назви з опису: «стіна», «ящик» → предмет зі списку моделей; інакше — істота
+function illusionProp(what) {
+  const q = what.toLowerCase();
+  if (!q) return null;
+  const basic = Object.entries(BASIC_PROPS).find(([, l]) => q.includes(l.toLowerCase().split(' ')[0]) || l.toLowerCase().startsWith(q));
+  if (basic) return { kind: 'type', type: basic[0], rot: 0, w: 1, h: 1 };
+  const cat = Object.entries(getCatalog()).find(([, c]) => c.label.toLowerCase().includes(q) || q.includes(c.label.toLowerCase()));
+  if (cat) return { kind: 'obj', id: cat[0], rot: 0, ...footprint(cat[0], 0) };
+  if (/стін|стен|wall/.test(q)) return { kind: 'wall' };
+  return null;
+}
+function iconFor(what) {
+  const q = what.toLowerCase();
+  const pairs = [[/вовк|волк|wolf/, 'wolf'], [/ведмед|медв|bear|звір|звер/, 'bear'], [/павук|паук/, 'spider'], [/дракон/, 'dragon'], [/скелет/, 'skeleton'], [/зомбі|зомби/, 'zombie'],
+    [/привид|призрак|дух/, 'ghost'], [/гоблін|гоблин/, 'goblin'], [/огр/, 'ogre'], [/троль|тролль/, 'troll'], [/вампір|вампир/, 'vampire'], [/маг|чарів|волшеб/, 'wizard'],
+    [/жрец|жрець|монах/, 'cleric'], [/шляхт|корол|князь|дворян/, 'noble'], [/селян|жебрак|нищ|крестьян/, 'peasant'], [/стар/, 'elder'], [/ельф|эльф/, 'elf']];
+  return pairs.find(([re]) => re.test(q))?.[1] || 'warrior';
+}
+function cellOf(x, z) { return { x: clamp(Math.floor(x + map.width / 2), 0, map.width - 1), y: clamp(Math.floor(z + map.height / 2), 0, map.height - 1) }; }
+function spawnSummon(base, at, caster, sp, extra = {}) {
+  const t = {
+    id: uid(), name: base.name, kind: 'npc', icon: base.icon, color: base.color, size: base.size || 'medium',
+    hp: base.hp, maxHp: base.hp, initBonus: 0, desc: '', img: null, level: caster.level ?? 0, x: 0, y: 0,
+    summon: { by: caster.id, spell: sp.id, conc: !!sp.conc }, ...(caster.owner ? { owner: caster.owner } : {}), ...extra,
+  };
+  const p = findFreeCell(occ(t), at);
+  t.x = p.x; t.y = p.y;
+  state.tokens.push(t);
+  upsertTokenView(t);
+  return t;
+}
+function endConcSummons(casterId) {
+  const gone = state.tokens.filter((o) => o.summon?.by === casterId && o.summon.conc);
+  for (const o of gone) removeTokenView(o.id);
+  if (gone.length) {
+    state.tokens = state.tokens.filter((o) => !gone.includes(o));
+    log(`💨 Зникає: ${gone.map((o) => esc(o.name)).join(', ')}`, 'info');
+  }
+  // ілюзорні предмети з концентрацією теж зникають
+  for (const lv of state.levels) {
+    const m = lv.map;
+    if (m.props?.some((p) => p.ill?.by === casterId && p.ill.conc)) { m.props = m.props.filter((p) => !(p.ill?.by === casterId && p.ill.conc)); if (lv.map === state.map) buildMap(false); }
+  }
+  for (const c of state.tokens) if (c.disguiseBy === casterId && c.disguiseConc) { delete c.disguise; delete c.disguiseBy; upsertTokenView(c); }
+  for (const c of state.tokens) if (c.invisBy === casterId) { delete c.invis; delete c.invisBy; upsertTokenView(c); }
+}
+function manifest(sp, t, req, sh, targets, slot) {
+  const M = MANIFEST[sp.id];
+  if (!M) return;
+  const at = cellOf(sh.x, sh.z);
+  const what = String(req.what || '').trim();
+  if (M.illusion) {
+    if (!what) return;
+    const ch = illusionProp(what);
+    if (ch && ch.kind !== 'wall') {
+      const m = materializeLevel(t.level ?? 0);
+      if (!m) return;
+      const p = makeProp({ ...ch, w: 1, h: 1 }, at.x, at.y);
+      delete p.w; delete p.h;
+      p.fx = +(sh.x + map.width / 2).toFixed(3); p.fz = +(sh.z + map.height / 2).toFixed(3);
+      p.ill = { by: t.id, spell: sp.id, conc: !!sp.conc, what };
+      m.props.push(p);
+      if ((t.level ?? 0) === viewLevel) buildMap(false);
+      log(`✨ Ілюзія: <b>${esc(what)}</b> — гравці бачать це як справжнє (майстер — напівпрозорим). Прибрати — ✋ «Рухати» → 🗑 або 🧹.`, 'info');
+    } else if (ch?.kind === 'wall') {
+      const m = materializeLevel(t.level ?? 0);
+      if (!m) return;
+      const dx = Math.abs(sh.dir || 0) % Math.PI < Math.PI / 4 ? 1 : 0;
+      for (let k = -1; k <= 1; k++) {
+        const p = makeProp({ kind: 'type', type: 'rubble', rot: 0, w: 1, h: 1 }, clamp(at.x + k * dx, 0, m.width - 1), clamp(at.y + k * (1 - dx), 0, m.height - 1));
+        p.ill = { by: t.id, spell: sp.id, conc: !!sp.conc, what };
+        m.props.push(p);
+      }
+      if ((t.level ?? 0) === viewLevel) buildMap(false);
+      log(`✨ Ілюзорна стіна: <b>${esc(what)}</b>`, 'info');
+    } else {
+      const s = spawnSummon({ name: what, icon: iconFor(what), color: '#b48cff', size: 'medium', hp: 1 }, at, t, { ...sp, conc: !!sp.conc }, { illusion: true, kind: 'npc' });
+      log(`✨ Ілюзія істоти: <b>${esc(s.name)}</b> — гравці бачать її як справжню`, 'info');
+    }
+    return;
+  }
+  if (M.disguise || M.polymorph) {
+    const who = M.disguise ? t : targets[0];
+    if (!who || !what) return;
+    who.disguise = what; who.disguiseBy = t.id; who.disguiseConc = !!sp.conc;
+    if (M.polymorph) who.icon = iconFor(what);
+    upsertTokenView(who);
+    log(`🎭 ${esc(who.name)} тепер виглядає як «${esc(what)}»${M.polymorph ? ' (перевтілення)' : ''}`, 'info');
+    return;
+  }
+  if (M.invis) {
+    for (const o of targets) { o.invis = true; o.invisBy = t.id; upsertTokenView(o); }
+    if (targets.length) log(`🫥 Невидимі: ${targets.map((o) => esc(o.name)).join(', ')} — гравці їх не бачать (майстер — напівпрозорими)`, 'info');
+    return;
+  }
+  if (M.teleport) {
+    const p = findFreeCell(occ(t), at);
+    t.x = p.x; t.y = p.y;
+    const v = views.get(t.id);
+    if (v) { v.target.copy(tokenWorld(t)); v.group.position.copy(v.target); }
+    if (net.role === 'host') net.broadcast({ t: 'move', id: t.id, x: t.x, y: t.y });
+    log(`🌀 ${esc(t.name)} переноситься`, 'info');
+    return;
+  }
+  if (M.fly) {
+    for (const o of targets.length ? targets : [t]) applyTokenPatch(o, { alt: Math.max(+o.alt || 0, M.fly) });
+    return;
+  }
+  if (M.summon) {
+    const n = (M.summon.n || 1) + (sp.id === 'animateObjects' ? Math.max(0, slot - sp.level) * 2 : 0);
+    const made = [];
+    for (let i = 0; i < n; i++) made.push(spawnSummon(M.summon, at, t, sp));
+    log(`🪄 ${esc(t.name)} викликає: <b>${esc(M.summon.name)}</b>${n > 1 ? ` ×${n}` : ''} — фігурку можна рухати${sp.conc ? '; зникне, коли концентрація спаде' : ''}`, 'info');
+  }
+}
+// Ілюзорні предмети майстер бачить напівпрозорими
+function ghostIllusionProps() {
+  if (net.role === 'client') return;
+  for (const o of board.propObjects || []) {
+    if (!o.userData.prop?.ill) continue;
+    o.traverse((x) => { if (x.isMesh) { x.material = x.material.clone(); x.material.userData = {}; x.material.transparent = true; x.material.opacity = 0.45; x.material.depthWrite = false; } });
+  }
+}
+
 /* ----- Тривалі ділянки ----- */
 function removeZone(id) {
   if (net.role === 'client') return net.send({ t: 'zone-del', id });
   const z = (state.zones || []).find((o) => o.id === id);
   state.zones = (state.zones || []).filter((o) => o.id !== id);
-  if (z?.conc) { const c = getToken(z.casterId); if (c && !state.zones.some((o) => o.casterId === c.id && o.conc)) c.conc = null; }
+  if (z?.conc) { const c = getToken(z.casterId); if (c && !state.zones.some((o) => o.casterId === c.id && o.conc)) { c.conc = null; endConcSummons(c.id); } }
   renderZones();
   renderSpellPanel();
   save();
@@ -4392,4 +4590,3 @@ if (roomParam) {
   if ($('#net-name').value.trim()) joinRoom(roomParam);
   else { netStatus('Введи своє ім’я в грі й натисни «Увійти»'); $('#net-name').focus(); }
 }
-window.__dbg = { board, aimProp: (e) => aimProp(e), raycaster, setRay };

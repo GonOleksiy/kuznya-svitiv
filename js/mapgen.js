@@ -216,6 +216,45 @@ export const PROP_TYPES = [
 ];
 const PROP_SET = new Set(PROP_TYPES);
 
+/* ---------------- 🏰 Замок для ділянки (без ШІ) ----------------
+   Мури по краю з вежами в кутах, брама знизу, донжон у глибині двору, казарма й кузня біля мурів.
+   wallH — висоти стін окремих частин (у клітинках), щоб мури й вежі були вищими за будинки. */
+export function castleLayout(w, h, seed = 'castle') {
+  const r = makeRng(String(seed));
+  const T5 = Math.max(3, Math.min(5, Math.floor(Math.min(w, h) / 4)));
+  const areas = [{ type: 'grass', x: 0, y: 0, w, h }];
+  const ox = 1, oy = 1, ow = w - 2, oh = h - 2;
+  areas.push({ type: 'building', x: ox, y: oy, w: ow, h: oh, label: 'Двір замку', wallH: 2 });
+  areas.push({ type: 'path', x: ox + 1, y: oy + 1, w: ow - 2, h: oh - 2 });
+  const towers = [[ox, oy], [ox + ow - T5, oy], [ox, oy + oh - T5], [ox + ow - T5, oy + oh - T5]];
+  for (const [x, y] of towers) areas.push({ type: 'building', x, y, w: T5, h: T5, label: 'Вежа', wallH: 2.8 });
+  const kw = Math.max(5, Math.round(ow * 0.4)), kh = Math.max(4, Math.round(oh * 0.35));
+  const kx = ox + ((ow - kw) >> 1), ky = oy + T5 + 1;
+  areas.push({ type: 'building', x: kx, y: ky, w: kw, h: kh, label: 'Донжон', wallH: 2.4 });
+  const gx = ox + (ow >> 1);
+  const doors = [{ x: gx, y: oy + oh - 1 }, { x: kx + (kw >> 1), y: ky + kh - 1 }];
+  areas.push({ type: 'path', x: gx, y: ky + kh, w: 1, h: Math.max(1, oy + oh - 1 - (ky + kh)) });
+  const props = [];
+  // Казарма й кузня вздовж бічних мурів, якщо є місце
+  const side = Math.max(4, Math.min(6, Math.floor((ow - kw) / 2) - 1));
+  if (oh - T5 * 2 >= 5 && side >= 4) {
+    const by = oy + T5 + 1, bh = Math.max(4, Math.min(oh - T5 * 2 - 1, 6));
+    areas.push({ type: 'building', x: ox + 1, y: by, w: side, h: bh, label: 'Казарма', wallH: 1.4 });
+    doors.push({ x: ox + side, y: by + (bh >> 1) });
+    props.push({ type: 'bed', x: ox + 2, y: by + 1 }, { type: 'weapons', x: ox + 2, y: by + bh - 2 });
+    areas.push({ type: 'building', x: ox + ow - 1 - side, y: by, w: side, h: bh, label: 'Кузня', wallH: 1.4 });
+    doors.push({ x: ox + ow - 1 - side, y: by + (bh >> 1) });
+    props.push({ type: 'anvil', x: ox + ow - side + 1, y: by + 1 }, { type: 'barrel', x: ox + ow - 3, y: by + bh - 2 });
+  }
+  for (const [x, y] of towers) doors.push({ x: x === ox ? x + T5 - 1 : x, y: y + (T5 >> 1) });
+  // Тронна зала в донжоні, колодязь і стяги у дворі
+  props.push({ type: 'altar', x: kx + (kw >> 1), y: ky + 1 }, { type: 'rug', x: kx + (kw >> 1), y: ky + 2, w: 1, h: Math.max(1, kh - 4) },
+    { type: 'banner', x: kx + 1, y: ky + 1 }, { type: 'banner', x: kx + kw - 2, y: ky + 1 }, { type: 'torch', x: kx + 1, y: ky + kh - 2 }, { type: 'torch', x: kx + kw - 2, y: ky + kh - 2 });
+  const cy = oy + oh - 3;
+  props.push({ type: 'well', x: gx + 2 + r.int(0, 2), y: cy - 1 }, { type: 'cart', x: gx - 4, y: cy - 1 }, { type: 'crate', x: gx - 2, y: cy }, { type: 'barrel', x: gx + 4, y: cy });
+  return { name: 'Замок', style: 'dungeon', outside: 'grass', areas, doors, props };
+}
+
 export function layoutToMap(layout, width, height) {
   const w = clamp(Math.round(width) || 20, 8, 80);
   const h = clamp(Math.round(height) || 20, 8, 80);

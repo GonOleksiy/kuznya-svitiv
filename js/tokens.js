@@ -21,6 +21,13 @@ export const ICONS = [
   { id: 'wolf', emoji: '🐺', label: 'Вовк', body: false },
   { id: 'spider', emoji: '🕷️', label: 'Павук', body: false },
   { id: 'dragon', emoji: '🐉', label: 'Дракон', body: false },
+  { id: 'bear', emoji: '🐻', label: 'Ведмідь / звір', body: false },
+  { id: 'hand', emoji: '🖐️', label: 'Примарна рука', body: false },
+  { id: 'wisp', emoji: '✨', label: 'Вогник / дух', body: false },
+  { id: 'blade', emoji: '🗡️', label: 'Летюча зброя', body: false },
+  { id: 'flame', emoji: '🔥', label: 'Вогонь', body: false },
+  { id: 'guardian', emoji: '🛡️', label: 'Вартовий', body: false },
+  { id: 'object', emoji: '📦', label: 'Предмет', body: false },
 ];
 const ICON_BY_ID = Object.fromEntries(ICONS.map((i) => [i.id, i]));
 
@@ -112,7 +119,7 @@ export function drawLabel(t) {
   x.font = 'bold 34px "Segoe UI", system-ui, sans-serif';
   x.textAlign = 'center';
   x.textBaseline = 'middle';
-  const name = t.name || '???';
+  const name = t.shownName || t.name || '???';
   const tw = Math.min(310, x.measureText(name).width + 28);
   x.fillStyle = 'rgba(15,12,20,0.8)';
   x.beginPath(); x.roundRect(160 - tw / 2, 4, tw, 46, 14); x.fill();
