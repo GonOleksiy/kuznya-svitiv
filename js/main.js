@@ -3900,6 +3900,32 @@ travel = createTravel({
     renderInit();
   },
   onMode() { syncMusic(); },
+  // 🚪 Увійти в місце з мапи світу: генеруємо його на сцені (те саме місце — те саме зерно)
+  async enterPlace(m, bk) {
+    if (!confirm(tr(`Згенерувати «${m.name}» на сцені? Поточна карта цього поверху зміниться (збережи її в бібліотеку, якщо потрібна).`))) return;
+    const style = { snow: 'frozen', desert: 'desert', swamp: 'swamp', wood: 'elven' }[bk] || 'classic';
+    const seed = `${m.name}-${m.id}`;
+    const cityKind = ['capital', 'city', 'town', 'village'].includes(m.kind) ? m.kind : { '🏰': 'city', '🏘️': 'village' }[m.icon];
+    travel.setMode(false);
+    if (cityKind) {
+      const [w, h] = CITY_SIZE[cityKind];
+      state.map = { theme: 'city', width: w, height: h, seed, image: null, style, city: { kind: cityKind, walls: ['city', 'capital'].includes(cityKind), river: !!m.river, relief: bk === 'hills' ? 'hills' : 'flat' } };
+    } else {
+      const theme = { '🍺': 'tavern', '🕳️': 'cave', '🐉': 'cave', '🏚️': 'dungeon', '⛩️': 'dungeon', '🗿': 'forest', '⛺': 'forest', '🌲': 'forest', '⛰️': 'cave' }[m.icon]
+        || (m.kind === 'cave' ? 'cave' : m.kind === 'ruins' ? 'dungeon' : ['mount', 'hills'].includes(bk) ? 'cave' : 'forest');
+      const [w, h] = { tavern: [24, 18], forest: [40, 28], cave: [36, 26], dungeon: [36, 24] }[theme];
+      state.map = { theme, width: w, height: h, seed, image: null, style };
+    }
+    resetFog();
+    toast(`🚪 ${m.name}…`);
+    await new Promise((r) => setTimeout(r, 30));
+    await buildMap(true);
+    if (state.map.theme === 'city') { map.cityName = m.name; cityLayout(); renderLore(); renderCityInfo(); }
+    relocateTokens();
+    syncMapForm();
+    log(`🚪 Загін прибуває: <b>${esc(m.name)}</b>${state.map.theme === 'city' ? '' : ` (${esc(THEMES[state.map.theme] || '')})`}`, 'info');
+    save();
+  },
 });
 travel.sync();
 if (net.role !== 'client' && state.travel?.mode) travel.setMode(true);

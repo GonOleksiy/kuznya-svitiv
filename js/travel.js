@@ -1,3 +1,4 @@
+import { tr } from './i18n.js';
 // 🧭 Режим подорожі: день і час, голод і спрага героїв, запаси, мапа світу з мітками, зонами й маршрутом.
 // Дані — у state.travel (синхронізується з гравцями як частина сцени); змінює їх лише майстер.
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -70,6 +71,40 @@ export function needPenalty(T, id) {
   const n = T?.needs?.[id];
   if (!n) return 0;
   return (n.h >= 60 ? 1 : 0) + (n.h >= 85 ? 2 : 0) + (n.t >= 60 ? 1 : 0) + (n.t >= 85 ? 2 : 0);
+}
+
+
+// Назви місць: «Білоград», «Вовчий Брід», «Руїни Старої Вежі»…
+const NA = ['Біло', 'Чорно', 'Зелено', 'Старо', 'Ново', 'Ясно', 'Тихо', 'Вовче', 'Орло', 'Сиво', 'Липо', 'Дубо', 'Злато', 'Вітро', 'Медо', 'Туро', 'Соколо', 'Срібно', 'Яро', 'Гордо', 'Вишне', 'Кам\'яно', 'Мохо', 'Ворон'];
+const NB = ['град', 'поле', 'брід', 'гора', 'став', 'гай', 'бір', 'діл', 'вежа', 'долина', 'пристань', 'ярок', 'мир', 'слав', 'город', 'гірськ', 'лука', 'хутір'];
+const NR = ['Руїни', 'Забута вежа', 'Мертвий храм', 'Стара фортеця', 'Курган', 'Зруйнований форт'];
+const NC = ['Печера', 'Лігво', 'Стара копальня', 'Безодня', 'Грот'];
+function placeName(R, kind) {
+  const pick = (a) => a[Math.floor(R() * a.length)];
+  const base = pick(NA) + pick(NB);
+  if (kind === 'ruins') return `${pick(NR)} ${base}`;
+  if (kind === 'cave') return `${pick(NC)} ${base}`;
+  return base;
+}
+export const PLACE_ICON = { capital: '🏰', city: '🏰', town: '🏘️', village: '🏘️', ruins: '🏚️', cave: '🕳️' };
+export const PLACE_KIND = { capital: 'Столиця', city: 'Місто', town: 'Містечко', village: 'Село', ruins: 'Руїни', cave: 'Печера' };
+
+// Погода дня: залежить від місцевості, де загін
+export const WX = {
+  clear: { n: 'Ясно', i: '☀️', v: 1 },
+  cloud: { n: 'Хмарно', i: '☁️', v: 1 },
+  rain: { n: 'Дощ', i: '🌧️', v: 0.8 },
+  fog: { n: 'Туман', i: '🌫️', v: 0.75 },
+  storm: { n: 'Гроза', i: '⛈️', v: 0.6 },
+  snow: { n: 'Снігопад', i: '🌨️', v: 0.6 },
+  heat: { n: 'Спека', i: '🔥', v: 0.85, thirst: 1.6 },
+  wind: { n: 'Вітер', i: '🌬️', v: 0.9 },
+};
+function wxTable(b) {
+  if (b === 'desert' || b === 'steppe') return [['clear', 0.45], ['heat', 0.3], ['wind', 0.15], ['cloud', 0.1]];
+  if (b === 'snow' || b === 'mount') return [['clear', 0.25], ['cloud', 0.2], ['snow', 0.35], ['wind', 0.15], ['storm', 0.05]];
+  if (b === 'swamp') return [['fog', 0.35], ['rain', 0.3], ['cloud', 0.25], ['clear', 0.1]];
+  return [['clear', 0.35], ['cloud', 0.25], ['rain', 0.2], ['fog', 0.08], ['storm', 0.07], ['wind', 0.05]];
 }
 
 /* ---------- Генератор мапи світу (зерно → рельєф у стилі старої мапи) ---------- */
@@ -182,11 +217,101 @@ function buildWorld(seed, W, H) {
       g.strokeStyle = 'rgba(150,115,60,.6)'; g.beginPath(); g.arc(jx, jy + 3, 5, Math.PI * 1.2, Math.PI * 1.8); g.stroke();
     }
   }
+  // Річки: від гір донизу, поки не дійдуть до моря
+  const RR = rng(seed + 21), water = new Uint8Array(GW * GH), rivers = [];
+  for (let i = 0; i < bio.length; i++) if (bio[i] <= 1) water[i] = 1;
+  const srcs = [];
+  for (let k = 0; k < 6000 && srcs.length < 18; k++) {
+    const x = Math.floor(RR() * GW), y = Math.floor(RR() * GH), b = BIOMES[bio[y * GW + x]].k;
+    if ((b === 'mount' || b === 'hills' || b === 'snow') && srcs.every(([a, c]) => Math.hypot(a - x, c - y) > GW / 16)) srcs.push([x, y]);
+  }
+  const N8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+  for (const [x0, y0] of srcs) {
+    let x = x0, y = y0;
+    const path = [[x, y]], seen = new Set();
+    for (let st = 0; st < 2500; st++) {
+      const i = y * GW + x;
+      if (water[i]) break;
+      seen.add(i);
+      let best = null, be = Infinity;
+      for (const [dx, dy] of N8) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= GW || ny >= GH) continue;
+        const j = ny * GW + nx;
+        if (seen.has(j)) continue;
+        const e = elev[j] + (RR() - 0.5) * 0.006;
+        if (e < be) { be = e; best = [nx, ny]; }
+      }
+      if (!best) break;
+      [x, y] = best;
+      path.push([x, y]);
+    }
+    const end = path[path.length - 1];
+    if (path.length > 30 && water[end[1] * GW + end[0]]) { rivers.push(path); for (const [px, py] of path) if (!water[py * GW + px]) water[py * GW + px] = 2; }
+  }
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  for (const p of rivers) {
+    const L = p.length;
+    for (let s0 = 0; s0 < L - 1; s0 += 6) {
+      g.beginPath(); g.moveTo(p[s0][0] + 0.5, p[s0][1] + 0.5);
+      for (let k = s0 + 1; k <= Math.min(L - 1, s0 + 6); k++) g.lineTo(p[k][0] + 0.5, p[k][1] + 0.5);
+      g.strokeStyle = 'rgba(60,105,125,.9)'; g.lineWidth = 0.8 + (s0 / L) * 2; g.stroke();
+    }
+  }
+  // Поселення: столиця, міста, містечка, села — краще на рівнинах біля води; руїни й печери — у глушині
+  const SR = rng(seed + 33), sites = [], names = new Set();
+  const nearW = (x, y, r) => { for (let d = 2; d <= r; d += 2) for (const [dx, dy] of N8) { const nx = x + dx * d, ny = y + dy * d; if (nx >= 0 && ny >= 0 && nx < GW && ny < GH && water[ny * GW + nx]) return water[ny * GW + nx]; } return 0; };
+  const score = (x, y) => {
+    const b = BIOMES[bio[y * GW + x]].k;
+    if (!['plain', 'forest', 'beach', 'steppe', 'hills'].includes(b)) return -1;
+    return ({ plain: 3, beach: 2.5, steppe: 2, forest: 2, hills: 1.2 })[b] + (nearW(x, y, 10) ? 2 : 0) + SR() * 2;
+  };
+  const minD = { capital: GW / 5, city: GW / 7, town: GW / 11, village: GW / 17, ruins: GW / 14, cave: GW / 14 };
+  const name = (kind) => { for (let k = 0; k < 30; k++) { const n = placeName(SR, kind); if (!names.has(n)) { names.add(n); return n; } } return placeName(SR, kind) + ' ' + (sites.length + 1); };
+  for (const [kind, count, need] of [['capital', 1, 5.5], ['city', 3, 4.5], ['town', 6, 3.5], ['village', 10, 3]]) {
+    for (let tries = 0, got = 0; tries < 4000 && got < count; tries++) {
+      const x = 6 + Math.floor(SR() * (GW - 12)), y = 6 + Math.floor(SR() * (GH - 12));
+      if (score(x, y) < need) continue;
+      if (sites.some((o) => Math.hypot(o.x - x, o.y - y) < Math.max(minD[kind], minD[o.kind] * 0.6))) continue;
+      sites.push({ kind, x, y, river: nearW(x, y, 6) === 2, name: name(kind) }); got++;
+    }
+  }
+  for (let tries = 0, got = 0; tries < 4000 && got < 7; tries++) {
+    const x = 6 + Math.floor(SR() * (GW - 12)), y = 6 + Math.floor(SR() * (GH - 12)), b = BIOMES[bio[y * GW + x]].k;
+    if (!['hills', 'mount', 'wood', 'swamp', 'desert'].includes(b)) continue;
+    if (sites.some((o) => Math.hypot(o.x - x, o.y - y) < GW / 16)) continue;
+    const kind = b === 'mount' || b === 'hills' && SR() < 0.4 ? 'cave' : 'ruins';
+    sites.push({ kind, x, y, name: name(kind) }); got++;
+  }
+  // Дороги: мінімальне дерево між поселеннями (через воду не ведемо), з легкими вигинами
+  const towns = sites.filter((o) => !['ruins', 'cave'].includes(o.kind)), roads = [];
+  const wet = (a, b) => { let n = 0; for (let k = 1; k < 20; k++) { const x = Math.round(a.x + (b.x - a.x) * k / 20), y = Math.round(a.y + (b.y - a.y) * k / 20); if (water[y * GW + x] === 1) n++; } return n > 2; };
+  if (towns.length) {
+    const inT = new Set([0]);
+    while (inT.size < towns.length) {
+      let best = null, bd = Infinity;
+      for (const i of inT) for (let j = 0; j < towns.length; j++) {
+        if (inT.has(j)) continue;
+        const d = Math.hypot(towns[i].x - towns[j].x, towns[i].y - towns[j].y) * (wet(towns[i], towns[j]) ? 4 : 1);
+        if (d < bd) { bd = d; best = [i, j]; }
+      }
+      if (!best) break;
+      inT.add(best[1]);
+      const a = towns[best[0]], b = towns[best[1]];
+      if (wet(a, b)) continue; // острів — без дороги
+      const L = Math.hypot(b.x - a.x, b.y - a.y), n = Math.max(2, Math.round(L / 10)), px = -(b.y - a.y) / L, py = (b.x - a.x) / L, pts = [];
+      for (let k = 0; k <= n; k++) { const f = k / n, wob = k && k < n ? (SR() - 0.5) * 7 : 0; pts.push([a.x + (b.x - a.x) * f + px * wob, a.y + (b.y - a.y) * f + py * wob]); }
+      roads.push(pts);
+    }
+  }
+  g.setLineDash([4, 3]); g.lineWidth = 1.6; g.strokeStyle = 'rgba(110,70,30,.85)';
+  for (const p of roads) { g.beginPath(); g.moveTo(...p[0]); for (const q of p.slice(1)) g.lineTo(...q); g.stroke(); }
+  g.setLineDash([]);
   // Віньєтка пергаменту
   const vg = g.createRadialGradient(GW / 2, GH / 2, Math.min(GW, GH) * 0.35, GW / 2, GH / 2, Math.max(GW, GH) * 0.75);
   vg.addColorStop(0, 'rgba(120,80,30,0)'); vg.addColorStop(1, 'rgba(90,55,20,.45)');
   g.fillStyle = vg; g.fillRect(0, 0, GW, GH);
-  const w = { cv, GW, GH, bio, elev };
+  const w = { cv, GW, GH, bio, elev, water, sites, roads };
   worldCache.clear();
   worldCache.set(key, w);
   return w;
@@ -219,10 +344,54 @@ export function createTravel(api) {
     const w = world(), gx = clamp(Math.floor((x / t.w) * w.GW), 0, w.GW - 1), gy = clamp(Math.floor((y / t.h) * w.GH), 0, w.GH - 1);
     return BIOMES[w.bio[gy * w.GW + gx]];
   }
+  const gk = () => { const t = T(), w = world(); return [w.GW / t.w, w.GH / t.h]; };
+  function waterAt(x, y) {
+    const t = T();
+    if (t.img) return 0;
+    const w = world(), [kx, ky] = gk(), gx = clamp(Math.floor(x * kx), 0, w.GW - 1), gy = clamp(Math.floor(y * ky), 0, w.GH - 1);
+    return w.water[gy * w.GW + gx];
+  }
+  // Дороги в кілометрах (для швидкості маршруту)
+  let roadCache = null;
+  function roadsKm() {
+    const t = T();
+    if (t.img) return [];
+    const key = `${t.seed}:${t.w}:${t.h}`;
+    if (roadCache?.key !== key) { const [kx, ky] = gk(); roadCache = { key, list: world().roads.map((p) => p.map(([x, y]) => [x / kx, y / ky])) }; }
+    return roadCache.list;
+  }
+  function onRoad(x, y, tol) {
+    for (const p of roadsKm()) for (let i = 0; i < p.length - 1; i++) {
+      const [ax, ay] = p[i], [bx, by] = p[i + 1], dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy || 1;
+      const f = clamp(((x - ax) * dx + (y - ay) * dy) / L, 0, 1);
+      if (Math.hypot(ax + dx * f - x, ay + dy * f - y) <= tol) return true;
+    }
+    return false;
+  }
+  // Поселення згенерованої мапи стають мітками (їх можна змінити чи видалити)
+  function seedPlaces() {
+    const t = T();
+    if (t.img || t.autoSeed === t.seed || !host()) return;
+    const [kx, ky] = gk();
+    t.markers = t.markers.filter((m) => !m.auto);
+    world().sites.forEach((o, i) => t.markers.push({ id: `p${t.seed % 100000}_${i}`, auto: true, kind: o.kind, river: !!o.river, x: Math.round(o.x / kx), y: Math.round(o.y / ky), name: o.name, icon: PLACE_ICON[o.kind], note: PLACE_KIND[o.kind] }));
+    t.autoSeed = t.seed;
+  }
+  function curWx() {
+    const t = T(), day = Math.floor(t.min / 1440);
+    if (t.wx && t.wx.day === day && WX[t.wx.k]) return { k: t.wx.k, ...WX[t.wx.k] };
+    const p = t.party || { x: t.w / 2, y: t.h / 2 }, R = rng((t.seed * 31 + day * 977) >>> 0), r = R();
+    let acc = 0;
+    for (const [k, pr] of wxTable(biomeAt(p.x, p.y).k)) { acc += pr; if (r < acc) return { k, ...WX[k] }; }
+    return { k: 'clear', ...WX.clear };
+  }
   function ensureParty() {
     const t = T();
+    seedPlaces();
     if (t.party) return t.party;
     if (t.img) return (t.party = { x: t.w / 2, y: t.h / 2 });
+    const home = t.markers.find((m) => m.auto && m.kind === 'town') || t.markers.find((m) => m.auto && m.kind === 'village');
+    if (home) return (t.party = { x: home.x, y: home.y });
     // перша суша ближче до центру
     for (let r = 0; r < Math.max(t.w, t.h); r += 15) for (let a = 0; a < 6.28; a += 0.5) {
       const x = t.w / 2 + Math.cos(a) * r, y = t.h / 2 + Math.sin(a) * r;
@@ -250,10 +419,11 @@ export function createTravel(api) {
       const dt = Math.min(1, left);
       left -= dt;
       t.min += dt * 60;
+      const heat = curWx().thirst;
       for (const h of hs) {
         const n = need(h.id);
         n.h = clamp(n.h + RATE.h * dt * (opts.slow || 1), 0, 100);
-        n.t = clamp(n.t + RATE.t * dt * (opts.slow || 1), 0, 100);
+        n.t = clamp(n.t + RATE.t * dt * (opts.slow || 1) * (heat || 1), 0, 100);
         if (!t.auto) continue;
         if (n.h >= 45) { if (t.food >= 1) { t.food--; n.h = Math.max(0, n.h - MEAL); ev.ate++; } else ev.outFood = true; }
         if (n.t >= 45) { if (t.water >= 1) { t.water--; n.t = Math.max(0, n.t - SIP); ev.drank++; } else ev.outWater = true; }
@@ -279,33 +449,34 @@ export function createTravel(api) {
     const c = clockText(T());
     api.log(`⏳ ${why === 'sleep' ? '🌙 Ночівля' : `Минає ${fmtH(hours)}`} → <b>${c.text}</b> ${c.ph[0]}${evText(ev) ? ` · ${evText(ev)}` : ''}`, 'info');
     if (why === 'sleep') api.onRest(heroes(), starving());
-    if (Math.floor(T().min / 1440) > before) api.toast(`${c.ph[0]} Новий день: ${c.text}`);
+    if (Math.floor(T().min / 1440) > before) { const w = curWx(); api.toast(`${c.ph[0]} Новий день: ${c.text} · ${w.i} ${w.n}`); api.log(`📅 Новий день — погода: ${w.i} <b>${w.n}</b>${w.v < 1 ? ` (дорога повільніша ×${w.v})` : ''}${w.thirst ? ' — спрага сильніша' : ''}`, 'info'); }
     commit();
   }
 
   /* ----- Маршрут ----- */
   function route(a, b) {
     const t = T(), dist = Math.hypot(b.x - a.x, b.y - a.y), N = Math.max(8, Math.min(200, Math.round(dist / 3)));
-    let slow = 0, water = 0;
+    let slow = 0, water = 0, road = 0;
     const seen = {}, zonesHit = new Set();
     for (let i = 0; i < N; i++) {
-      const f = (i + 0.5) / N, x = a.x + (b.x - a.x) * f, y = a.y + (b.y - a.y) * f, bi = biomeAt(x, y);
-      if (bi.v === 0) { water++; slow += 1; } else slow += 1 / bi.v;
-      seen[bi.name] = (seen[bi.name] || 0) + 1;
+      const f = (i + 0.5) / N, x = a.x + (b.x - a.x) * f, y = a.y + (b.y - a.y) * f, bi = biomeAt(x, y), rd = onRoad(x, y, 4);
+      if (rd) { slow += 1; road++; } else if (bi.v === 0) { water++; slow += 1; } else slow += 1 / bi.v;
+      seen[rd ? 'дорога' : bi.name] = (seen[rd ? 'дорога' : bi.name] || 0) + 1;
       for (const z of t.zones) if (Math.hypot(x - z.x, y - z.y) <= z.r) { zonesHit.add(z); if (z.kind === 'weather') slow += 1 / 0.75 - 1; }
     }
     const pace = PACES[t.pace] || PACES.normal;
-    const moveH = (dist / pace.kmh) * (slow / N);
+    const wx = curWx();
+    const moveH = (dist / pace.kmh) * (slow / N) / wx.v;
     const camps = Math.floor(moveH / MOVE_H - 1e-9);
     const total = moveH + camps * (24 - MOVE_H);
     const terr = Object.entries(seen).sort((x, y) => y[1] - x[1]).slice(0, 3).map(([k]) => k);
-    return { dist, moveH, camps, total, water: water / N, terr, zones: [...zonesHit] };
+    return { dist, moveH, camps, total, water: water / N, road: road / N, wx, terr, zones: [...zonesHit] };
   }
   let anim = null;
   function go() {
     if (!host() || !dest) return;
     const t = T(), a = { ...ensureParty() }, b = { ...dest }, R = route(a, b);
-    if (R.water > 0.3 && !confirm(`Майже третина шляху — вода (${Math.round(R.water * 100)}%). Загін має корабель чи брід? Вирушити?`)) return;
+    if (R.water > 0.3 && !confirm(tr(`Майже третина шляху — вода (${Math.round(R.water * 100)}%). Загін має корабель чи брід? Вирушити?`))) return;
     // Ночівлі в дорозі: кожні 8 годин руху — табір
     let ev = { ate: 0, drank: 0, outFood: false, outWater: false };
     const add = (e) => { ev.ate += e.ate; ev.drank += e.drank; ev.outFood ||= e.outFood; ev.outWater ||= e.outWater; };
@@ -388,7 +559,11 @@ export function createTravel(api) {
     }
     // ніч
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const dark = clockText(t).ph[2];
+    const dark = clockText(t).ph[2], wk = curWx().k;
+    if (wk === 'fog') { ctx.fillStyle = 'rgba(225,225,215,.28)'; ctx.fillRect(0, 0, cw, ch); }
+    if (wk === 'rain' || wk === 'storm') { ctx.fillStyle = 'rgba(40,60,80,.18)'; ctx.fillRect(0, 0, cw, ch); ctx.strokeStyle = 'rgba(200,220,240,.25)'; ctx.lineWidth = 1; ctx.beginPath(); for (let i = 0; i < 140; i++) { const x = (i * 97.3) % cw, y = (i * 61.7 + i * i) % ch; ctx.moveTo(x, y); ctx.lineTo(x - 4, y + 12); } ctx.stroke(); }
+    if (wk === 'snow') { ctx.fillStyle = 'rgba(255,255,255,.7)'; for (let i = 0; i < 160; i++) { ctx.beginPath(); ctx.arc((i * 97.3) % cw, (i * 61.7 + i * i) % ch, 1.6, 0, 6.3); ctx.fill(); } }
+    if (wk === 'heat') { ctx.fillStyle = 'rgba(255,170,60,.1)'; ctx.fillRect(0, 0, cw, ch); }
     if (dark) { ctx.fillStyle = `rgba(12,18,48,${dark})`; ctx.fillRect(0, 0, cw, ch); }
     // масштаб і роза вітрів
     const km = [10, 25, 50, 100, 200, 500].find((k) => k * view.z > 70) || 500, L = km * view.z;
@@ -423,12 +598,14 @@ export function createTravel(api) {
   // Мітки — DOM поверх мапи (золоті іконки, клік, підказки)
   let pinSig = '';
   function placePins() {
+    root.classList.toggle('tv-far', view.z < 0.9);
+    root.classList.toggle('tv-mid', view.z < 1.8);
     const t = T(), list = t.markers.filter((m) => host() || !m.secret);
     const sig = JSON.stringify([list.map((m) => [m.id, m.icon, m.name, m.secret]), sel?.id]);
     if (sig !== pinSig) {
       pinSig = sig;
       pins.innerHTML = `<div class="tv-pin tv-us" data-party title="Загін">🧙<span>Загін</span></div>` +
-        list.map((m) => `<div class="tv-pin ${sel?.id === m.id ? 'on' : ''} ${m.secret ? 'secret' : ''}" data-m="${m.id}" title="${esc(m.note || m.name)}">${m.icon || '⭐'}<span>${esc(m.name)}</span></div>`).join('');
+        list.map((m) => `<div class="tv-pin k-${m.kind || 'mark'} ${sel?.id === m.id ? 'on' : ''} ${m.secret ? 'secret' : ''}" data-m="${m.id}" title="${esc(m.note || m.name)}">${m.icon || '⭐'}<span>${esc(m.name)}</span></div>`).join('');
     }
     for (const el of pins.children) {
       const m = el.dataset.m ? t.markers.find((x) => x.id === el.dataset.m) : partyPos();
@@ -440,8 +617,8 @@ export function createTravel(api) {
 
   /* ----- Інтерфейс ----- */
   function renderClock() {
-    const t = T(), c = clockText(t);
-    root.querySelector('.tv-clock').innerHTML = `<div class="tv-time"><span class="tv-ph">${c.ph[0]}</span><div><b>${c.text}</b><small>${c.ph[1]} · ${esc(t.name)}</small></div></div>
+    const t = T(), c = clockText(t), wx = curWx();
+    root.querySelector('.tv-clock').innerHTML = `<div class="tv-time"><span class="tv-ph">${c.ph[0]}</span><div><b>${c.text}</b><small>${c.ph[1]} · ${esc(t.name)}</small></div><span class="tv-wx" title="Погода сьогодні${wx.v < 1 ? `: швидкість ×${wx.v}` : ''}${wx.thirst ? ', спрага сильніша' : ''}">${wx.i} ${wx.n}${host() ? '<button data-tv="wx" title="Інша погода">🎲</button>' : ''}</span></div>
       ${host() ? `<div class="tv-tbtn"><button data-tv="t" data-h="0.1667" title="Минає 10 хвилин">+10 хв</button><button data-tv="t" data-h="1" title="Минає година">+1 год</button><button data-tv="t" data-h="4" title="Минає 4 години (короткий привал — 1 год)">+4 год</button><button data-tv="sleep" title="Ночівля: 8 годин сну, довгий відпочинок">🌙 Ночівля</button><button data-tv="t" data-h="24" title="Минає доба">+1 день</button></div>` : ''}`;
     if (btn) btn.title = `Режим подорожі: мапа світу, час, голод і спрага · ${c.text}`;
   }
@@ -471,7 +648,7 @@ export function createTravel(api) {
   }
   function nearWater() {
     const p = ensureParty();
-    for (let r = 0; r <= 15; r += 5) for (let a = 0; a < 6.28; a += 0.8) if (biomeAt(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r).v === 0) return true;
+    for (let r = 0; r <= 15; r += 5) for (let a = 0; a < 6.28; a += 0.8) if (waterAt(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r)) return true;
     return false;
   }
   function renderTools() {
@@ -491,6 +668,7 @@ export function createTravel(api) {
         <p><b>${Math.round(R.dist)} км</b> · ${R.terr.join(', ')} · ${PACES[t.pace]?.name || ''}</p>
         <p>У дорозі ${fmtH(R.moveH)}${R.camps ? `, ночівель: ${R.camps}` : ''} → прибуття: <b>${c.text}</b> ${c.ph[0]}</p>
         <p>Знадобиться приблизно: 🍞 ${Math.ceil((R.total / 24) * heroes().length)} · 💧 ${Math.ceil((R.total / 12) * heroes().length)}</p>
+        ${R.road > 0.2 ? `<p>🛤️ Дорогою: ${Math.round(R.road * 100)}% шляху</p>` : ''}${R.wx.v < 1 ? `<p class="tv-warn">${R.wx.i} ${R.wx.n}: повільніше ×${R.wx.v}</p>` : ''}
         ${R.water > 0.05 ? `<p class="tv-warn">🌊 Вода на шляху: ${Math.round(R.water * 100)}%</p>` : ''}
         ${R.zones.length ? `<p class="tv-warn">${R.zones.map((z) => `${ZONES[z.kind]?.icon} ${esc(z.name)}`).join(' · ')}</p>` : ''}
         ${H ? `<div class="tv-cb"><button class="primary" data-tv="go">🚶 Вирушити</button><button data-tv="cancel">Скасувати</button></div>` : ''}`;
@@ -507,7 +685,7 @@ export function createTravel(api) {
     } else if (sel) {
       const p = ensureParty(), d = Math.round(Math.hypot(sel.x - p.x, sel.y - p.y));
       html = `<div class="tv-ch">${sel.icon || '⭐'} ${esc(sel.name)}</div>${sel.note ? `<p>${esc(sel.note)}</p>` : ''}<p><small>${d} км від загону · ${biomeAt(sel.x, sel.y).name}</small></p>
-        <div class="tv-cb">${H ? `<button class="primary" data-tv="goto">🧭 Йти сюди</button><button data-tv="edit">✏️</button><button data-tv="here" title="Загін уже тут (без витрати часу)">🧙 Поставити загін</button>` : ''}<button data-tv="cancel">✖</button></div>`;
+        <div class="tv-cb">${H ? `<button class="primary" data-tv="goto">🧭 Йти сюди</button><button data-tv="enter" title="Згенерувати це місце на сцені й перейти туди">🚪 Увійти</button><button data-tv="edit">✏️</button><button data-tv="here" title="Загін уже тут (без витрати часу)">🧙 Поставити загін</button>` : ''}<button data-tv="cancel">✖</button></div>`;
     } else if (sel === null && tool === 'world' && H) {
       html = `<div class="tv-ch">⚙️ Мапа світу</div>
         <label>Назва<input data-wf="name" maxlength="50" value="${esc(t.name)}"></label>
@@ -571,6 +749,8 @@ export function createTravel(api) {
     }
     if (k === 'go') return go();
     if (k === 'goto') { dest = { x: sel.x, y: sel.y }; renderCard(); return draw(); }
+    if (k === 'enter') { const m = sel; sel = null; renderCard(); return api.enterPlace(m, biomeAt(m.x, m.y).k); }
+    if (k === 'wx') { const day = Math.floor(t.min / 1440), cur = curWx().k, ks = Object.keys(WX).filter((x) => x !== cur); t.wx = { day, k: ks[api.roll(ks.length) - 1] }; const w = WX[t.wx.k]; api.log(`🌦️ Погода змінюється: ${w.i} <b>${w.n}</b>`, 'info'); return commit(); }
     if (k === 'here') { t.party = { x: sel.x, y: sel.y }; api.log(`🧙 Загін тепер біля «${esc(sel.name)}»`, 'info'); sel = null; return commit(); }
     if (k === 'edit') { sel = { ...sel, form: 'mark' }; return renderCard(); }
     if (k === 'fsave' || k === 'fdel') {
@@ -599,7 +779,7 @@ export function createTravel(api) {
       return commit();
     }
     if (k === 'wnew') {
-      if ((t.markers.length || t.zones.length) && !confirm('Нова мапа — інші землі. Мітки й зони лишаться на своїх місцях. Згенерувати?')) return;
+      if ((t.markers.some((m) => !m.auto) || t.zones.length) && !confirm(tr('Нова мапа — інші землі й поселення. Твої мітки й зони лишаться на своїх місцях. Згенерувати?'))) return;
       t.seed = Math.floor(Math.random() * 1e9); t.img = null; t.party = null; t.trail = [];
       return commit();
     }

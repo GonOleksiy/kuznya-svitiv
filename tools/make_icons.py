@@ -2,6 +2,7 @@ import json, sys, io
 # usage: python -I tools/make_icons.py <icons.json з @iconify-json/game-icons> js/icons-data.js
 # usage: python -I make_icons.py <icons.json> <out js>
 MAP = {
+    '🏚': 'broken-wall', '☁': 'sun-cloud', '⛈': 'lightning-storm', '🌨': 'snowing', '🌬': 'windy-stripes', '🛤': 'road', '📅': 'calendar', '🌦': 'sun-cloud', '⚓': 'anchor', '⛩': 'pagoda', '❓': 'help', '🪣': 'full-wood-bucket', '🍖': 'ham-shank', '🍞': 'bread', '🐢': 'turtle', '🐎': 'horse-head', '🚶': 'walking-boot', '🌇': 'sunset', '🌆': 'sunset', '🌅': 'sunrise', '🙈': 'blindfold', '☀': 'sun', '📍': 'position-marker', '⭕': 'circle', '💧': 'water-drop', '🌧': 'raining',
     '🎒': 'knapsack', '🎓': 'graduate-cap', '⚡': 'lightning-helix', '⭐': 'round-star', '✨': 'sparkles', '✖': 'cross-mark', '✕': 'cross-mark', '🏰': 'castle', '🎨': 'palette', '🗺': 'treasure-map',
     '📚': 'bookshelf', '📜': 'scroll-unfurled', '🤖': 'robot-golem', '✔': 'check-mark', '✓': 'check-mark',
     '🔀': 'perspective-dice-six-faces-random', '🗝': 'key', '🌐': 'globe', '🎲': 'perspective-dice-six-faces-random',

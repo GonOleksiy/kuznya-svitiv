@@ -533,3 +533,18 @@ body.travel-on #cam-bar [data-view], body.travel-on #cam-bar [data-rot] { displa
 .cb-card .gi[data-e^="👹"] path, .cb-card .gi[data-e^="👹"] g { fill: url(#gi-forest); }
 .cb-card .gi[data-e^="😈"] path, .cb-card .gi[data-e^="😈"] g { fill: url(#gi-crimson); }
 .cb-card.on .gi path, .cb-card.on .gi g { filter: drop-shadow(0 0 4px rgba(255, 230, 160, .5)); }
+
+.tv-wx { margin-left: auto; padding-left: 10px; white-space: nowrap; display: inline-flex; align-items: center; gap: 3px; font-size: 13px; }
+.tv-wx button { margin: 0; padding: 0 4px; font-size: 11px; }
+.tv-pin.k-capital { font-size: 26px; width: 34px; margin: -17px 0 0 -17px; }
+.tv-pin.k-capital .gi { width: 32px; height: 32px; }
+.tv-pin.k-capital span { background: var(--gold); font-size: 12px; }
+.tv-pin.k-village .gi, .tv-pin.k-ruins .gi, .tv-pin.k-cave .gi { width: 18px; height: 18px; }
+#travel.tv-mid .tv-pin.k-village span, #travel.tv-mid .tv-pin.k-ruins span, #travel.tv-mid .tv-pin.k-cave span { display: none; }
+#travel.tv-far .tv-pin.k-town span { display: none; }
+.tv-pin:hover span { display: block !important; z-index: 3; }
+.gi-water-drop path, .gi-raining path, .gi-anchor path { fill: url(#gi-azure); }
+.gi-snowing path, .gi-sun-cloud path, .gi-windy-stripes path, .gi-blindfold path { fill: url(#gi-silver); }
+.gi-lightning-storm path { fill: url(#gi-fel); }
+.gi-position-marker path, .gi-circle path, .gi-broken-wall path { fill: url(#gi-crimson); }
+.gi-sunset path, .gi-sunrise path { fill: url(#gi-ember); }
