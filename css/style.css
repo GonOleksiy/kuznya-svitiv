@@ -22,7 +22,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 /* ---------- Вкладки ---------- */
 #sidebar { padding-top: 0; }
 #sidebar .brand { padding-top: 12px; }
-#tabs { position: sticky; top: 0; z-index: 5; display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; padding: 6px 0 10px; margin-bottom: 4px; background: var(--panel); border-bottom: 1px solid var(--line); }
+#tabs { position: sticky; top: 0; z-index: 5; display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; padding: 6px 0 10px; margin-bottom: 4px; background: var(--panel); border-bottom: 1px solid var(--line); }
 #tabs button { margin: 0; padding: 6px 2px 5px; display: flex; flex-direction: column; align-items: center; gap: 1px; font-size: 18px; line-height: 1.1; background: #1d1827; border-color: transparent; }
 #tabs button span { font-size: 10.5px; color: var(--muted); }
 #tabs button:hover { border-color: var(--line); }
@@ -412,7 +412,7 @@ body.cb-open { overflow: hidden; }
   body.side-min #sidebar { height: auto; overflow: hidden; padding-bottom: 0; }
   body.side-min #sidebar > :not(#tabs) { display: none !important; }
   #sidebar .brand { display: none; }
-  #tabs { grid-template-columns: repeat(7, 1fr); padding: 5px 0 6px; margin-bottom: 8px; }
+  #tabs { grid-template-columns: repeat(8, 1fr); padding: 5px 0 6px; margin-bottom: 8px; }
   body.side-min #tabs { margin-bottom: 0; border-bottom: none; padding-bottom: calc(6px + env(safe-area-inset-bottom)); }
   #tabs button { padding: 5px 0 4px; font-size: 17px; }
   #tabs button span { font-size: 9.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
@@ -445,3 +445,11 @@ body.cb-open { overflow: hidden; }
 .brand { display: flex; align-items: center; gap: 8px; }
 .brand .lang-select { margin-left: auto; font: 12px "Segoe UI", system-ui, sans-serif; padding: 3px 4px; letter-spacing: 0; }
 #lang-slot .lang-select { width: 100%; }
+
+/* ---------- 🏰 Місто ---------- */
+.city-panel { border-color: #6a5a2a; }
+.city-list { list-style: none; margin: 0; padding: 0; font-size: 12.5px; max-height: 420px; overflow-y: auto; }
+.city-list li { padding: 5px 4px; border-top: 1px solid rgba(255, 255, 255, .06); cursor: pointer; border-radius: 6px; }
+.city-list li:hover { background: #2a2236; }
+.city-list li .notes { color: var(--muted); }
+#tabs button span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }

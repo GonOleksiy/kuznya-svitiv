@@ -58,13 +58,15 @@ export class Board {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
 
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex }));
-    ground.rotation.x = -Math.PI / 2;
+    // ⛰️ Рельєф: висоти в кутах клітинок (середнє сусідніх клітинок)
+    this.setupElev(map);
+    const groundGeo = this.hasElev ? this.terrainGeometry() : new THREE.PlaneGeometry(w, h).rotateX(-Math.PI / 2);
+    const ground = new THREE.Mesh(groundGeo, new THREE.MeshBasicMaterial({ map: tex, vertexColors: this.hasElev }));
     this.group.add(ground);
+    this.ground = ground;
 
     // Прозора площина, що лише приймає тіні від 3D-предметів і стін
-    const shadowCatcher = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.ShadowMaterial({ opacity: 0.32 }));
-    shadowCatcher.rotation.x = -Math.PI / 2;
+    const shadowCatcher = new THREE.Mesh(groundGeo.clone(), new THREE.ShadowMaterial({ opacity: 0.32 }));
     shadowCatcher.position.y = 0.003;
     shadowCatcher.receiveShadow = true;
     this.group.add(shadowCatcher);
@@ -77,8 +79,14 @@ export class Board {
 
     // Сітка
     const pts = [];
-    for (let i = 0; i <= w; i++) pts.push(i - w / 2, 0.004, -h / 2, i - w / 2, 0.004, h / 2);
-    for (let j = 0; j <= h; j++) pts.push(-w / 2, 0.004, j - h / 2, w / 2, 0.004, j - h / 2);
+    if (this.hasElev) {
+      const cy = (i, j) => this.corner[j * (w + 1) + i] + 0.01;
+      for (let j = 0; j <= h; j++) for (let i = 0; i < w; i++) pts.push(i - w / 2, cy(i, j), j - h / 2, i + 1 - w / 2, cy(i + 1, j), j - h / 2);
+      for (let i = 0; i <= w; i++) for (let j = 0; j < h; j++) pts.push(i - w / 2, cy(i, j), j - h / 2, i - w / 2, cy(i, j + 1), j + 1 - h / 2);
+    } else {
+      for (let i = 0; i <= w; i++) pts.push(i - w / 2, 0.004, -h / 2, i - w / 2, 0.004, h / 2);
+      for (let j = 0; j <= h; j++) pts.push(-w / 2, 0.004, j - h / 2, w / 2, 0.004, j - h / 2);
+    }
     const gg = new THREE.BufferGeometry();
     gg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
     this.gridLines = new THREE.LineSegments(gg, new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.25 }));
@@ -107,6 +115,7 @@ export class Board {
     // 3D-предмети
     if (this.props3d) {
       this.propObjects = buildProps3D(map, this.group).children;
+      if (this.hasElev) for (const o of this.propObjects) o.position.y += this.heightAt(o.position.x, o.position.z);
       return;
     }
 
@@ -119,7 +128,7 @@ export class Board {
         s.center.set(0.5, 0.04);
         const hgt = p.s || 2.2;
         s.scale.set((hgt * 256) / 384, hgt, 1);
-        s.position.set(p.x - w / 2 + 0.5, 0, p.y - h / 2 + 0.5);
+        s.position.set(p.x - w / 2 + 0.5, this.cellElev(p.x, p.y), p.y - h / 2 + 0.5);
         s.userData.cell = { x: p.x, y: p.y, w: 1, h: 1 };
         this.propObjects.push(s);
         this.group.add(s);
@@ -146,7 +155,7 @@ export class Board {
       const idx = y * w + x;
       const horiz = solid(at(x - 1, y)) || solid(at(x + 1, y)) || !(solid(at(x, y - 1)) || solid(at(x, y + 1)));
       const root = new THREE.Group();
-      root.position.set(x - w / 2 + 0.5, 0, y - h / 2 + 0.5);
+      root.position.set(x - w / 2 + 0.5, this.cellElev(x, y), y - h / 2 + 0.5);
       root.rotation.y = horiz ? 0 : Math.PI / 2;
       const pivot = new THREE.Group();
       pivot.position.x = -0.47;
@@ -250,13 +259,82 @@ export class Board {
     this.wallMesh.visible = v > 0.02 || !!heights?.some((x) => x > 0);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
     this.wallCells.forEach(([x, y], i) => {
-      p.set(x - w / 2 + 0.5, 0, y - h / 2 + 0.5);
-      s.y = Math.max(heights?.[y * w + x] || v, 0.01);
+      // На схилі стіна починається з найнижчого кута клітинки, щоб не висіла в повітрі
+      const base = this.hasElev ? Math.min(...[[0, 0], [1, 0], [0, 1], [1, 1]].map(([dx, dy]) => this.corner[(y + dy) * (w + 1) + x + dx])) : 0;
+      const top = this.cellElev(x, y) + Math.max(heights?.[y * w + x] || v, 0.01);
+      p.set(x - w / 2 + 0.5, base, y - h / 2 + 0.5);
+      s.y = Math.max(top - base, 0.01);
       m.compose(p, q, s);
       this.wallMesh.setMatrixAt(i, m);
     });
     this.wallMesh.instanceMatrix.needsUpdate = true;
     this.updateDoorHeights();
+  }
+
+  // ⛰️ Рельєф
+  setupElev(map) {
+    const { width: w, height: h } = map;
+    const e = Array.isArray(map.elev) && map.elev.length === w * h ? map.elev : null;
+    this.elev = e;
+    this.hasElev = !!e && e.some((v) => v > 0.001);
+    this.corner = new Float32Array((w + 1) * (h + 1));
+    if (!this.hasElev) return;
+    for (let j = 0; j <= h; j++) for (let i = 0; i <= w; i++) {
+      let s = 0, n = 0;
+      for (const [dx, dy] of [[-1, -1], [0, -1], [-1, 0], [0, 0]]) {
+        const x = i + dx, y = j + dy;
+        if (x < 0 || y < 0 || x >= w || y >= h) continue;
+        s += e[y * w + x]; n++;
+      }
+      this.corner[j * (w + 1) + i] = n ? s / n : 0;
+    }
+  }
+  cellElev(x, y) {
+    if (!this.hasElev) return 0;
+    const { width: w, height: h } = this.map;
+    if (x < 0 || y < 0 || x >= w || y >= h) return 0;
+    const c = this.corner, W = w + 1;
+    return (c[y * W + x] + c[y * W + x + 1] + c[(y + 1) * W + x] + c[(y + 1) * W + x + 1]) / 4;
+  }
+  // Висота землі у світових координатах (x, z)
+  heightAt(wx, wz) {
+    if (!this.hasElev || !this.map) return 0;
+    const { width: w, height: h } = this.map;
+    const gx = Math.max(0, Math.min(w, wx + w / 2)), gz = Math.max(0, Math.min(h, wz + h / 2));
+    const i = Math.min(w - 1, Math.floor(gx)), j = Math.min(h - 1, Math.floor(gz));
+    const tx = gx - i, tz = gz - j, W = w + 1, c = this.corner;
+    const a = c[j * W + i] + (c[j * W + i + 1] - c[j * W + i]) * tx;
+    const b = c[(j + 1) * W + i] + (c[(j + 1) * W + i + 1] - c[(j + 1) * W + i]) * tx;
+    return a + (b - a) * tz;
+  }
+  terrainGeometry() {
+    const { width: w, height: h } = this.map;
+    const W = w + 1;
+    const pos = new Float32Array(W * (h + 1) * 3), uv = new Float32Array(W * (h + 1) * 2);
+    for (let j = 0; j <= h; j++) for (let i = 0; i <= w; i++) {
+      const k = j * W + i;
+      pos.set([i - w / 2, this.corner[k], j - h / 2], k * 3);
+      uv.set([i / w, 1 - j / h], k * 2);
+    }
+    const idx = [];
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      const a = j * W + i, b = a + 1, c = a + W, d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    // Світліші схили до сонця, темніші — від нього (сама підлога лишається як на пласкій карті)
+    const n = g.getAttribute('normal');
+    const col = new Float32Array(n.count * 3);
+    for (let k = 0; k < n.count; k++) {
+      const v = Math.max(0.55, Math.min(1.15, 1 - (1 - n.getY(k)) * 0.9 + (n.getX(k) * 0.45 + n.getZ(k) * 0.3)));
+      col.set([v, v, v], k * 3);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    return g;
   }
 
   setGridVisible(v) { if (this.gridLines) this.gridLines.visible = v; }
@@ -274,5 +352,6 @@ export class Board {
     this.group.clear();
     this.wallMesh = null;
     this.gridLines = null;
+    this.ground = null;
   }
 }

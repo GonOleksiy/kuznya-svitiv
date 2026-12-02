@@ -1,3 +1,4 @@
+import { genCity, makeRelief, roundElev } from './citygen.js';
 // Генератор локацій. Видає чисті дані: сітку клітинок + список предметів.
 // Той самий формат зможе видавати ШІ, а рендер намалює його однаково.
 
@@ -9,6 +10,7 @@ export const THEMES = {
   cave: 'Печера',
   tavern: 'Таверна',
   forest: 'Ліс',
+  city: 'Місто / село',
 };
 
 const DIRS4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -37,7 +39,7 @@ export function makeRng(seedStr) {
   };
 }
 
-class Grid {
+export class Grid {
   constructor(w, h, fill) { this.w = w; this.h = h; this.c = new Uint8Array(w * h).fill(fill); }
   in(x, y) { return x >= 0 && y >= 0 && x < this.w && y < this.h; }
   get(x, y) { return this.in(x, y) ? this.c[y * this.w + x] : T.VOID; }
@@ -45,7 +47,7 @@ class Grid {
   fillRect(x, y, w, h, v) { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) this.set(i, j, v); }
 }
 
-function propPlacer(grid) {
+export function propPlacer(grid) {
   const used = new Set();
   const props = [];
   const key = (x, y) => y * grid.w + x;
@@ -87,14 +89,28 @@ function addWalls(g) {
   }
 }
 
-export function generateMap({ width, height, theme, seed }) {
-  const w = clamp(Math.round(width) || 20, 8, 80);
-  const h = clamp(Math.round(height) || 20, 8, 80);
+export function generateMap({ width, height, theme, seed, city }) {
+  const lim = theme === 'city' ? 120 : 80;
+  const w = clamp(Math.round(width) || 20, theme === 'city' ? 32 : 8, lim);
+  const h = clamp(Math.round(height) || 20, theme === 'city' ? 24 : 8, lim);
   const rng = makeRng(`${theme}|${seed}|${w}x${h}`);
+  if (theme === 'city') {
+    const c = genCity(w, h, makeRng(`city|${seed}|${w}x${h}|${city?.kind}|${city?.walls}|${city?.river}|${city?.relief}`), city || {});
+    // Малюється як «таверна» (дерев'яні підлоги, трава, міські моделі)
+    return { width: w, height: h, theme: 'tavern', seed: String(seed), cells: Array.from(c.grid.c), props: c.props, spawn: c.spawn,
+      locks: {}, heights: c.heights, elev: c.elev, areas: c.areas, cityName: c.name };
+  }
   const fn = { dungeon: genDungeon, cave: genCave, tavern: genTavern, forest: genForest }[theme] || genDungeon;
   const { grid, props, spawn } = fn(w, h, rng);
   const locks = decorate(theme, grid, props, makeRng(`${theme}|${seed}|${w}x${h}|decor`)) || {};
-  return { width: w, height: h, theme, seed: String(seed), cells: Array.from(grid.c), props, spawn, locks };
+  const out = { width: w, height: h, theme, seed: String(seed), cells: Array.from(grid.c), props, spawn, locks };
+  // Лісові пагорби (окреме зерно — сама карта лишається тією ж)
+  if (theme === 'forest') {
+    const e = makeRelief(w, h, makeRng(`${theme}|${seed}|${w}x${h}|relief`), 1.1);
+    for (let i = 0; i < w * h; i++) if (out.cells[i] === T.WATER) e[i] = Math.max(0, e[i] - 0.4);
+    out.elev = roundElev(e);
+  }
+  return out;
 }
 
 /* ---------------- Оздоблення: смолоскипи, стяги, полиці, намети… ----------------

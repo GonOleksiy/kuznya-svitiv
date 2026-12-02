@@ -74,6 +74,7 @@ export class SpellFX {
     this.zoneGroup = new THREE.Group();
     scene.add(this.zoneGroup);
     this.preview = null;
+    this.groundY = () => 0; // висота рельєфу (задає main.js)
   }
 
   // ---------- Прев'ю наведення ----------
@@ -82,6 +83,7 @@ export class SpellFX {
     if (!sh) return;
     this.preview = shapeMesh(sh, ok ? colorOf(sh.type) : new THREE.Color(0xff3030), 0.22);
     this.preview.renderOrder = 25;
+    this.preview.position.y += this.groundY(this.preview.position.x, this.preview.position.z);
     this.scene.add(this.preview);
   }
   hidePreview() {
@@ -98,6 +100,7 @@ export class SpellFX {
     for (const z of zones) {
       const c = colorOf(z.type);
       const g = shapeMesh(z, z.type === 'dark' ? new THREE.Color(0x1a1030) : c, z.type === 'dark' ? 0.75 : 0.16);
+      g.position.y += this.groundY(g.position.x, g.position.z);
       g.userData.pulse = Math.random() * 6;
       g.userData.base = g.children[0].material.opacity;
       // Об'ємна «завіса» для круглих ділянок

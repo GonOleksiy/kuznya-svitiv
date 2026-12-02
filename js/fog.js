@@ -64,14 +64,26 @@ export function setExploredRect(explored, w, r, val) {
 }
 
 // Об'єм над набором клітинок: верхні грані + бокові лише по краю (без внутрішніх стінок)
-function volumeGeometry(w, h, inSet, height) {
+function volumeGeometry(w, h, inSet, height, elev = null) {
   const pos = [];
   const quad = (a, b, c, d) => pos.push(...a, ...b, ...c, ...a, ...c, ...d);
   const X = (x) => x - w / 2, Z = (y) => y - h / 2;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     if (!inSet(x, y)) continue;
-    const x0 = X(x), x1 = X(x + 1), z0 = Z(y), z1 = Z(y + 1), H = height;
+    const x0 = X(x), x1 = X(x + 1), z0 = Z(y), z1 = Z(y + 1), H = height + (elev ? elev(x, y) : 0);
     quad([x0, H, z0], [x0, H, z1], [x1, H, z1], [x1, H, z0]);
+    // На рельєфі сусідні верхи різної висоти з'єднуємо сходинкою
+    if (elev) {
+      const step = (nx, ny, a, b) => {
+        if (!inSet(nx, ny)) return;
+        const Hn = height + elev(nx, ny);
+        if (Hn < H - 0.001) quad([a[0], Hn, a[1]], [a[0], H, a[1]], [b[0], H, b[1]], [b[0], Hn, b[1]]);
+      };
+      step(x, y - 1, [x0, z0], [x1, z0]);
+      step(x, y + 1, [x1, z1], [x0, z1]);
+      step(x - 1, y, [x0, z1], [x0, z0]);
+      step(x + 1, y, [x1, z0], [x1, z1]);
+    }
     if (!inSet(x, y - 1)) quad([x0, 0, z0], [x0, H, z0], [x1, H, z0], [x1, 0, z0]);
     if (!inSet(x, y + 1)) quad([x1, 0, z1], [x1, H, z1], [x0, H, z1], [x0, 0, z1]);
     if (!inSet(x - 1, y)) quad([x0, 0, z1], [x0, H, z1], [x0, H, z0], [x0, 0, z0]);
@@ -103,15 +115,15 @@ export class FogLayer {
   hide() { this.clear(); }
 
   // explored — рядок '0'/'1', vis — Uint8Array, dm — показ для майстра, height — висота завіси
-  update(map, explored, vis, { dm, height }) {
+  update(map, explored, vis, { dm, height, elev = null }) {
     this.clear();
     const { width: w, height: h } = map;
     const ok = (x, y) => x >= 0 && y >= 0 && x < w && y < h;
     const unexplored = (x, y) => ok(x, y) && explored[y * w + x] !== '1' && !vis[y * w + x];
     const dim = (x, y) => ok(x, y) && explored[y * w + x] === '1' && !vis[y * w + x];
     const H = height;
-    const dark = new THREE.Mesh(volumeGeometry(w, h, unexplored, H), dm ? this.dmMat : this.darkMat);
-    const dimm = new THREE.Mesh(volumeGeometry(w, h, dim, H * 0.98), dm ? this.dmDimMat : this.dimMat);
+    const dark = new THREE.Mesh(volumeGeometry(w, h, unexplored, H, elev), dm ? this.dmMat : this.darkMat);
+    const dimm = new THREE.Mesh(volumeGeometry(w, h, dim, H * 0.98, elev), dm ? this.dmDimMat : this.dimMat);
     dark.renderOrder = 5;
     dimm.renderOrder = 6;
     this.group.add(dark, dimm);

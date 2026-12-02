@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { generateMap, layoutToMap, T, WALKABLE, THEMES, KEY_COLORS } from './mapgen.js';
+import { CITY_KINDS, CITY_SIZE, RELIEFS } from './citygen.js';
 import { PROVIDERS, FREE_AIS, getEnabled, setEnabled, generateLayout, getApiKey, setApiKey, buildChatPrompt, parseLayoutText } from './ai.js';
 import { Board } from './board.js';
 import { loadPropModels, onKitLoaded, getCatalog, kitsReady, footprint, KEY_HEX } from './props3d.js';
@@ -183,7 +184,7 @@ function computeMap(m) {
   if (m.cells) {
     return {
       width: m.width, height: m.height, theme: m.base || 'dungeon', style: m.style, seed: m.seed || 'custom',
-      cells: m.cells, props: noTaken(m.props || []), heights: m.heights || null, spawn: m.spawn || { x: m.width >> 1, y: m.height >> 1 },
+      cells: m.cells, props: noTaken(m.props || []), heights: m.heights || null, elev: m.elev || null, spawn: m.spawn || { x: m.width >> 1, y: m.height >> 1 },
       locks: m.locks || {},
     };
   }
@@ -222,6 +223,7 @@ async function buildMap(resetCamera) {
   controls.maxDistance = fitDistance() * 2.5;
   if (resetCamera) setView('reset', true);
   renderLore();
+  renderCityInfo();
   fogRev++;
   renderZones();
 }
@@ -253,11 +255,70 @@ function renderLore() {
 }
 $('#lore-rooms').addEventListener('click', (e) => {
   const li = e.target.closest('li');
-  const a = li && state.map.layout?.areas?.[+li.dataset.i];
-  if (!a) return;
+  focusArea(li && state.map.layout?.areas?.[+li.dataset.i]);
+});
+function focusArea(a) {
+  if (!a || !a.w) return;
   const cur = currentSpherical();
   const target = new THREE.Vector3(a.x + a.w / 2 - map.width / 2, 0, a.y + a.h / 2 - map.height / 2);
+  target.y = board.heightAt(target.x, target.z);
   animateCamera(target, cur.phi, cur.theta, Math.min(cur.radius, Math.max(a.w, a.h) * 1.4 + 6));
+}
+
+/* ---------- 🏰 Місто й село ---------- */
+fillSelect($('#city-kind'), Object.entries(CITY_KINDS).map(([k, v]) => [k, `${v} (${CITY_SIZE[k].join('×')})`]));
+fillSelect($('#city-relief'), Object.entries(RELIEFS));
+fillSelect($('#city-style'), Object.entries(MAP_STYLES));
+$('#city-kind').value = 'town';
+$('#city-relief').value = 'hills';
+const syncCityWalls = () => { $('#city-walls').checked = ['city', 'capital'].includes($('#city-kind').value); };
+syncCityWalls();
+$('#city-kind').addEventListener('change', syncCityWalls);
+$('#city-seed-rand').addEventListener('click', () => { $('#city-seed').value = randomSeed(); });
+// Після генерації міста: назва, вступ і список будівель (для вкладки й панелі опису)
+function cityLayout() {
+  const kind = state.map.city?.kind || 'town';
+  const special = (map.areas || []).filter((a) => a.type !== 'house').length;
+  const name = map.cityName || 'Поселення';
+  const k = CITY_KINDS[kind] || 'Поселення';
+  state.map.layout = {
+    name: `${k} ${name}`,
+    intro: `${k} ${name}${state.map.city?.walls ? ', оточене мурами з вежами' : ''}${state.map.city?.river ? ', стоїть над річкою' : ''}. Помітних місць: ${special}.`,
+    areas: map.areas || [],
+  };
+}
+function renderCityInfo() {
+  const m = state.map, lay = m.layout;
+  const on = m.theme === 'city' && !!lay;
+  $('#city-info').classList.toggle('hidden', !on);
+  if (!on) return;
+  $('#city-name').textContent = lay.name;
+  $('#city-intro').textContent = lay.intro || '';
+  $('#city-list').innerHTML = lay.areas.map((a, i) => `<li data-i="${i}"><b>${esc(a.label)}</b>${a.notes ? `<div class="notes">${esc(a.notes)}</div>` : ''}</li>`).join('');
+}
+$('#city-list').addEventListener('click', (e) => {
+  const li = e.target.closest('li');
+  focusArea(li && state.map.layout?.areas?.[+li.dataset.i]);
+});
+$('#city-build').addEventListener('click', async () => {
+  const kind = $('#city-kind').value;
+  const [w, h] = CITY_SIZE[kind];
+  const seed = $('#city-seed').value.trim() || randomSeed();
+  state.map = {
+    theme: 'city', width: w, height: h, seed, image: null, style: $('#city-style').value,
+    city: { kind, walls: $('#city-walls').checked, river: $('#city-river').checked, relief: $('#city-relief').value },
+  };
+  resetFog();
+  toast('🏰 Будую…');
+  await new Promise((r) => setTimeout(r, 30));
+  await buildMap(true);
+  cityLayout();
+  renderLore();
+  renderCityInfo();
+  relocateTokens();
+  syncMapForm();
+  log(`🏰 ${esc(state.map.layout.name)}: ${map.width}×${map.height}, зерно «${esc(seed)}»`, 'info');
+  save();
 });
 
 /* ---------- Генерація з ШІ ---------- */
@@ -472,7 +533,8 @@ const occ = (t) => SIZES[t.size]?.occ ?? 1;
 const getToken = (id) => state.tokens.find((t) => t.id === id);
 function tokenWorld(t) {
   const s = occ(t);
-  return new THREE.Vector3(t.x + s / 2 - map.width / 2, 0, t.y + s / 2 - map.height / 2);
+  const x = t.x + s / 2 - map.width / 2, z = t.y + s / 2 - map.height / 2;
+  return new THREE.Vector3(x, board.heightAt(x, z), z);
 }
 
 function labelTexture(t) {
@@ -625,6 +687,14 @@ function removeToken(id) {
 const raycaster = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
 const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+// Точка на землі під курсором (з урахуванням рельєфу)
+function rayGround(p) {
+  if (board.hasElev && board.ground) {
+    const hit = raycaster.intersectObject(board.ground, false)[0];
+    if (hit) { p.copy(hit.point); return p; }
+  }
+  return raycaster.ray.intersectPlane(groundPlane, p);
+}
 let drag = null;
 let downPos = null;
 
@@ -686,7 +756,7 @@ window.addEventListener('pointermove', (e) => {
   }
   setRay(e);
   const p = new THREE.Vector3();
-  if (!raycaster.ray.intersectPlane(groundPlane, p)) return;
+  if (!rayGround(p)) return;
   const t = getToken(drag.id);
   if (!t) return;
   const s = occ(t);
@@ -1574,7 +1644,7 @@ const TOOL_COLORS = { room: 0xffd54a, paint: 0x5fd0ff, erase: 0xff5a4a, door: 0x
 function cellAt(e) {
   setRay(e);
   const p = new THREE.Vector3();
-  if (!raycaster.ray.intersectPlane(groundPlane, p)) return null;
+  if (!rayGround(p)) return null;
   return { x: Math.floor(p.x + map.width / 2), y: Math.floor(p.z + map.height / 2) };
 }
 function editRect() {
@@ -1600,7 +1670,7 @@ function materializeLevel(i) {
   const b = computeMap(m);
   const mm = {
     theme: 'custom', base: b.theme, style: m.style, width: b.width, height: b.height, seed: b.seed,
-    cells: Array.from(b.cells), props: structuredClone(b.props), spawn: { ...b.spawn }, heights: null,
+    cells: Array.from(b.cells), props: structuredClone(b.props), spawn: { ...b.spawn }, heights: b.heights ? [...b.heights] : null, elev: b.elev ? [...b.elev] : null,
     layout: m.layout, prompt: m.prompt, locks: { ...(b.locks || {}) }, doors: m.doors, taken: m.taken,
   };
   lv.map = mm;
@@ -1936,16 +2006,18 @@ async function resizeAll(r) {
     const base = outsideOf(m);
     const cells = new Array(nw * nh).fill(base);
     const heights = m.heights ? new Array(nw * nh).fill(0) : null;
+    const elev = m.elev ? new Array(nw * nh).fill(0) : null;
     for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) {
       const ox = x + r.x0, oy = y + r.y0;
       if (ox < 0 || oy < 0 || ox >= m.width || oy >= m.height) continue;
       cells[y * nw + x] = m.cells[oy * m.width + ox];
       if (heights) heights[y * nw + x] = m.heights[oy * m.width + ox];
+      if (elev) elev[y * nw + x] = m.elev[oy * m.width + ox];
     }
     m.props = m.props.map((p) => ({ ...p, x: p.x - r.x0, y: p.y - r.y0 })).filter((p) => p.x >= 0 && p.y >= 0 && p.x + (p.w || 1) <= nw && p.y + (p.h || 1) <= nh);
     m.spawn = { x: clamp((m.spawn?.x ?? 0) - r.x0, 0, nw - 1), y: clamp((m.spawn?.y ?? 0) - r.y0, 0, nh - 1) };
     if (m.layout?.areas) m.layout = { ...m.layout, areas: m.layout.areas.map((a) => ({ ...a, x: a.x - r.x0, y: a.y - r.y0 })) };
-    Object.assign(m, { width: nw, height: nh, cells, heights });
+    Object.assign(m, { width: nw, height: nh, cells, heights, elev });
     autoWalls(m);
   }
   for (const t of state.tokens) {
@@ -2037,7 +2109,7 @@ function refreshFog() {
     // Лише ручний режим: усе, що відкрив майстер, видно повністю
     fogVis = Uint8Array.from(shown, (c) => (c === '1' ? 1 : 0));
   }
-  fog.update(map, shown, fogVis, { dm: host && !fogPreview, height: fogHeight() });
+  fog.update(map, shown, fogVis, { dm: host && !fogPreview, height: fogHeight(), elev: board.hasElev ? (x, y) => board.cellElev(x, y) : null });
   const reveal = host && !fogPreview;
   // Предмети в нерозвіданих клітинках гравцям не показуємо (вони вищі за завісу туману)
   for (const o of board.propObjects || []) {
@@ -2157,6 +2229,7 @@ $('#map-generate').addEventListener('click', async () => {
   await buildMap(true);
   relocateTokens();
   syncMapForm();
+  if (state.map.theme === 'city') { cityLayout(); renderLore(); renderCityInfo(); }
   log(`🗺️ Нова локація: ${THEMES[state.map.theme]} ${map.width}×${map.height} (зерно «${esc(seed)}»)`, 'info');
   save();
 });
@@ -2440,6 +2513,7 @@ reloadHeroes();
 // t.spells — підготовлені заклинання героя (з аркуша), t.slotsMax/t.pact — комірки, t.slotsUsed — витрачені.
 // state.zones — тривалі ділянки заклинань (туман, павутина, духи-охоронці…), видимі всім.
 const spellFx = new SpellFX(scene);
+spellFx.groundY = (x, z) => board.heightAt(x, z);
 const spellPanel = document.createElement('div');
 spellPanel.id = 'spell-panel';
 spellPanel.className = 'hidden';
@@ -2595,7 +2669,7 @@ function castShape(e) {
   const f = casting.spell.fx || { shape: 'target' };
   setRay(e);
   const p = new THREE.Vector3();
-  if (!raycaster.ray.intersectPlane(groundPlane, p)) return null;
+  if (!rayGround(p)) return null;
   const o = tokenWorld(t);
   const targetId = ['ray', 'touch', 'target'].includes(f.shape) ? pickToken(raycaster) : null;
   const tg = targetId ? tokenWorld(getToken(targetId)) : p;
