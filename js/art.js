@@ -90,6 +90,20 @@ async function pickHordeModels(signal) {
   return hordeModelsCache.list;
 }
 
+// AI Horde приймає не більше ~2 замовлень за секунду: кілька одночасних малювань надсилаємо по черзі
+let hordeGate = Promise.resolve();
+function hordePost(signal, doFetch) {
+  const run = hordeGate.then(async () => {
+    for (let i = 0; ; i++) {
+      const res = await doFetch();
+      if (res.status !== 429 || i >= 4 || signal?.aborted) return res;
+      await sleep(1500 * (i + 1));
+    }
+  });
+  hordeGate = run.catch(() => {}).then(() => sleep(1100));
+  return run;
+}
+
 async function hordeGenerate(prompt, key, onStatus, signal) {
   const headers = { 'Content-Type': 'application/json', apikey: key || '0000000000', 'Client-Agent': CLIENT_AGENT };
   const cancel = (jobId) => fetch(`https://aihorde.net/api/v2/generate/status/${jobId}`, { method: 'DELETE', headers: { 'Client-Agent': CLIENT_AGENT } }).catch(() => {});
@@ -99,7 +113,7 @@ async function hordeGenerate(prompt, key, onStatus, signal) {
     const sizes = [[512, 768], [448, 576], [384, 512]];
     let lastMsg = '';
     for (const [width, height] of sizes) {
-      const res = await fetch('https://aihorde.net/api/v2/generate/async', {
+      const res = await hordePost(signal, () => fetch('https://aihorde.net/api/v2/generate/async', {
         method: 'POST', headers, signal,
         body: JSON.stringify({
           prompt: `${prompt.positive} ### ${prompt.negative}`,
@@ -107,7 +121,7 @@ async function hordeGenerate(prompt, key, onStatus, signal) {
           nsfw: false, censor_nsfw: true, r2: true, shared: false,
           models,
         }),
-      });
+      }));
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.id) return data.id;
       lastMsg = data.message || `помилка ${res.status}`;

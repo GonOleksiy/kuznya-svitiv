@@ -923,48 +923,79 @@ function updateBusy() {
   if (pct) box.querySelector('.busy-bar i').style.width = `${Math.min(100, +pct[1])}%`;
 }
 
-// Черга малювання: художник працює по одній картинці
+// Черга малювання: кілька картинок малюються одночасно, решта чекає своєї черги
+const PAINT_MAX = 3;
 const paintQueue = [];
-let painting = null;
+const painting = new Map(); // id задачі → { job, ctrl, text }
+let paintSeq = 0;
 function queuePaint(job) {
+  job.id = ++paintSeq;
   paintQueue.push(job);
+  if (painting.size >= PAINT_MAX) toast(`${job.label} — у черзі на малювання (${paintQueue.length})`);
   runPaintQueue();
 }
-async function runPaintQueue() {
-  if (painting || !paintQueue.length) return;
-  const job = paintQueue.shift();
-  painting = { job, ctrl: new AbortController() };
-  $('#art-cancel').classList.remove('hidden');
-  $('#art-paint').disabled = true;
+// Спільний рядок стану для всіх задач
+function paintStatus() {
+  const parts = [...painting.values()].map((p) => p.text);
+  if (paintQueue.length) parts.push(`⏳ ще в черзі: ${paintQueue.length}`);
+  artStatus(parts.join(' · '), 'busy');
+}
+function runPaintQueue() {
+  while (painting.size < PAINT_MAX && paintQueue.length) runPaintJob(paintQueue.shift());
+  $('#art-cancel').classList.toggle('hidden', !painting.size);
   renderLibrary();
-  const left = paintQueue.length ? ` (ще в черзі: ${paintQueue.length})` : '';
+}
+async function runPaintJob(job) {
+  const me = { job, ctrl: new AbortController(), text: `${job.icon || '🎨'} ${job.label}…` };
+  painting.set(job.id, me);
+  paintStatus();
+  let msg = '', cls = '';
   try {
-    const onStatus = (s) => artStatus(`${job.icon || '🎨'} ${job.label}: ${s}${left}`, 'busy');
+    const onStatus = (st) => { me.text = `${job.icon || '🎨'} ${job.label}: ${st}`; paintStatus(); };
     if (job.run) {
       await job.done(await job.run(onStatus));
-      artStatus(`✔ ${job.label} — фон вирізано`);
+      msg = `✔ ${job.label} — фон вирізано`;
     } else {
-      const res = await paintCharacter(job.info, onStatus, painting.ctrl.signal);
+      const res = await paintCharacter(job.info, onStatus, me.ctrl.signal);
       await job.done(res.dataURL);
-      artStatus(`✔ ${job.label} — намальовано (${res.by})`);
+      msg = `✔ ${job.label} — намальовано (${res.by})`;
     }
   } catch (e) {
-    artStatus(painting.ctrl.signal.aborted ? 'Малювання скасовано' : `${job.label}: ${e.message}`, painting.ctrl.signal.aborted ? '' : 'err');
-    if (painting.ctrl.signal.aborted) paintQueue.length = 0;
+    if (me.ctrl.signal.aborted) msg = 'Малювання скасовано';
+    else { msg = `${job.label}: ${e.message}`; cls = 'err'; }
   } finally {
-    painting = null;
-    $('#art-cancel').classList.add('hidden');
-    $('#art-paint').disabled = false;
-    renderLibrary();
+    painting.delete(job.id);
+    if (painting.size || paintQueue.length) {
+      paintStatus();
+      if (cls === 'err') toast(msg, true);
+      else if (msg && !me.ctrl.signal.aborted) toast(msg);
+    } else artStatus(msg, cls);
     runPaintQueue();
   }
 }
-$('#art-cancel').addEventListener('click', () => painting?.ctrl.abort());
+$('#art-cancel').addEventListener('click', () => {
+  paintQueue.length = 0;
+  for (const p of painting.values()) p.ctrl.abort();
+});
 
+// Хто зараз у формі: якщо поки малювали, форму змінили — картинка йде в бібліотеку, а не губиться
+const formKey = (f) => `${f.name}|${f.desc}|${f.kind}`;
 $('#art-paint').addEventListener('click', () => {
   const f = readForm();
   if (!f.desc && !$('#tok-name').value.trim()) return toast('Опиши, як виглядає персонаж, або дай йому ім\'я');
-  queuePaint({ label: f.name, info: f, done: (url) => setPendingImg(url) });
+  const key = formKey(f);
+  const libId = editingLibId;
+  queuePaint({
+    label: f.name, info: f, libId,
+    done: async (url) => {
+      if (formKey(readForm()) === key) return setPendingImg(url);
+      const id = libId || uid();
+      const old = libId && library.find((e) => e.id === libId);
+      await libPut({ ...(old || f), id, img: url });
+      toast(`${f.name} — картинку збережено в бібліотеку 📚`);
+      await reloadLibrary();
+    },
+  });
 });
 
 function paintToken(t) {
@@ -1083,16 +1114,16 @@ async function reloadLibrary() {
 function renderLibrary() {
   const q = $('#lib-search').value.trim().toLowerCase();
   const kind = $('#lib-filter').value;
-  const paintingId = painting?.job?.libId;
+  const paintingIds = new Set([...painting.values()].map((p) => p.job.libId).filter(Boolean));
   const queued = new Set(paintQueue.map((j) => j.libId).filter(Boolean));
   const list = library.filter((e) => (!kind || e.kind === kind) && (!q || e.name.toLowerCase().includes(q) || (e.desc || '').toLowerCase().includes(q)));
   $('#lib-count').textContent = library.length ? `(${library.length})` : '';
   $('#lib-empty').classList.toggle('hidden', library.length > 0);
   $('#lib-grid').innerHTML = list.map((e) => `
-    <div class="lib-card ${e.id === paintingId || queued.has(e.id) ? 'painting' : ''} ${e.id === editingLibId ? 'editing' : ''}" data-id="${e.id}" title="${esc(e.desc || e.name)}">
+    <div class="lib-card ${paintingIds.has(e.id) || queued.has(e.id) ? 'painting' : ''} ${e.id === editingLibId ? 'editing' : ''}" data-id="${e.id}" title="${esc(e.desc || e.name)}">
       <img src="${libThumb(e)}" alt="" class="lc-place-img">
       <div class="lc-name">${esc(e.name)}</div>
-      <div class="lc-meta">${esc(KINDS[e.kind]?.label || '')}${e.maxHp ? ` · ❤${e.maxHp}` : ''}${e.id === paintingId ? ' · 🎨…' : queued.has(e.id) ? ' · ⏳' : ''}</div>
+      <div class="lc-meta">${esc(KINDS[e.kind]?.label || '')}${e.maxHp ? ` · ❤${e.maxHp}` : ''}${paintingIds.has(e.id) ? ' · 🎨…' : queued.has(e.id) ? ' · ⏳' : ''}</div>
       <div class="lc-actions">
         <button class="lc-place" title="Поставити на карту">➕</button>
         <button class="lc-edit" title="Редагувати у формі">✏️</button>
@@ -1493,12 +1524,13 @@ function checkStairs(t) {
 }
 
 /* ================= ✏️ Редактор карти ================= */
-const MATERIALS = { [T.FLOOR]: 'Підлога', [T.WALL]: 'Стіна', [T.DOOR]: 'Двері', [T.WATER]: 'Вода / лава / лід', [T.GRASS]: 'Трава / сніг / пісок', [T.PATH]: 'Стежка', [T.VOID]: 'Скеля (порожнеча)' };
-fillSelect($('#edit-material'), Object.entries(MATERIALS));
+// Масив, а не об'єкт: у об'єкта з числовими ключами першою стала б «порожнеча» (0) — і пензель за замовчуванням стирав би
+const MATERIALS = [[T.FLOOR, '🟫 Підлога'], [T.WALL, '🧱 Стіна'], [T.WATER, '🌊 Вода / лава / лід'], [T.GRASS, '🌿 Трава / сніг / пісок'], [T.PATH, '🟨 Стежка'], [T.DOOR, '🚪 Двері'], [T.VOID, '⬛ Скеля (порожнеча)']];
+fillSelect($('#edit-material'), MATERIALS);
 fillSelect($('#edit-gen-theme'), Object.entries(THEMES));
 const TOOL_HINTS = {
   room: 'Кімната: тягни мишкою прямокутник — з\'явиться кімната зі стінами заданої висоти. Накладені кімнати з\'єднуються.',
-  paint: 'Пензель: тягни прямокутник — клітинки стануть обраним матеріалом.',
+  paint: 'Пензель: обери матеріал (підлога, стіна, вода, трава…) і тягни прямокутник — клітинки стануть цим матеріалом. Щоб стерти — 🧽 Гумка.',
   erase: 'Гумка: тягни прямокутник — усе в ньому зникне.',
   door: 'Двері: клікни по стіні (або протягни вздовж стіни). Клік по наявних дверях змінює їхній замок. Ключ до замка постав інструментом 🪑 «Предмет».',
   height: 'Висота: клікни всередині кімнати — її стіни отримають задану висоту. Або протягни по стінах.',
@@ -1577,7 +1609,7 @@ function setH(m, i, v) {
   m.heights[i] = v;
 }
 // Порожнеча поруч із підлогою стає стіною; самотні стіни без підлоги поруч — знову порожнечею
-function autoWalls(m) {
+function autoWalls(m, keep = null) {
   if (outsideOf(m) !== T.VOID) return;
   const { width: w, height: h, cells } = m;
   const open = (t) => t === T.FLOOR || t === T.DOOR || t === T.WATER || t === T.PATH || t === T.GRASS;
@@ -1591,7 +1623,7 @@ function autoWalls(m) {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = y * w + x;
     if (cells[i] === T.VOID && near(x, y)) cells[i] = T.WALL;
-    else if (cells[i] === T.WALL && !near(x, y)) { cells[i] = T.VOID; setH(m, i, 0); }
+    else if (cells[i] === T.WALL && !near(x, y) && !(keep && inRect({ x, y }, keep))) { cells[i] = T.VOID; setH(m, i, 0); }
   }
 }
 
@@ -1621,7 +1653,7 @@ async function applyEdit(tool, r) {
     const mat = +$('#edit-material').value;
     each((x, y, i) => { m.cells[i] = mat; setH(m, i, mat === T.WALL ? roomH : 0); });
     if (mat === T.WALL || mat === T.VOID) m.props = m.props.filter((p) => !inRect(p, c));
-    autoWalls(m);
+    autoWalls(m, mat === T.WALL ? c : null);
   } else if (tool === 'erase') {
     const base = outsideOf(m);
     each((x, y, i) => { m.cells[i] = base; setH(m, i, 0); });
