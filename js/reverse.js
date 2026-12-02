@@ -260,7 +260,7 @@ function formHtml(t, view, edit) {
       ${area('desc', 'Опис / ефект', x.desc)}
       <label class="check wide"><input type="checkbox" data-f="hasProg" ${x.prog ? 'checked' : ''}> Ще вивчається (прогрес)</label>
       ${f('pcur', 'Прогрес', x.prog?.cur ?? 0, 'number', 'min="0"')}${f('ptarget', 'Мета', x.prog?.target ?? 10, 'number', 'min="1"')}
-      <label>Одиниця<select data-f="punit">${['раз успішного застосування', 'годин тренувань', 'годин медитацій', 'днів'].map((u) => `<option ${x.prog?.unit === u ? 'selected' : ''}>${u}</option>`).join('')}</select></label>`;
+      <label>Одиниця<select data-f="punit">${['раз успішного застосування', 'годин тренувань', 'годин медитацій', 'днів'].map((u) => `<option value="${u}" ${x.prog?.unit === u ? 'selected' : ''}>${u}</option>`).join('')}</select></label>`;
   } else if (view === 'states') {
     x = (edit.id && rv.states.find((s) => s.id === edit.id)) || { name: '', desc: '', rounds: 3 };
     html = `<div class="rk-fh">${x.id ? 'Змінити стан' : 'Новий стан'}</div>

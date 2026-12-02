@@ -6,7 +6,7 @@ MAP = {
     '🎒': 'knapsack', '🎓': 'graduate-cap', '⚡': 'lightning-helix', '⭐': 'round-star', '✨': 'sparkles', '✖': 'cross-mark', '✕': 'cross-mark', '🏰': 'castle', '🎨': 'palette', '🗺': 'treasure-map',
     '📚': 'bookshelf', '📜': 'scroll-unfurled', '🤖': 'robot-golem', '✔': 'check-mark', '✓': 'check-mark',
     '🔀': 'perspective-dice-six-faces-random', '🗝': 'key', '🌐': 'globe', '🎲': 'perspective-dice-six-faces-random',
-    '🔁': 'cycle', '🔄': 'cycle', '⚔': 'crossed-swords', '🚪': 'door', '🌫': 'fog', '⬆': 'arrow-up', '⬇': 'plain-arrow',
+    '🔁': 'cycle', '🌀': 'magic-portal', '🔄': 'cycle', '⚔': 'crossed-swords', '🚪': 'door', '🌫': 'fog', '⬆': 'arrow-up', '⬇': 'plain-arrow',
     '✂': 'scissors', '🧝': 'woman-elf-face', '⚙': 'cog', '🖼': 'portrait', '✏': 'quill-ink', '⛰': 'mountains',
     '⚠': 'hazard-sign', '🪑': 'wooden-chair', '🎵': 'musical-notes', '🧙': 'wizard-face', '🎯': 'archery-target',
     '🛡': 'shield', '🧽': 'soap', '🪜': 'stairs', '👁': 'eye-target', '➕': 'health-normal', '▶': 'play-button',

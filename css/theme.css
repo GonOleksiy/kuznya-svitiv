@@ -438,7 +438,7 @@ input[type="range"] { accent-color: var(--tab); }
 #travel { position: absolute; inset: 0; z-index: 15; background: #2a1d12; overflow: hidden; animation: pageTurn .45s ease both; }
 #travel.hidden { display: none; }
 body.travel-on #cam-bar [data-view], body.travel-on #cam-bar [data-rot] { display: none; }
-#rules-btn.on { background: linear-gradient(180deg, #8a2a3a, #3e1018); color: #ffe6e6; box-shadow: 0 0 8px rgba(200, 60, 80, .5); }
+#rules-btn.on { background: linear-gradient(180deg, #8a4fd0, #2e1250); color: #f4e2ff; box-shadow: 0 0 10px rgba(164, 110, 224, .7); }
 #rules-btn.ro { opacity: .75; cursor: default; }
 #travel-btn.on { background: linear-gradient(180deg, var(--tab-hi, #7a5a2a), var(--tab-lo, #3a2a14)); color: #fff6dc; }
 .tv-map { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
@@ -550,3 +550,40 @@ body.travel-on #cam-bar [data-view], body.travel-on #cam-bar [data-rot] { displa
 .gi-lightning-storm path { fill: url(#gi-fel); }
 .gi-position-marker path, .gi-circle path, .gi-broken-wall path { fill: url(#gi-crimson); }
 .gi-sunset path, .gi-sunrise path { fill: url(#gi-ember); }
+
+/* 🌀 «Реверс»: увесь інтерфейс у фіолетовому (карта й портрети — без змін) */
+body.rev-mode { --g0: #f4e2ff; --g1: #c99bf5; --g2: #8a4fd0; --g3: #3e1a6e; --accent: #c49af0; --gold: #a46ee0; --gold-hi: #ecd8ff; --gold-lo: #5a2e8e; }
+body.rev-mode #sidebar, body.rev-mode #cam-bar, body.rev-mode #music-pop, body.rev-mode #levels-bar, body.rev-mode #dice-panel,
+body.rev-mode #hint, body.rev-mode #toast, body.rev-mode #roll-toast, body.rev-mode #cb-modal, body.rev-mode #rv-panel,
+body.rev-mode .isel-menu, body.rev-mode #travel { filter: hue-rotate(245deg) saturate(1.15); }
+body.rev-mode #sidebar img, body.rev-mode #sidebar canvas, body.rev-mode #cb-modal img, body.rev-mode #cb-modal canvas,
+body.rev-mode #travel canvas, body.rev-mode #travel img, body.rev-mode .cb-card .gi, body.rev-mode #rules-btn { filter: saturate(.87) hue-rotate(-245deg); }
+body.rev-mode #sidebar::before { box-shadow: inset 0 0 40px #8a4fd040; }
+
+/* Список фігурок: кнопки — окремим рядком унизу, щоб хітам вистачало місця */
+.token-item { flex-wrap: wrap; }
+.token-item .ti-main { flex: 1; min-width: 0; }
+.token-item .ti-actions { flex-basis: 100%; display: flex; flex-wrap: nowrap; gap: 3px; }
+.token-item .ti-actions button { padding: 2px 3px; }
+.token-item .ti-actions button { flex: 1 1 30px; min-width: 30px; }
+.ti-hp input { flex: none; width: 50px; text-align: center; font-weight: 700; }
+.tv-secret input { width: 16px !important; height: 16px; flex: none; }
+
+/* 📍 Панель локацій (праворуч угорі над картою) */
+#loc-bar { position: absolute; right: 12px; top: 58px; z-index: 7; max-width: min(320px, 46vw); }
+#loc-btn { margin: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: 0 4px 14px #000a; }
+#loc-pop { position: absolute; right: 0; top: calc(100% + 6px); width: 290px; max-height: 60vh; display: flex; flex-direction: column; gap: 6px; padding: 8px;
+  background: linear-gradient(180deg, #2b1d11f5, #1a110af5); border: 1px solid var(--gold-lo); border-radius: 10px; box-shadow: 0 10px 30px #000c; }
+#loc-pop .lp-head { font-family: var(--f-head); color: var(--gold-hi); font-size: 13px; }
+#loc-pop .lp-list { overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+#loc-pop .lp-item { margin: 0; display: flex; gap: 8px; align-items: center; text-align: left; padding: 4px 6px; }
+#loc-pop .lp-item img { width: 54px; height: 36px; object-fit: cover; border-radius: 4px; flex: none; background: #0006; }
+#loc-pop .lp-item span { display: flex; flex-direction: column; min-width: 0; font-size: 13px; }
+#loc-pop .lp-item small { color: var(--muted); font-size: 10.5px; }
+#loc-pop .lp-item.on { border-color: var(--gold); box-shadow: inset 3px 0 0 var(--gold); }
+#loc-pop .lp-acts { display: flex; gap: 4px; }
+#loc-pop .lp-acts button { margin: 0; flex: 1; }
+#loc-pop .lp-acts [data-lp="world"] { flex: none; }
+body.rev-mode #loc-bar { filter: hue-rotate(245deg) saturate(1.15); }
+body.rev-mode #loc-pop img { filter: saturate(.87) hue-rotate(-245deg); }
+@media (max-width: 760px) { #loc-bar { top: 50px; right: 6px; } }

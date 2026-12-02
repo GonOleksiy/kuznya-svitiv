@@ -306,6 +306,7 @@ $('#city-list').addEventListener('click', (e) => {
   focusArea(li && state.map.layout?.areas?.[+li.dataset.i]);
 });
 $('#city-build').addEventListener('click', async () => {
+  await newLocation();
   const kind = $('#city-kind').value;
   const [w, h] = CITY_SIZE[kind];
   const seed = $('#city-seed').value.trim() || randomSeed();
@@ -483,6 +484,7 @@ async function applyLayout(layout, { description, width, height }, info) {
     state.tokens = state.tokens.filter((o) => !aiHere(o));
     if (state.init.turn >= state.init.order.length) state.init.turn = 0;
     if (!state.init.order.length) state.init.round = 0;
+    await newLocation();
     state.map = { theme: 'ai', width, height, seed: '', image: null, layout, prompt: description, style: $('#map-style').value };
     resetFog();
     await buildMap(true);
@@ -636,8 +638,8 @@ function isWalkable(x, y) {
 function occupied(x, y, s, ignoreId) {
   return state.tokens.some((o) => o.id !== ignoreId && (o.level ?? 0) === viewLevel && x < o.x + occ(o) && x + s > o.x && y < o.y + occ(o) && y + s > o.y);
 }
-function findFreeCell(s) {
-  const start = map.spawn || { x: map.width >> 1, y: map.height >> 1 };
+function findFreeCell(s, from) {
+  const start = from && from.x >= 0 && from.y >= 0 && from.x < map.width && from.y < map.height ? { x: from.x, y: from.y } : map.spawn || { x: map.width >> 1, y: map.height >> 1 };
   const seen = new Set([start.y * map.width + start.x]);
   const queue = [start];
   while (queue.length) {
@@ -920,7 +922,13 @@ function resetForm() {
 $('#form-reset').addEventListener('click', resetForm);
 
 // Поставити фігурку на карту (з форми чи з бібліотеки)
-function placeToken(src) {
+// Клітинка, на яку зараз дивиться камера (центр огляду)
+function viewCell() {
+  const p = controls.target;
+  return { x: Math.floor(p.x + map.width / 2), y: Math.floor(p.z + map.height / 2) };
+}
+// at: клітинка, куди перетягнули; 'spawn' — точка входу карти; без нього — центр огляду камери
+function placeToken(src, at) {
   const t = {
     id: uid(),
     name: src.name, kind: src.kind, icon: src.icon, color: src.color, size: src.size,
@@ -932,7 +940,7 @@ function placeToken(src) {
     x: 0, y: 0,
   };
   for (const k of ['spells', 'spellDC', 'spellAtk', 'castMod', 'charLevel', 'slotsMax', 'pact', 'spellSrc', 'dexMod', 'intMod', 'rv']) if (src[k] != null) t[k] = structuredClone(src[k]);
-  const p = findFreeCell(occ(t));
+  const p = findFreeCell(occ(t), at === 'spawn' ? null : at || viewCell());
   t.x = p.x; t.y = p.y;
   state.tokens.push(t);
   upsertTokenView(t);
@@ -1170,7 +1178,7 @@ $('#token-list').addEventListener('click', async (e) => {
   if (e.target.closest('.to-lib')) {
     await libPut({ id: uid(), name: t.name, kind: t.kind, icon: t.icon, color: t.color, size: t.size, maxHp: t.maxHp, initBonus: t.initBonus || 0, desc: t.desc || '', img: t.img || null, ...(t.rv ? { rv: structuredClone(t.rv), dexMod: t.dexMod, intMod: t.intMod } : {}) });
     toast(`${t.name} — збережено в бібліотеку 📚`);
-    return renderLibrary();
+    return reloadLibrary();
   }
   const hb = e.target.closest('.hp-btn');
   if (hb) {
@@ -1225,7 +1233,7 @@ function renderLibrary() {
   $('#lib-count').textContent = library.length ? `(${library.length})` : '';
   $('#lib-empty').classList.toggle('hidden', library.length > 0);
   $('#lib-grid').innerHTML = list.map((e) => `
-    <div class="lib-card ${paintingIds.has(e.id) || queued.has(e.id) ? 'painting' : ''} ${e.id === editingLibId ? 'editing' : ''}" data-id="${e.id}" title="${esc(e.desc || e.name)}">
+    <div draggable="true" class="lib-card ${paintingIds.has(e.id) || queued.has(e.id) ? 'painting' : ''} ${e.id === editingLibId ? 'editing' : ''}" data-id="${e.id}" title="${esc(e.desc || e.name)}">
       <img src="${libThumb(e)}" alt="" class="lc-place-img">
       <div class="lc-name">${esc(e.name)}</div>
       <div class="lc-meta">${esc(KINDS[e.kind]?.label || '')}${e.maxHp ? ` · ❤${e.maxHp}` : ''}${paintingIds.has(e.id) ? ' · 🎨…' : queued.has(e.id) ? ' · ⏳' : ''}</div>
@@ -1528,7 +1536,8 @@ function renderRev() {
   const rb = $('#rules-btn');
   if (rb) {
     rb.classList.toggle('on', on);
-    rb.innerHTML = on ? '🔄' : '⚔️';
+    rb.innerHTML = on ? '🌀' : '⚔️';
+    document.body.classList.toggle('rev-mode', on);
     rb.title = tr(on ? 'Правила бою: «Реверс» (ОД · ОР · мана). Клік — класика 5e' : 'Правила бою: класика 5e. Клік — «Реверс» (ОД · ОР · мана)');
     rb.classList.toggle('ro', net.role === 'client');
   }
@@ -1850,7 +1859,7 @@ function addLevel(where) {
   };
   if (where === 'below') {
     const n = state.levels.filter((l) => /^Підвал/.test(l.name)).length;
-    state.levels.unshift({ id: uid(), name: n ? `Підвал ${n + 1}` : 'Підвал', map: blank });
+    state.levels.unshift({ id: uid(), name: n ? `Підвал ${n + 1}` : 'Підвал', map: blank, basement: true });
     state.tokens.forEach((t) => { t.level = (t.level ?? 0) + 1; });
     viewLevel++;
     state.level = viewLevel;
@@ -1863,6 +1872,7 @@ function addLevel(where) {
 function renderLevels() {
   const bar = $('#levels-bar');
   if (!bar) return;
+  if (typeof renderLocBar === 'function' && $('#loc-name')) renderLocBar();
   const host = net.role !== 'client';
   const counts = state.levels.map((_, i) => state.tokens.filter((t) => (t.level ?? 0) === i).length);
   // Зверху вниз: верхній поверх угорі, підвал унизу — як у будівлі
@@ -2686,6 +2696,7 @@ function syncMapForm() {
 
 $('#map-seed-rand').addEventListener('click', () => { $('#map-seed').value = randomSeed(); });
 $('#map-generate').addEventListener('click', async () => {
+  await newLocation();
   const seed = $('#map-seed').value.trim() || randomSeed();
   state.map = {
     theme: $('#map-theme').value,
@@ -2839,7 +2850,7 @@ function renderHeroes() {
     let d = null;
     try { d = computeSheet(h); } catch { /* пошкоджений аркуш */ }
     const onMap = !client && state.tokens.some((t) => t.sheetId === h.id);
-    return `<li class="hero-card" data-id="${h.id}">
+    return `<li class="hero-card" draggable="true" data-id="${h.id}" title="Перетягни на карту або натисни 🗺️">
       ${h.portrait ? `<img src="${h.portrait}" alt="">` : `<div class="hc-ic">${d?.C.icon || '🧙'}</div>`}
       <div class="hc-main"><b>${esc(h.name || 'Безіменний герой')}</b><small>${esc(sheetSummary(h))}</small>
         ${d ? `<small>КЗ ${d.ac} · ❤ ${d.hp} · ініц. ${fmtMod(d.init) || '0'}</small>` : ''}</div>
@@ -2869,7 +2880,7 @@ function builderOpts() {
 }
 
 // Герой з аркуша → фігурка на карті (у гравця — запит майстру)
-function placeHero(s) {
+function placeHero(s, at) {
   const src = sheetToToken(s);
   if (net.role === 'client') {
     net.send({ t: 'hero', token: src });
@@ -2882,10 +2893,38 @@ function placeHero(s) {
     toast('Герой уже на карті — дані оновлено');
     return;
   }
-  placeToken(src);
+  placeToken(src, at);
   showTab('chars');
   renderHeroes();
 }
+
+// Перетягування з бібліотеки та зі списку героїв прямо на карту
+document.addEventListener('dragstart', (e) => {
+  const lib = e.target.closest?.('.lib-card'), hero = e.target.closest?.('.hero-card');
+  if (!lib && !hero) return;
+  e.dataTransfer.setData('text/kz-drop', JSON.stringify(lib ? { lib: lib.dataset.id } : { hero: hero.dataset.id }));
+  e.dataTransfer.effectAllowed = 'copy';
+});
+stage.addEventListener('dragover', (e) => {
+  if (!e.dataTransfer.types.includes('text/kz-drop')) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'copy';
+});
+stage.addEventListener('drop', async (e) => {
+  const raw = e.dataTransfer.getData('text/kz-drop');
+  if (!raw) return;
+  e.preventDefault();
+  let d; try { d = JSON.parse(raw); } catch { return; }
+  const c = cellAt(e);
+  if (d.lib) {
+    if (net.role === 'client') return toast('Ставити фігурки з бібліотеки може майстер');
+    const it = library.find((x) => x.id === d.lib);
+    if (it) placeToken(it, c);
+  } else if (d.hero) {
+    const h = heroes.find((x) => x.id === d.hero);
+    if (h) placeHero(h, c);
+  }
+});
 
 // Зміни в аркуші (рівень, хіти, ім'я, портрет) переносимо на його фігурки
 function syncSheetTokens(s) {
@@ -2931,7 +2970,7 @@ function receiveHero(peerId, name, tok) {
     upsertTokenView(old);
     log(`📜 ${esc(name)} оновив героя «${esc(src.name)}»`, 'info');
   } else {
-    placeToken(src);
+    placeToken(src, 'spawn');
     toast(`${name} додав героя «${src.name}»`);
   }
   renderTokenList();
@@ -3035,6 +3074,7 @@ function renderSpellPanel() {
   for (const x of pool) (byLv[x.level] ||= []).push(x);
   const slots = slotState(t);
   const myZones = (state.zones || []).filter((z) => z.casterId === t.id);
+  const keepScroll = [spellPanel.scrollTop, spellPanel.querySelector('.sp-list')?.scrollTop || 0];
   spellPanel.innerHTML = `
     <div class="sp-head"><b>✨ ${esc(t.name)}</b><button class="sp-close" title="Закрити (Esc)">✖</button></div>
     <div class="sp-stats">
@@ -3060,6 +3100,9 @@ function renderSpellPanel() {
     }).join('')}`).join('') || '<p class="note">Немає заклинань. Обери їх в аркуші героя (вкладка 📜 Герої) або постав галочку «усі».</p>'}</div>
     ${myZones.length ? `<div class="sp-zones">${myZones.map((z) => `<span>${esc(z.name)} <button data-zone="${z.id}" title="Прибрати ефект">✖</button></span>`).join('')}</div>` : ''}`;
   spellPanel.classList.remove('hidden');
+  spellPanel.scrollTop = keepScroll[0];
+  const spl = spellPanel.querySelector('.sp-list');
+  if (spl) spl.scrollTop = keepScroll[1];
 }
 
 spellPanel.addEventListener('click', (e) => {
@@ -3413,7 +3456,10 @@ async function renderMaps() {
 $('#map-save').addEventListener('click', async () => {
   const name = $('#map-save-name').value.trim() || state.map.layout?.name || `${THEMES[state.map.theme] || 'Карта'} ${state.map.width}×${state.map.height}`;
   try {
-    await mapPut({ id: uid(), name, thumb: captureThumb(), info: mapInfo(), state: structuredClone(state) });
+    const id = uid();
+    state.scene = { id, name };
+    await mapPut({ id, name, thumb: captureThumb(), info: mapInfo(), state: structuredClone(state) });
+    renderLocBar();
     $('#map-save-name').value = '';
     toast(`Карту «${name}» збережено 🗺️`);
   } catch {
@@ -3429,9 +3475,7 @@ $('#maps-grid').addEventListener('click', async (e) => {
   const entry = await mapGet(id);
   if (!entry) return renderMaps();
   if (e.target.closest('.mc-open') || e.target.closest('.mc-open-img')) {
-    await loadScene({ ...defaultState(), ...structuredClone(entry.state) });
-    toast(`Відкрито «${entry.name}»`);
-    log(`🗺️ Відкрито карту «${esc(entry.name)}»`, 'info');
+    await openLocation(id);
   } else if (e.target.closest('.mc-overwrite')) {
     if (!confirm(`Перезаписати «${entry.name}» поточною сценою?`)) return;
     await mapPut({ ...entry, thumb: captureThumb(), info: mapInfo(), state: structuredClone(state) });
@@ -3443,6 +3487,134 @@ $('#maps-grid').addEventListener('click', async (e) => {
   renderMaps();
 });
 renderMaps();
+
+/* ================= 📍 Локації: швидкий перехід між збереженими сценами =================
+   state.scene = { id, name } — з якою збереженою локацією пов'язана поточна сцена.
+   Перехід зберігає поточну, а герої (і правила, мапа подорожі, музика) переходять разом із загоном. */
+const isBasement = (l) => l.basement || /^(Підвал|Подвал)/.test(l.name || '');
+async function saveCurrentLoc() {
+  if (net.role === 'client' || !state.scene?.id) return false;
+  try {
+    const entry = await mapGet(state.scene.id);
+    if (!entry) { state.scene = null; return false; }
+    state.levels[viewLevel].map = state.map;
+    await mapPut({ ...entry, thumb: captureThumb(), info: mapInfo(), state: structuredClone(state) });
+    return true;
+  } catch { return false; }
+}
+// Нова карта на основному поверсі = нове місце: стара локація зберігається, а її інші поверхи й підвали не переходять у нову
+async function newLocation() {
+  if (net.role === 'client') return;
+  const base = state.levels.filter(isBasement).length;
+  if (viewLevel !== base && state.levels.length > 1) return; // перебудовуємо лише цей поверх
+  await saveCurrentLoc();
+  state.scene = null;
+  if (state.levels.length > 1) {
+    const keep = state.levels[viewLevel];
+    for (const t of state.tokens) {
+      if ((t.level ?? 0) === viewLevel) continue;
+      if (isHero(t)) t.level = viewLevel; else removeTokenView(t.id);
+    }
+    state.tokens = state.tokens.filter((t) => (t.level ?? 0) === viewLevel);
+    state.tokens.forEach((t) => { t.level = 0; });
+    const ids = new Set(state.tokens.map((t) => t.id));
+    state.init.order = state.init.order.filter((id) => ids.has(id));
+    if (state.init.turn >= state.init.order.length) state.init.turn = 0;
+    if (!state.init.order.length) state.init.round = 0;
+    state.levels = [keep];
+    viewLevel = 0; state.level = 0;
+    renderLevels();
+  }
+  renderLocBar();
+}
+async function openLocation(id) {
+  const entry = await mapGet(id);
+  if (!entry) { toast('Локацію не знайдено', true); return renderLocBar(); }
+  await saveCurrentLoc();
+  const party = state.tokens.filter(isHero).map((t) => structuredClone(t));
+  const s = { ...defaultState(), ...structuredClone(entry.state), rules: state.rules, travel: state.travel, musicMood: state.musicMood };
+  s.scene = { id: entry.id, name: entry.name };
+  if (party.length) { // загін приходить сюди: старі копії героїв з цієї локації прибираємо
+    const pids = new Set(party.map((t) => t.id)), sids = new Set(party.map((t) => t.sheetId).filter(Boolean));
+    s.tokens = (s.tokens || []).filter((t) => !isHero(t) && !pids.has(t.id) && !(t.sheetId && sids.has(t.sheetId)));
+    s.init = { order: [], turn: 0, round: 0 };
+  }
+  await loadScene(s);
+  if (party.length) {
+    const lvl = viewLevel;
+    for (const t of party) {
+      t.level = lvl;
+      const p = findFreeCell(occ(t));
+      t.x = p.x; t.y = p.y;
+      state.tokens.push(t);
+      upsertTokenView(t);
+    }
+    renderInit();
+  }
+  renderLore();
+  if (state.map.theme === 'city') renderCityInfo();
+  syncMusic();
+  log(`📍 Загін переходить: <b>${esc(entry.name)}</b>`, 'info');
+  toast(`📍 ${entry.name}`);
+  renderLocBar();
+  renderMaps();
+  save();
+}
+function locTitle() {
+  return state.scene?.name || state.map.layout?.name || map?.cityName || `${THEMES[state.map.theme] || 'Карта'} ${state.map.width}×${state.map.height}`;
+}
+function renderLocBar() {
+  const n = $('#loc-name');
+  if (n) n.textContent = locTitle() + (state.scene ? '' : ' *');
+  $('#loc-btn').title = state.scene ? tr('Локації: швидкий перехід і збереження') : tr('Ця локація ще не збережена — відкрий список і натисни «💾 Зберегти»');
+}
+async function renderLocPop() {
+  let list = [];
+  try { list = await mapsList(); } catch { /* немає IndexedDB */ }
+  const cur = state.scene?.id;
+  $('#loc-pop').innerHTML = `
+    <div class="lp-head">📍 Локації</div>
+    <div class="lp-list">${list.map((m) => `<button class="lp-item ${m.id === cur ? 'on' : ''}" data-id="${m.id}" title="${m.id === cur ? 'Ти тут' : 'Перейти сюди (поточну буде збережено)'}">
+      <img src="${m.thumb || ''}" alt=""><span>${esc(m.name)}<small>${esc(m.info || '')}</small></span></button>`).join('') || '<p class="note">Ще немає збережених локацій</p>'}</div>
+    <div class="lp-acts">
+      ${cur ? '<button data-lp="save" title="Записати зміни в цю локацію">💾 Зберегти</button>' : '<button data-lp="savenew" class="primary" title="Зберегти поточну сцену як локацію">💾 Зберегти</button>'}
+      ${cur ? '<button data-lp="savenew" title="Зберегти копію під новою назвою">＋ Як нову</button>' : ''}
+      <button data-lp="world" title="Усі карти й налаштування — вкладка «Світ»">⚙️</button>
+    </div>`;
+}
+$('#loc-btn').addEventListener('click', async () => {
+  const pop = $('#loc-pop');
+  if (!pop.classList.contains('hidden')) return pop.classList.add('hidden');
+  await renderLocPop();
+  pop.classList.remove('hidden');
+});
+document.addEventListener('pointerdown', (e) => {
+  if (!e.target.closest('#loc-bar')) $('#loc-pop').classList.add('hidden');
+});
+$('#loc-pop').addEventListener('click', async (e) => {
+  const it = e.target.closest('.lp-item'), b = e.target.closest('[data-lp]');
+  if (it) {
+    if (it.dataset.id === state.scene?.id) return;
+    if (!state.scene && !confirm(tr('Поточну локацію ще не збережено — вона зникне. Перейти все одно? (Скасувати — щоб спершу натиснути «💾 Зберегти»)'))) return;
+    $('#loc-pop').classList.add('hidden');
+    return openLocation(it.dataset.id);
+  }
+  if (!b) return;
+  const k = b.dataset.lp;
+  if (k === 'world') { $('#loc-pop').classList.add('hidden'); return showTab('scene'); }
+  if (k === 'save') { if (await saveCurrentLoc()) toast(`💾 «${state.scene.name}» збережено`); renderMaps(); return renderLocPop(); }
+  if (k === 'savenew') {
+    const name = prompt(tr('Назва локації:'), locTitle().replace(/ \*$/, ''));
+    if (!name?.trim()) return;
+    const id = uid();
+    state.scene = { id, name: name.trim().slice(0, 60) };
+    try { await mapPut({ id, name: state.scene.name, thumb: captureThumb(), info: mapInfo(), state: structuredClone(state) }); }
+    catch { toast('Не вдалося зберегти карту', true); return; }
+    toast(`💾 «${state.scene.name}» збережено`);
+    save(); renderLocBar(); renderMaps(); renderLocPop();
+  }
+});
+renderLocBar();
 
 /* ================= 🔑 Експорт / імпорт ключів ШІ ================= */
 const KEY_PREFIX = 'kuznya-svitiv.key.';
@@ -3924,6 +4096,7 @@ travel = createTravel({
     const seed = `${m.name}-${m.id}`;
     const cityKind = ['capital', 'city', 'town', 'village'].includes(m.kind) ? m.kind : { '🏰': 'city', '🏘️': 'village' }[m.icon];
     travel.setMode(false);
+    await newLocation();
     if (cityKind) {
       const [w, h] = CITY_SIZE[cityKind];
       state.map = { theme: 'city', width: w, height: h, seed, image: null, style, city: { kind: cityKind, walls: ['city', 'capital'].includes(cityKind), river: !!m.river, relief: bk === 'hills' ? 'hills' : 'flat' } };

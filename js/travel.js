@@ -622,6 +622,8 @@ export function createTravel(api) {
       ${host() ? `<div class="tv-tbtn"><button data-tv="t" data-h="0.1667" title="Минає 10 хвилин">+10 хв</button><button data-tv="t" data-h="1" title="Минає година">+1 год</button><button data-tv="t" data-h="4" title="Минає 4 години (короткий привал — 1 год)">+4 год</button><button data-tv="sleep" title="Ночівля: 8 годин сну, довгий відпочинок">🌙 Ночівля</button><button data-tv="t" data-h="24" title="Минає доба">+1 день</button></div>` : ''}`;
     if (btn) btn.title = `Режим подорожі: мапа світу, час, голод і спрага · ${c.text}`;
   }
+  // Скільки бурдюків несе загін: по 4 на героя (дві доби води)
+  const wMax = () => Math.max(4, heroes().length * 4);
   const bar = (v, cls) => `<span class="tv-bar ${cls}"><i style="width:${Math.round(v)}%"></i></span>`;
   function renderParty() {
     const t = T(), hs = heroes(), H = host();
@@ -629,7 +631,7 @@ export function createTravel(api) {
     root.querySelector('.tv-party').innerHTML = `
       <div class="tv-sup">
         <span title="Пайки: один — їжа героя на добу">🍞 <b>${t.food}</b></span>${H ? `<button data-tv="food" data-d="-1">−</button><button data-tv="food" data-d="1">+</button>` : ''}
-        <span title="Бурдюки з водою: героєві треба два на добу">💧 <b>${t.water}</b>/${t.waterMax}</span>${H ? `<button data-tv="water" data-d="-1">−</button><button data-tv="water" data-d="1">+</button>` : ''}
+        <span title="Бурдюки з водою: героєві треба два на добу, кожен несе до чотирьох">💧 <b>${t.water}</b>/${wMax()}</span>${H ? `<button data-tv="water" data-d="-1">−</button><button data-tv="water" data-d="1">+</button>` : ''}
       </div>
       ${H ? `<div class="tv-acts">
         <button data-tv="feed" title="Кожен герой їсть пайок і п'є">🍖 Нагодувати всіх</button>
@@ -680,7 +682,7 @@ export function createTravel(api) {
           <label>Радіус, км<input type="number" data-ff="r" min="5" max="2000" value="${Math.round(x.r || 40)}"></label>`
         : `<div class="tv-icons">${PINS.map((p) => `<button data-ico="${p}" class="${(x.icon || '⭐') === p ? 'on' : ''}">${p}</button>`).join('')}</div>`}
         <label>Нотатка<textarea data-ff="note" rows="2">${esc(x.note || '')}</textarea></label>
-        <label class="check"><input type="checkbox" data-ff="secret" ${x.secret ? 'checked' : ''}> 🙈 Таємне — бачить лише майстер</label>
+        <label class="tv-auto tv-secret"><input type="checkbox" data-ff="secret" ${x.secret ? 'checked' : ''}> 🙈 Таємне — бачить лише майстер</label>
         <div class="tv-cb"><button class="primary" data-tv="fsave">💾 Зберегти</button>${x.id ? '<button data-tv="fdel">🗑️</button>' : ''}<button data-tv="cancel">Скасувати</button></div>`;
     } else if (sel) {
       const p = ensureParty(), d = Math.round(Math.hypot(sel.x - p.x, sel.y - p.y));
@@ -690,7 +692,6 @@ export function createTravel(api) {
       html = `<div class="tv-ch">⚙️ Мапа світу</div>
         <label>Назва<input data-wf="name" maxlength="50" value="${esc(t.name)}"></label>
         <div class="tv-row"><label>Ширина, км<input type="number" data-wf="w" min="50" max="20000" value="${t.w}"></label><label>Висота, км<input type="number" data-wf="h" min="50" max="20000" value="${t.h}"></label></div>
-        <div class="tv-row"><label>Бурдюків максимум<input type="number" data-wf="waterMax" min="1" max="99" value="${t.waterMax}"></label></div>
         <div class="tv-cb"><button class="primary" data-tv="wsave">💾 Зберегти</button><button data-tv="wnew" title="Згенерувати інші землі">🎲 Нова мапа</button>
         <label class="file btn" title="Своя картинка мапи">🖼️ Своя мапа<input type="file" accept="image/*" data-tv="wimg" hidden></label>${t.img ? '<button data-tv="wgen">🗺️ Згенерована</button>' : ''}<button data-tv="cancel">✖</button></div>`;
     }
@@ -708,10 +709,15 @@ export function createTravel(api) {
 
   /* ----- Події ----- */
   root.addEventListener('click', (e) => {
-    const t = T(), b = e.target.closest('[data-tv], [data-tool], [data-ico], .tv-pin');
+    const t = T();
+    let b = e.target.closest('[data-tv], [data-tool], [data-ico], .tv-pin');
     if (!b) return;
     if (b.classList.contains('tv-pin')) {
-      if (b.dataset.party) { sel = null; dest = null; renderCard(); return; }
+      if (b.dataset.party) { // загін стоїть на мітці — клік відкриває мітку під ним
+        const under = document.elementsFromPoint(e.clientX, e.clientY).find((el) => el !== b && el.classList?.contains('tv-pin') && el.dataset.m);
+        if (!under) { sel = null; dest = null; renderCard(); return; }
+        b = under;
+      }
       sel = t.markers.find((m) => m.id === b.dataset.m) || null; dest = null; renderCard(); pinSig = ''; draw(); return;
     }
     if (b.dataset.tool) { tool = b.dataset.tool; sel = null; dest = null; renderTools(); renderCard(); return; }
@@ -723,7 +729,7 @@ export function createTravel(api) {
     if (!H) return;
     if (k === 't') return advance(+b.dataset.h);
     if (k === 'sleep') return advance(8, 'sleep');
-    if (k === 'food' || k === 'water') { t[k] = clamp(t[k] + +b.dataset.d, 0, k === 'water' ? t.waterMax : 999); return commit(); }
+    if (k === 'food' || k === 'water') { t[k] = clamp(t[k] + +b.dataset.d, 0, k === 'water' ? wMax() : 999); return commit(); }
     const hid = b.closest('[data-h]')?.dataset.h;
     if (k === 'eat' || k === 'drink') {
       const h = heroes().find((x) => x.id === hid), n = need(hid), f = k === 'eat' ? 'food' : 'water';
@@ -739,7 +745,7 @@ export function createTravel(api) {
       api.log(`🍖 Загін їсть і п'є: пайків ${a}, бурдюків ${d}${t.food < 1 ? ' · ⚠️ їжа скінчилась' : ''}${t.water < 1 ? ' · ⚠️ вода скінчилась' : ''}`, 'info');
       return commit();
     }
-    if (k === 'fill') { t.water = t.waterMax; passHours(0.5); api.log(`🪣 Загін набирає воду: 💧 ${t.water}`, 'info'); return commit(); }
+    if (k === 'fill') { t.water = Math.max(t.water, wMax()); passHours(0.5); api.log(`🪣 Загін набирає воду: 💧 ${t.water}`, 'info'); return commit(); }
     if (k === 'hunt') {
       const r = api.roll(20), got = r >= 15 ? api.roll(6) + 2 : r >= 10 ? api.roll(4) : 0;
       passHours(4);
@@ -773,8 +779,7 @@ export function createTravel(api) {
         for (const o of [...t.markers, ...t.zones, ...(t.party ? [t.party] : [])]) { o.x = Math.round(o.x * kx); o.y = Math.round(o.y * ky); }
         t.trail = [];
       }
-      t.name = v('name').trim().slice(0, 50) || 'Невідомі землі'; t.w = nw; t.h = nh; t.waterMax = clamp(+v('waterMax') || 8, 1, 99);
-      t.water = Math.min(t.water, t.waterMax);
+      t.name = v('name').trim().slice(0, 50) || 'Невідомі землі'; t.w = nw; t.h = nh;
       tool = 'go'; fit();
       return commit();
     }

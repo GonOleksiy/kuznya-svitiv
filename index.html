@@ -323,7 +323,7 @@
 
     <section data-tab="fight" class="panel">
       <h2>⚔️ Ініціатива <span id="init-round" class="muted"></span></h2>
-      <div class="rules-row"><label>Правила бою<select id="rules-select" class="host-only-ctl"></select></label></div>
+      <div class="rules-row hidden"><label>Правила бою<select id="rules-select" class="host-only-ctl"></select></label></div>
       <div class="row host-only">
         <button id="init-roll">🎲 Кинути</button>
         <button id="init-next">Наступний ▶</button>
@@ -433,6 +433,7 @@
       <p class="note">Музика складається наживо під локацію: тема й стиль карти задають лад, інструменти й звуки довкілля. У режимі «Авто» бій починається, щойно кинуто ініціативу. У грі по мережі настрій обирає майстер, а гучність — кожен сам.</p>
     </div>
     <div id="levels-bar"></div>
+    <div id="loc-bar" class="host-only"><button id="loc-btn" title="Локації: швидкий перехід і збереження">📍 <span id="loc-name">Локація</span> ▾</button><div id="loc-pop" class="hidden"></div></div>
     <div id="hint">ЛКМ — крутити камеру · ПКМ — рухати · Колесо — зум · Q/E — поворот · Тягни фігурку мишкою · Del — видалити вибрану</div>
 
     <div id="dice-panel">

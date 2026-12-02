@@ -372,7 +372,7 @@ function renderStep() {
         ${d.lineage?.note ? `<p class="note">${esc(d.lineage.note)}</p>` : ''}
         ${S.skillFrom ? `<p class="cb-sub">Гострі чуття — 1 навичка:</p>${checkList('speciesSkills', S.skillFrom.from, s.speciesSkills, 1)}` : ''}
         ${S.skillAny ? `<p class="cb-sub">Вправність — 1 будь-яка навичка:</p>${checkList('speciesSkills', Object.keys(SKILLS), s.speciesSkills, 1)}` : ''}
-        ${s.speciesId === 'human' ? `<label>Риса походження (Різнобічність)<select data-k="humanFeat">${FEATS.origin.map((f) => `<option ${f === s.humanFeat ? 'selected' : ''}>${f}</option>`).join('')}</select></label>` : ''}
+        ${s.speciesId === 'human' ? `<label>Риса походження (Різнобічність)<select data-k="humanFeat">${FEATS.origin.map((f) => `<option value="${f}" ${f === s.humanFeat ? 'selected' : ''}>${f}</option>`).join('')}</select></label>` : ''}
         <div class="cb-info"><b>${S.icon} ${S.name}</b> — ${S.size}, швидкість ${d.lineage?.speed || S.speed} фт${d.darkvision ? `, темнозір ${d.darkvision} фт` : ''}.
         <ul>${S.traits.map(([n, t]) => `<li><b>${n}.</b> ${t}</li>`).join('')}</ul></div>`;
       break;
@@ -484,7 +484,7 @@ function renderStep() {
             const k = asiKey(c, l);
             const asiUi = isAsi && l <= c.level ? `<div class="cb-asi">
                 <select data-k="${k}.mode"><option value="2" ${!o.mode || o.mode === '2' ? 'selected' : ''}>+2 до однієї</option><option value="11" ${o.mode === '11' ? 'selected' : ''}>+1 до двох</option><option value="feat" ${o.mode === 'feat' ? 'selected' : ''}>${l === 19 ? 'Епічний дар (+1)' : 'Риса'}</option></select>
-                ${o.mode === 'feat' ? `<select data-k="${k}.feat"><option value="">— риса —</option>${(l === 19 ? FEATS.epic : FEATS.general).map((f) => `<option ${f === o.feat ? 'selected' : ''}>${f}</option>`).join('')}</select>${l === 19 ? abSelect(`${k}.a`, o.a) : ''}`
+                ${o.mode === 'feat' ? `<select data-k="${k}.feat"><option value="">— риса —</option>${(l === 19 ? FEATS.epic : FEATS.general).map((f) => `<option value="${f}" ${f === o.feat ? 'selected' : ''}>${f}</option>`).join('')}</select>${l === 19 ? abSelect(`${k}.a`, o.a) : ''}`
                   : `${abSelect(`${k}.a`, o.a)}${o.mode === '11' ? abSelect(`${k}.b`, o.b) : ''}`}</div>` : '';
             return `<div class="cb-lv ${l <= c.level ? 'have' : ''} ${l === c.level ? 'cur' : ''}"><b>${l}</b><div>
               ${fs.map(([n, t]) => `<span title="${esc(t)}">${esc(n)}</span>`).join(' · ')}${isAsi ? ` <span class="asi">${l === 19 ? 'Епічний дар' : 'Підвищення характеристик'}</span>` : ''}${asiUi}</div></div>`;
@@ -502,7 +502,7 @@ function renderStep() {
     }
     case 'about':
       h = `<div class="row"><label>Ім'я<input data-k="name" data-text="1" value="${esc(s.name)}" placeholder="Напр. Арвен"></label><label class="shrink">Колір<input type="color" data-k="color" value="${esc(s.color)}"></label></div>
-        <label>Світогляд<select data-k="alignment">${ALIGN.map((a) => `<option ${a === s.alignment ? 'selected' : ''}>${a}</option>`).join('')}</select></label>
+        <label>Світогляд<select data-k="alignment">${ALIGN.map((a) => `<option value="${a}" ${a === s.alignment ? 'selected' : ''}>${a || '— обери —'}</option>`).join('')}</select></label>
         <label>Як виглядає (для ШІ-художника)<textarea rows="3" data-k="desc" data-text="1" placeholder="Напр.: молода ельфійка-лучниця в зеленому плащі">${esc(s.desc)}</textarea></label>
         <div class="row"><button data-act="paint">🎨 Намалювати портрет</button><label class="file btn">🖼️ Своя картинка<input type="file" accept="image/*" data-act="portrait-file"></label></div>
         <div id="cb-paint-status" class="note"></div>

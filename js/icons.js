@@ -192,7 +192,7 @@ defs.setAttribute('height', '0');
 defs.setAttribute('aria-hidden', 'true');
 defs.style.position = 'absolute';
 defs.innerHTML = `<defs>
-<linearGradient id="gi-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff2c4"/><stop offset=".38" stop-color="#f0c766"/><stop offset=".62" stop-color="#c8892f"/><stop offset="1" stop-color="#7a4f1c"/></linearGradient>
+<linearGradient id="gi-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--g0,#fff2c4)"/><stop offset=".38" style="stop-color:var(--g1,#f0c766)"/><stop offset=".62" style="stop-color:var(--g2,#c8892f)"/><stop offset="1" style="stop-color:var(--g3,#7a4f1c)"/></linearGradient>
 <linearGradient id="gi-blood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9a7a"/><stop offset=".5" stop-color="#d9452c"/><stop offset="1" stop-color="#6e140c"/></linearGradient>
 <linearGradient id="gi-silver" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#bfc6cf"/><stop offset="1" stop-color="#5d6570"/></linearGradient>
 <linearGradient id="gi-ink" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5a3a1a"/><stop offset="1" stop-color="#2a170a"/></linearGradient>
