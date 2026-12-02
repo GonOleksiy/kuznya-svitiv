@@ -4398,6 +4398,17 @@ function canMove(t) {
   return !!t && (state.netFreeMove || t.owner === net.name);
 }
 
+/* ================= 🗺️ Нова локація: перемикач Генератор / ШІ / Картинка ================= */
+const LM_KEY = 'kuznya-svitiv.locmode';
+function setLocMode(m) {
+  if (!['gen', 'ai', 'img'].includes(m)) m = 'gen';
+  document.querySelectorAll('#loc-mode [data-lm]').forEach((b) => b.classList.toggle('on', b.dataset.lm === m));
+  document.querySelectorAll('.loc-new .lm').forEach((el) => el.classList.toggle('hidden', el.dataset.lm !== m));
+  try { localStorage.setItem(LM_KEY, m); } catch { /* нема сховища */ }
+}
+$('#loc-mode').addEventListener('click', (e) => { const b = e.target.closest('[data-lm]'); if (b) setLocMode(b.dataset.lm); });
+try { setLocMode(localStorage.getItem(LM_KEY)); } catch { setLocMode('gen'); }
+
 /* ================= Вкладки меню ================= */
 const TAB_KEY = 'kuznya-svitiv.tab';
 function showTab(name) {

@@ -597,3 +597,15 @@ body.rev-mode #loc-pop img { filter: saturate(.87) hue-rotate(-245deg); }
 /* 🪽 висота польоту фігурки */
 .ti-alt { display: inline-flex !important; flex-direction: row !important; align-items: center; gap: 2px; margin: 0 0 0 4px; font-size: 12px; }
 .ti-alt input { width: 46px !important; padding: 2px 3px; }
+
+/* 🗺️ Нова локація — перемикач режимів */
+.seg { display: flex; gap: 0; margin: 0 0 8px; border: 1px solid var(--line, #5a4630); border-radius: 8px; overflow: hidden; }
+.seg button { flex: 1; margin: 0; border: 0; border-radius: 0; padding: 6px 4px; background: transparent; font-size: 13px; white-space: nowrap; }
+.seg button + button { border-left: 1px solid var(--line, #5a4630); }
+.seg button.on { background: linear-gradient(180deg, var(--g2, #c9a24a), var(--g3, #7a5a1e)); color: #1b120a; font-weight: 600; }
+.loc-new .row label { min-width: 0; }
+.loc-new #map-w, .loc-new #map-h { width: 100%; }
+.loc-new .lm > textarea { width: 100%; margin-bottom: 6px; }
+.loc-new .lm { margin-bottom: 4px; }
+.loc-view { margin-top: 8px; }
+.loc-view summary { cursor: pointer; opacity: .85; }

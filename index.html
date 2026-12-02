@@ -6,41 +6,41 @@
   <title>Кузня Світів</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya:ital,wght@0,400;0,600;1,400&family=Cinzel+Decorative:wght@700&family=Cinzel:wght@500;600;700;900&display=swap">
-  <link rel="stylesheet" href="css/style.css?v=202612022243">
-  <link rel="stylesheet" href="css/theme.css?v=202612022243">
+  <link rel="stylesheet" href="css/style.css?v=202612031330">
+  <link rel="stylesheet" href="css/theme.css?v=202612031330">
   <script type="importmap">
     {
       "imports": {
         "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
         "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
         "@anthropic-ai/sdk": "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.8.0/+esm",
-        "./js/ai.js": "./js/ai.js?v=202612022243",
-        "./js/aiplayer.js": "./js/aiplayer.js?v=202612022243",
-        "./js/art.js": "./js/art.js?v=202612022243",
-        "./js/charbuild.js": "./js/charbuild.js?v=202612022243",
-        "./js/board.js": "./js/board.js?v=202612022243",
-        "./js/dice.js": "./js/dice.js?v=202612022243",
-        "./js/fog.js": "./js/fog.js?v=202612022243",
-        "./js/i18n.js": "./js/i18n.js?v=202612022243",
-        "./js/reverse.js": "./js/reverse.js?v=202612022243",
-        "./js/travel.js": "./js/travel.js?v=202612022243",
-        "./js/icons.js": "./js/icons.js?v=202612022243",
-        "./js/icons-data.js": "./js/icons-data.js?v=202612022243",
-        "./js/lang-ru.js": "./js/lang-ru.js?v=202612022243",
-        "./js/library.js": "./js/library.js?v=202612022243",
-        "./js/main.js": "./js/main.js?v=202612022243",
-        "./js/mapgen.js": "./js/mapgen.js?v=202612022243",
-        "./js/citygen.js": "./js/citygen.js?v=202612022243",
-        "./js/maprender.js": "./js/maprender.js?v=202612022243",
-        "./js/music.js": "./js/music.js?v=202612022243",
-        "./js/net.js": "./js/net.js?v=202612022243",
-        "./js/props3d.js": "./js/props3d.js?v=202612022243",
-        "./js/spells.js": "./js/spells.js?v=202612022243",
-        "./js/spellfx.js": "./js/spellfx.js?v=202612022243",
-        "./js/srd.js": "./js/srd.js?v=202612022243",
-        "./js/storage.js": "./js/storage.js?v=202612022243",
-        "./js/tokens.js": "./js/tokens.js?v=202612022243",
-        "./js/translate.js": "./js/translate.js?v=202612022243"
+        "./js/ai.js": "./js/ai.js?v=202612031330",
+        "./js/aiplayer.js": "./js/aiplayer.js?v=202612031330",
+        "./js/art.js": "./js/art.js?v=202612031330",
+        "./js/charbuild.js": "./js/charbuild.js?v=202612031330",
+        "./js/board.js": "./js/board.js?v=202612031330",
+        "./js/dice.js": "./js/dice.js?v=202612031330",
+        "./js/fog.js": "./js/fog.js?v=202612031330",
+        "./js/i18n.js": "./js/i18n.js?v=202612031330",
+        "./js/reverse.js": "./js/reverse.js?v=202612031330",
+        "./js/travel.js": "./js/travel.js?v=202612031330",
+        "./js/icons.js": "./js/icons.js?v=202612031330",
+        "./js/icons-data.js": "./js/icons-data.js?v=202612031330",
+        "./js/lang-ru.js": "./js/lang-ru.js?v=202612031330",
+        "./js/library.js": "./js/library.js?v=202612031330",
+        "./js/main.js": "./js/main.js?v=202612031330",
+        "./js/mapgen.js": "./js/mapgen.js?v=202612031330",
+        "./js/citygen.js": "./js/citygen.js?v=202612031330",
+        "./js/maprender.js": "./js/maprender.js?v=202612031330",
+        "./js/music.js": "./js/music.js?v=202612031330",
+        "./js/net.js": "./js/net.js?v=202612031330",
+        "./js/props3d.js": "./js/props3d.js?v=202612031330",
+        "./js/spells.js": "./js/spells.js?v=202612031330",
+        "./js/spellfx.js": "./js/spellfx.js?v=202612031330",
+        "./js/srd.js": "./js/srd.js?v=202612031330",
+        "./js/storage.js": "./js/storage.js?v=202612031330",
+        "./js/tokens.js": "./js/tokens.js?v=202612031330",
+        "./js/translate.js": "./js/translate.js?v=202612031330"
       }
     }
   </script>
@@ -60,81 +60,81 @@
       <button id="side-toggle" class="side-toggle" title="Згорнути / розгорнути меню">▾<span>Карта</span></button>
     </nav>
 
-    <section data-tab="map" class="panel ai-panel">
-      <h2>✨ Локація з ШІ</h2>
-      <label>Опиши, що потрібно
-        <textarea id="ai-prompt" rows="3" placeholder="Напр.: затоплений склеп культистів з вівтарем, двома пастками і скелетами-вартовими"></textarea>
-      </label>
-      <p class="note">Розмір береться з полів «Ширина» і «Висота» нижче.</p>
-      <label class="check"><input type="checkbox" id="ai-creatures" checked> Розставити істот з опису</label>
-      <label>Який ШІ використати
-        <select id="ai-provider"></select>
-      </label>
-
-      <div id="ai-chat-mode">
-        <button id="ai-copy" class="primary">1. Скопіювати запит для ШІ</button>
-        <p class="note">Встав його в будь-який безкоштовний чат: chatgpt.com, gemini.google.com, claude.ai, copilot.microsoft.com. Потім скопіюй відповідь (увесь код) і встав нижче.</p>
-        <label>2. Відповідь ШІ
-          <textarea id="ai-answer" rows="3" placeholder='Встав сюди відповідь, що починається з { "name": ...'></textarea>
-        </label>
-        <button id="ai-build" class="primary">3. Побудувати карту</button>
+    <section data-tab="map" class="panel loc-new">
+      <h2>🗺️ Нова локація</h2>
+      <div class="seg" id="loc-mode">
+        <button data-lm="gen" class="on" title="Випадкова карта за типом місцевості">🎲 Генератор</button>
+        <button data-lm="ai" title="Опиши словами — ШІ намалює план">✨ ШІ</button>
+        <button data-lm="img" title="Своя карта-картинка">🖼️ Картинка</button>
       </div>
+      <div class="row">
+        <label>Ширина<input id="map-w" type="number" min="8" max="80" value="30"></label>
+        <label>Висота<input id="map-h" type="number" min="8" max="80" value="20"></label>
+        <label>Стиль<select id="map-style"></select></label>
+      </div>
+      <div class="lm" data-lm="gen">
+        <div class="row">
+          <label>Тип місцевості<select id="map-theme"></select></label>
+          <label>Зерно<input id="map-seed" type="text" title="Однакове зерно = та сама карта"></label>
+          <button id="map-seed-rand" class="shrink icon" title="Випадкове зерно">🎲</button>
+        </div>
+        <button id="map-generate" class="primary">Згенерувати локацію</button>
+      </div>
+      <div class="lm hidden" data-lm="ai">
+        <textarea id="ai-prompt" rows="3" placeholder="Опиши, що потрібно. Напр.: затоплений склеп культистів з вівтарем, двома пастками і скелетами-вартовими"></textarea>
+        <label class="check"><input type="checkbox" id="ai-creatures" checked> Розставити істот з опису</label>
+        <label>Який ШІ використати
+          <select id="ai-provider"></select>
+        </label>
 
-      <div id="ai-key-mode" class="hidden">
-        <button id="ai-generate" class="primary">✨ Згенерувати з ШІ</button>
-        <details id="ai-free-settings">
-          <summary>⚙️ Безкоштовні ШІ та ключі</summary>
-          <p class="note">Програма пробує ШІ зверху вниз: якщо одна вичерпала безкоштовний ліміт або не відповіла, бере наступну. Кожній потрібен безкоштовний ключ без картки (реєстрація 1–2 хв) — достатньо хоча б одного, найкраще почати з Google Gemini. Чим більше ключів, тим рідше все впирається в ліміти. Ключі зберігаються лише в цьому браузері.</p>
-          <ul id="free-ais"></ul>
-        </details>
-        <details id="ai-settings">
-          <summary>⚙️ Ключ</summary>
-          <label><span id="ai-key-label">Ключ</span>
-            <input id="ai-key" type="password" autocomplete="off">
+        <div id="ai-chat-mode">
+          <button id="ai-copy" class="primary">1. Скопіювати запит для ШІ</button>
+          <p class="note">Встав його в будь-який безкоштовний чат: chatgpt.com, gemini.google.com, claude.ai, copilot.microsoft.com. Потім скопіюй відповідь (увесь код) і встав нижче.</p>
+          <label>2. Відповідь ШІ
+            <textarea id="ai-answer" rows="3" placeholder='Встав сюди відповідь, що починається з { "name": ...'></textarea>
           </label>
-          <div class="row">
-            <button id="ai-key-save">Зберегти ключ</button>
-            <button id="ai-key-clear" class="shrink">Стерти</button>
-          </div>
-          <p class="note" id="ai-key-help"></p>
-        </details>
+          <button id="ai-build" class="primary">3. Побудувати карту</button>
+        </div>
+
+        <div id="ai-key-mode" class="hidden">
+          <button id="ai-generate" class="primary">✨ Згенерувати з ШІ</button>
+          <details id="ai-free-settings">
+            <summary>⚙️ Безкоштовні ШІ та ключі</summary>
+            <p class="note">Програма пробує ШІ зверху вниз: якщо одна вичерпала безкоштовний ліміт або не відповіла, бере наступну. Кожній потрібен безкоштовний ключ без картки (реєстрація 1–2 хв) — достатньо хоча б одного, найкраще почати з Google Gemini. Чим більше ключів, тим рідше все впирається в ліміти. Ключі зберігаються лише в цьому браузері.</p>
+            <ul id="free-ais"></ul>
+          </details>
+          <details id="ai-settings">
+            <summary>⚙️ Ключ</summary>
+            <label><span id="ai-key-label">Ключ</span>
+              <input id="ai-key" type="password" autocomplete="off">
+            </label>
+            <div class="row">
+              <button id="ai-key-save">Зберегти ключ</button>
+              <button id="ai-key-clear" class="shrink">Стерти</button>
+            </div>
+            <p class="note" id="ai-key-help"></p>
+          </details>
+        </div>
+      </div>
+      <div class="lm hidden" data-lm="img">
+        <label class="file">🖼️ Обрати картинку (напр. згенеровану ШІ)
+          <input type="file" id="map-image" accept="image/*">
+        </label>
+        <p class="note">Висота в клітинках підбирається за пропорцією картинки.</p>
       </div>
       <div id="ai-status" class="ai-status hidden"></div>
+      <details class="loc-view">
+        <summary>⚙️ Вигляд</summary>
+        <label>Висота стін <input id="wall-h" type="range" min="0" max="2" step="0.1" value="0.8"></label>
+        <label class="check"><input type="checkbox" id="grid-toggle" checked> Показувати сітку</label>
+        <label class="check"><input type="checkbox" id="props3d-toggle" checked> 3D-предмети й тіні</label>
+      </details>
     </section>
 
     <section data-tab="map" class="panel hidden" id="lore-panel">
       <h2>📜 <span id="lore-name"></span></h2>
       <p id="lore-intro" class="lore-intro"></p>
       <ul id="lore-rooms"></ul>
-    </section>
-
-    <section data-tab="map" class="panel">
-      <h2>🗺️ Локація</h2>
-      <div class="row">
-        <label>Тип місцевості
-          <select id="map-theme"></select>
-        </label>
-        <label>Стиль оформлення
-          <select id="map-style"></select>
-        </label>
-      </div>
-      <div class="row">
-        <label>Ширина (клітинок)<input id="map-w" type="number" min="8" max="80" value="30"></label>
-        <label>Висота (клітинок)<input id="map-h" type="number" min="8" max="80" value="20"></label>
-      </div>
-      <div class="row">
-        <label>Зерно (однакове зерно = та сама карта)<input id="map-seed" type="text"></label>
-        <button id="map-seed-rand" class="shrink icon" title="Випадкове зерно">🎲</button>
-      </div>
-      <button id="map-generate" class="primary">Згенерувати локацію</button>
-      <div class="sep"></div>
-      <label>Висота стін <input id="wall-h" type="range" min="0" max="2" step="0.1" value="0.8"></label>
-      <label class="check"><input type="checkbox" id="grid-toggle" checked> Показувати сітку</label>
-      <label class="check"><input type="checkbox" id="props3d-toggle" checked> 3D-предмети й тіні</label>
-      <label class="file">🖼️ Своя карта-картинка (напр. згенерована ШІ)
-        <input type="file" id="map-image" accept="image/*">
-      </label>
-      <p class="note">Розмір у клітинках береться з полів «Ширина» (висота підбирається за пропорцією картинки).</p>
     </section>
 
     <section data-tab="map" class="panel editor-panel">
@@ -182,7 +182,7 @@
       <label class="edit-opt hidden" data-for="gen">🤖 Або опиши словами — ШІ-пензель
         <textarea id="edit-gen-ai" rows="3" placeholder="Напр.: замок з донжоном і двома вежами; ринкова площа з фонтаном; цвинтар з каплицею"></textarea>
       </label>
-      <p class="edit-opt hidden note" data-for="gen">Виділи прямокутник на карті (хоч посеред міста) — усе в ньому перебудується. Якщо опис порожній — береться тип зі списку вище. ШІ — той самий, що на вкладці «Карта → Локація з ШІ».</p>
+      <p class="edit-opt hidden note" data-for="gen">Виділи прямокутник на карті (хоч посеред міста) — усе в ньому перебудується. Якщо опис порожній — береться тип зі списку вище. ШІ — той самий, що на вкладці «Карта → Нова локація → ✨ ШІ».</p>
       <label class="edit-opt hidden" data-for="prop">Розділ
         <select id="edit-prop-cat"></select>
       </label>
@@ -477,7 +477,7 @@
     <div id="toast"></div>
   </main>
 </div>
-<script type="module" src="./js/i18n.js?v=202612022243"></script>
-<script type="module" src="./js/main.js?v=202612022243"></script>
+<script type="module" src="./js/i18n.js?v=202612031330"></script>
+<script type="module" src="./js/main.js?v=202612031330"></script>
 </body>
 </html>
