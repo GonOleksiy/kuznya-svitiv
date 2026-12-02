@@ -90,7 +90,11 @@ export function footprint(id, rot = 0) {
 export const PROP3D = new Set([
   'barrel', 'crate', 'chest', 'sack', 'rubble', 'rock', 'pillar', 'table', 'chair', 'counter',
   'fireplace', 'stove', 'bed', 'mushroom', 'crystal', 'campfire', 'log', 'bush', 'well', 'altar', 'statue', 'tree', 'stairs', 'obj',
+  'torch', 'banner', 'shelf', 'candles', 'weapons', 'cage', 'coffin', 'grave', 'tent', 'cart', 'anvil', 'cauldron', 'stump', 'lantern', 'key',
 ]);
+// Що висить на стіні або стоїть упритул (розвертаємо обличчям до кімнати й притискаємо до стіни)
+const WALL_HUG = new Set(['torch', 'banner', 'shelf', 'fireplace', 'stove']);
+export const KEY_HEX = { copper: '#d9783a', silver: '#d8e2ea', gold: '#ffd23f', iron: '#8c96a0' };
 
 const mats = new Map();
 function mat(color, opts = {}) {
@@ -354,6 +358,118 @@ const BUILD = {
     g.userData.noRandomTurn = true;
     return g;
   },
+  torch(p, wall) {
+    const g = new THREE.Group();
+    g.add(mesh(cyl(0.03, 0.025, wall ? 0.35 : 1.0, 6), mat(WOOD_DARK), 0, wall ? 0.75 : 0.5, 0, wall ? 0.35 : 0, 0, 0));
+    const f = mesh(geo('flameS', () => new THREE.ConeGeometry(0.08, 0.28, 6)), glow('#ffb03a'), 0, wall ? 1.0 : 1.1, wall ? 0.06 : 0);
+    f.castShadow = false;
+    g.add(f);
+    g.userData.light = { color: 0xff9a3a, intensity: 1.3, distance: 4.5, y: 1.0 };
+    return g;
+  },
+  banner() {
+    const g = new THREE.Group();
+    g.add(mesh(box(0.5, 0.9, 0.03), mat('#8b1e2b'), 0, 1.0, 0));
+    g.add(mesh(box(0.56, 0.04, 0.05), mat(WOOD_DARK), 0, 1.46, 0));
+    return g;
+  },
+  shelf() {
+    const g = new THREE.Group();
+    g.add(mesh(box(0.9, 1.1, 0.3), mat(WOOD_DARK), 0, 0.55, 0));
+    for (const y of [0.3, 0.65, 0.95]) g.add(mesh(box(0.8, 0.12, 0.2), mat('#a0683a'), 0, y, 0.03));
+    return g;
+  },
+  candles() {
+    const g = new THREE.Group();
+    g.add(mesh(cyl(0.03, 0.08, 0.9, 6), mat('#3b3b3b'), 0, 0.45, 0));
+    for (const x of [-0.12, 0, 0.12]) {
+      g.add(mesh(cyl(0.025, 0.025, 0.12, 6), mat('#efe6d2'), x, 0.96, 0));
+      g.add(mesh(geo('candle', () => new THREE.ConeGeometry(0.025, 0.06, 5)), glow('#ffcc55'), x, 1.05, 0));
+    }
+    g.userData.light = { color: 0xffb347, intensity: 0.8, distance: 3, y: 1.0 };
+    return g;
+  },
+  weapons() {
+    const g = new THREE.Group();
+    g.add(mesh(box(0.8, 0.06, 0.25), mat(WOOD_DARK), 0, 0.5, 0));
+    for (const x of [-0.25, 0, 0.25]) g.add(mesh(box(0.04, 0.9, 0.04), mat('#b8bcc4'), x, 0.6, 0));
+    return g;
+  },
+  cage() {
+    const g = new THREE.Group();
+    for (const [x, z] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3], [0, -0.3], [0, 0.3], [-0.3, 0], [0.3, 0]]) g.add(mesh(box(0.04, 0.8, 0.04), mat('#4a4a4f'), x, 0.4, z));
+    g.add(mesh(box(0.66, 0.06, 0.66), mat('#3a3a3f'), 0, 0.82, 0));
+    return g;
+  },
+  coffin() {
+    const g = new THREE.Group();
+    g.add(mesh(box(0.42, 0.3, 0.85), mat('#4a2e1a'), 0, 0.15, 0));
+    g.add(mesh(box(0.06, 0.02, 0.4), mat('#c9a14a'), 0, 0.31, -0.1));
+    return g;
+  },
+  grave() {
+    const g = new THREE.Group();
+    g.add(mesh(box(0.5, 0.7, 0.14), mat(STONE), 0, 0.35, -0.2));
+    g.add(mesh(box(0.5, 0.08, 0.7), mat('#5a4a36'), 0, 0.04, 0.1));
+    return g;
+  },
+  tent(p) {
+    const g = new THREE.Group();
+    const t = mesh(geo('tent', () => new THREE.ConeGeometry(0.9, 1.2, 4)), mat('#9a7a4a'), 0, 0.6, 0, 0, Math.PI / 4, 0);
+    t.scale.set(((p.w || 2) / 2), 1, ((p.h || 2) / 2));
+    g.add(t);
+    return g;
+  },
+  cart(p) {
+    const g = new THREE.Group();
+    const d = (p.h || 2) - 0.3;
+    g.add(mesh(box(0.8, 0.35, d), mat(WOOD), 0, 0.45, 0));
+    for (const x of [-0.45, 0.45]) g.add(mesh(cyl(0.25, 0.25, 0.06, 10), mat(WOOD_DARK), x, 0.25, 0, 0, 0, Math.PI / 2));
+    return g;
+  },
+  anvil() {
+    const g = new THREE.Group();
+    g.add(mesh(cyl(0.2, 0.25, 0.35, 8), mat(WOOD_DARK), 0, 0.17, 0));
+    g.add(mesh(box(0.5, 0.15, 0.22), mat('#3b3d42'), 0, 0.42, 0));
+    return g;
+  },
+  cauldron() {
+    const g = new THREE.Group();
+    g.add(mesh(geo('cauldron', () => new THREE.SphereGeometry(0.3, 10, 6, 0, Math.PI * 2, Math.PI / 2.5, Math.PI / 1.6)), mat('#2b2b2e'), 0, 0.32, 0));
+    g.add(mesh(cyl(0.25, 0.25, 0.02, 10), glow('#5dbb4a'), 0, 0.4, 0));
+    return g;
+  },
+  stump() {
+    const g = new THREE.Group();
+    g.add(mesh(cyl(0.22, 0.28, 0.3, 8), mat('#6b4423'), 0, 0.15, 0));
+    g.add(mesh(cyl(0.2, 0.2, 0.02, 8), mat('#c9a06a'), 0, 0.31, 0));
+    return g;
+  },
+  lantern() {
+    const g = new THREE.Group();
+    g.add(mesh(cyl(0.04, 0.05, 1.5, 6), mat('#2b2b2e'), 0, 0.75, 0));
+    g.add(mesh(box(0.16, 0.2, 0.16), glow('#ffd27a'), 0, 1.55, 0));
+    g.userData.light = { color: 0xffc070, intensity: 1.2, distance: 4.5, y: 1.5 };
+    return g;
+  },
+  // Ключ, що лежить на підлозі: світиться кольором замка, який він відмикає
+  key(p) {
+    const g = new THREE.Group();
+    const c = KEY_HEX[p.c] || KEY_HEX.copper;
+    const m = mat(c, { emissive: c, emissiveIntensity: 0.55 });
+    const k = new THREE.Group();
+    k.add(mesh(geo('keyRing', () => new THREE.TorusGeometry(0.08, 0.025, 6, 12)), m, -0.12, 0, 0));
+    k.add(mesh(box(0.24, 0.035, 0.035), m, 0.06, 0, 0));
+    k.add(mesh(box(0.035, 0.08, 0.035), m, 0.15, -0.04, 0));
+    k.add(mesh(box(0.035, 0.06, 0.035), m, 0.1, -0.03, 0));
+    k.position.y = 0.3;
+    k.rotation.set(0.3, hash(p.x, p.y) * 6, 0);
+    k.userData.spin = true;
+    g.add(k);
+    g.userData.light = { color: new THREE.Color(c).getHex(), intensity: 0.5, distance: 1.8, y: 0.35 };
+    g.userData.noRandomTurn = true;
+    return g;
+  },
   // Поки набір моделей вантажиться — напівпрозора «коробка» на місці предмета
   obj(p) {
     const g = new THREE.Group();
@@ -424,6 +540,7 @@ function model(name, opts = {}) {
   } else o.scale.setScalar(s);
   grp.add(o);
   grp.userData.h = sy * o.scale.y;
+  grp.userData.d = sz * o.scale.z;
   return grp;
 }
 const pickBy = (p, k, list) => list[Math.floor(hash(p.x, p.y, k) * list.length) % list.length];
@@ -550,6 +667,55 @@ const MODEL_BUILD = {
     g.userData.light = { color: 0xff8a2a, intensity: 2, distance: 5, y: 0.5 };
     return g;
   },
+  torch(p, st, th, wall) {
+    const id = wall ? (isTavern(th) ? 'q_lantern_wall' : 'kk_torch_mounted') : (st === 'gothic' ? 'kg_lightpost_single' : 'kk_torch_lit');
+    const g = model(id, wall ? { maxH: 0.9 } : { maxH: 1.4 });
+    if (!g) return null;
+    if (wall) g.children[0].position.y = 0.55;
+    g.userData.light = { color: 0xff9a3a, intensity: 1.3, distance: 4.5, y: wall ? 1.1 : (g.userData.h || 1) * 0.9 };
+    return g;
+  },
+  banner(p, st, th) {
+    let list = ['kk_banner_red', 'kk_banner_blue', 'kk_banner_green', 'kk_banner_patterna_red', 'kk_banner_shield_red'];
+    if (st === 'gothic') list = ['kk_banner_thin_white', 'kk_banner_patternb_blue', 'kk_banner_shield_red'];
+    else if (isTavern(th)) list = ['kk_banner_triple_yellow', 'kk_banner_patternc_yellow', 'kk_banner_green'];
+    return model(pickBy(p, 17, list), { w: 1, maxH: 1.5 });
+  },
+  shelf(p, st, th) {
+    const list = isTavern(th) ? ['q_shelf_small_bottles', 'q_bookcase_2', 'kk_shelves', 'q_cabinet', 'q_shelf_arch'] : ['kk_shelf_small_candles', 'kk_shelves', 'q_bookcase_2'];
+    return model(pickBy(p, 18, list), { w: 1, d: 0.6, maxH: 1.4, pad: 1 });
+  },
+  candles(p, st) {
+    const g = model(st === 'gothic' ? pickBy(p, 19, ['kg_candle_multiple', 'q_candlestick_stand']) : 'q_candlestick_stand', { w: 1, d: 1, maxH: 1.1 });
+    if (!g) return null;
+    g.userData.light = { color: 0xffb347, intensity: 0.8, distance: 3, y: (g.userData.h || 0.8) * 0.95 };
+    return g;
+  },
+  weapons: (p) => model(pickBy(p, 20, ['q_weaponstand', 'q_dummy', 'q_weaponstand']), { w: 1, d: 1 }),
+  cage: () => model('q_cage_small', { w: 1, d: 1 }),
+  coffin: (p) => model(pickBy(p, 21, ['kg_coffin', 'kg_coffin_old']), { w: 1, d: 1, pad: 1 }),
+  grave(p, st) {
+    if (st === 'frozen') return model('kh_snow_pile', { w: 1, d: 1 });
+    return model(pickBy(p, 22, ['kg_gravestone_round', 'kg_gravestone_cross', 'kg_gravestone_bevel', 'kg_gravestone_decorative', 'kg_grave_border', 'kg_cross_wood']), { w: 1, d: 1 });
+  },
+  tent(p, st) {
+    const list = st === 'desert' ? ['ks_tent_canvas', 'kn_tent_detailedopen'] : ['kn_tent_detailedopen', 'kn_tent_smallclosed', 'ks_tent'];
+    return model(pickBy(p, 23, list), { w: p.w || 2, d: p.h || 2, pad: 0.95, scale: 1.4 });
+  },
+  cart: (p) => model(pickBy(p, 24, ['kt_cart', 'kt_cart_high', 'q_stall_cart_empty']), { w: p.w || 1, d: p.h || 2, pad: 1 }),
+  anvil: (p) => model(pickBy(p, 25, ['q_anvil_log', 'q_anvil']), { w: 1, d: 1 }),
+  cauldron(p) {
+    const g = model('q_cauldron', { w: 1, d: 1, scale: 1.2 });
+    if (g) g.add(mesh(cyl(0.22, 0.22, 0.02, 10), glow('#5dbb4a'), 0, (g.userData.h || 0.5) * 0.85, 0));
+    return g;
+  },
+  stump: (p, st) => model(st === 'frozen' ? 'kh_rocks_small' : pickBy(p, 26, ['kn_stump_old', 'kn_stump_round', 'kn_stump_rounddetailed', 'kg_trunk']), { w: 1, d: 1, scale: 1.3 }),
+  lantern(p, st) {
+    const g = model(st === 'gothic' ? 'kg_lightpost_single' : st === 'frozen' ? 'kh_lantern' : 'kt_lantern', { w: 1, d: 1, maxH: 1.8 });
+    if (!g) return null;
+    g.userData.light = { color: 0xffc070, intensity: 1.2, distance: 4.5, y: (g.userData.h || 1.4) * 0.9 };
+    return g;
+  },
   // Предмет, поставлений у редакторі (будь-яка модель із наборів)
   obj(p) {
     const c = catalog[p.m];
@@ -570,27 +736,34 @@ const MODEL_BUILD = {
 export const hasPropModels = () => !!models;
 
 /* ---------------- Побудова для карти ---------------- */
-export function buildProps3D(map, parent, { maxLights = 6 } = {}) {
+export function buildProps3D(map, parent, { maxLights = 10 } = {}) {
   const group = new THREE.Group();
   let lights = 0;
+  const WALL = 2;
+  const at = (x, y) => (x < 0 || y < 0 || x >= map.width || y >= map.height ? WALL : map.cells[y * map.width + x]);
+  // Стіна поруч: [dx, dy] або null
+  const wallDir = (p) => [[-1, 0], [1, 0], [0, 1], [0, -1]].find(([dx, dy]) => at(p.x + dx, p.y + dy) === WALL) || null;
   for (const p of map.props) {
     const make = BUILD[p.type];
     if (!make) continue;
-    const o = (models && MODEL_BUILD[p.type]?.(p, map.style || 'classic', map.theme)) || make(p);
+    const wall = WALL_HUG.has(p.type) ? wallDir(p) : null;
+    const o = (models && MODEL_BUILD[p.type]?.(p, map.style || 'classic', map.theme, wall)) || make(p, wall);
     const w = p.w || 1, h = p.h || 1;
     o.position.set(p.x + w / 2 - map.width / 2, 0, p.y + h / 2 - map.height / 2);
     o.userData.cell = { x: p.x, y: p.y, w, h }; // для туману війни
     // Легкий випадковий поворот, щоб усе не стояло "по лінійці" (крім довгих меблів)
-    if (!o.userData.noRandomTurn && (!['table', 'counter', 'altar', 'bed', 'chair', 'log', 'fireplace', 'stove'].includes(p.type) || (p.type === 'table' && w === 1 && h === 1))) {
+    if (!wall && !o.userData.noRandomTurn && (!['table', 'counter', 'altar', 'bed', 'chair', 'log', 'fireplace', 'stove', 'tent', 'cart', 'coffin', 'grave'].includes(p.type) || (p.type === 'table' && w === 1 && h === 1))) {
       o.rotation.y += hash(p.x, p.y, 42) * Math.PI * 2;
     }
-    // Камін/піч біля стіни: розвертаємо "обличчям" до кімнати
-    if (p.type === 'fireplace' || p.type === 'stove') {
-      const at = (x, y) => map.cells[y * map.width + x];
-      const WALL = 2;
-      if (at(p.x - 1, p.y) === WALL) o.rotation.y = Math.PI / 2;
-      else if (at(p.x + 1, p.y) === WALL) o.rotation.y = -Math.PI / 2;
-      else if (at(p.x, p.y + 1) === WALL) o.rotation.y = Math.PI;
+    // Камін, піч, смолоскип, стяг, полиця біля стіни: обличчям до кімнати, спиною до стіни
+    if (wall) {
+      const [dx, dy] = wall;
+      o.rotation.y = dx === -1 ? Math.PI / 2 : dx === 1 ? -Math.PI / 2 : dy === 1 ? Math.PI : 0;
+      if (p.type !== 'fireplace' && p.type !== 'stove') {
+        const off = Math.max(0, 0.48 - (o.userData.d || 0.2) / 2);
+        o.position.x += dx * off;
+        o.position.z += dy * off;
+      }
     }
     // Вогонь світить (обмежуємо кількість ламп заради швидкості)
     if (o.userData.light && lights < maxLights) {

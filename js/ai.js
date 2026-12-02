@@ -49,14 +49,14 @@ const LAYOUT_SCHEMA = {
     },
     doors: {
       type: 'array',
-      items: { type: 'object', additionalProperties: false, required: ['x', 'y'], properties: { x: int, y: int } },
+      items: { type: 'object', additionalProperties: false, required: ['x', 'y', 'lock'], properties: { x: int, y: int, lock: { type: 'string', enum: ['', 'copper', 'silver', 'gold', 'iron'] } } },
     },
     props: {
       type: 'array',
       items: {
         type: 'object', additionalProperties: false,
-        required: ['type', 'x', 'y', 'w', 'h'],
-        properties: { type: { type: 'string', enum: PROP_TYPES }, ...rect },
+        required: ['type', 'x', 'y', 'w', 'h', 'c'],
+        properties: { type: { type: 'string', enum: PROP_TYPES }, ...rect, c: { type: 'string', enum: ['', 'copper', 'silver', 'gold', 'iron'] } },
       },
     },
     creatures: {
@@ -90,7 +90,9 @@ const RULES = `Ти — досвідчений Майстер D&D 5e і карт
   - water, path, grass, void — вода, стежка, трава, скеля.
 - doors — двері ставляться на клітинку стіни між двома приміщеннями або між будівлею й вулицею. Двері в стіні будівлі обов'язкові, інакше туди не зайти.
 - Коридори мають бути шириною 1–2 клітинки й з'єднувати кімнати. Усі приміщення мають бути досяжні.
-- props — предмети стоять на підлозі/траві, не на стінах і не в дверях. w і h зазвичай 1; для довгих (counter, table, rug) можна більше. tree — лише на траві.
+- props — предмети стоять на підлозі/траві, не на стінах і не в дверях. w і h зазвичай 1; для довгих (counter, table, rug) можна більше; tent — 2×2, cart — 1×2. tree — лише на траві.
+- torch, banner, shelf став на підлогу впритул до стіни — вони самі «повиснуть» на ній. Смолоскипи — по одному на кілька клітинок уздовж стін підземель.
+- Замкнені двері: "lock" — колір замка ("copper", "silver", "gold" або "iron"), для звичайних дверей "". Для кожного замка поклади десь у доступному місці (не за цими ж дверима) предмет "key" з тим самим "c". Для інших предметів "c" — "".
 - creatures — лише ті істоти, які випливають з опису (або логічні мешканці, якщо майстер про це просить). Став їх на прохідні клітинки, не на стіни. hp — за правилами 5e.
 - Залиш вільне місце біля входу, де з'являться герої.
 
@@ -106,8 +108,8 @@ const FORMAT = `Відповідай ЛИШЕ одним JSON-об'єктом, �
   "style": один з ${STYLES.map((s) => `"${s}"`).join(', ')},
   "outside": "void" або "grass",
   "areas": [ { "type": один з ${AREA_TYPES.map((s) => `"${s}"`).join(', ')}, "x": 0, "y": 0, "w": 5, "h": 4, "label": "назва", "notes": "нотатки" } ],
-  "doors": [ { "x": 0, "y": 0 } ],
-  "props": [ { "type": один з ${PROP_TYPES.map((s) => `"${s}"`).join(', ')}, "x": 0, "y": 0, "w": 1, "h": 1 } ],
+  "doors": [ { "x": 0, "y": 0, "lock": "" } ],
+  "props": [ { "type": один з ${PROP_TYPES.map((s) => `"${s}"`).join(', ')}, "x": 0, "y": 0, "w": 1, "h": 1, "c": "" } ],
   "creatures": [ { "name": "ім'я", "kind": "monster" або "npc", "icon": один з ${ICONS.map((i) => `"${i.id}"`).join(', ')}, "size": один з ${Object.keys(SIZES).map((s) => `"${s}"`).join(', ')}, "hp": 7, "x": 0, "y": 0 } ]
 }
 Усі числа — цілі. Усі поля обов'язкові.`;
@@ -174,9 +176,9 @@ export function normalizeLayout(raw) {
     style: STYLES.includes(l.style) ? l.style : 'dungeon',
     outside: l.outside === 'grass' ? 'grass' : 'void',
     areas,
-    doors: arr(l.doors).map((d) => ({ x: num(d?.x, -1), y: num(d?.y, -1) })),
+    doors: arr(l.doors).map((d) => ({ x: num(d?.x, -1), y: num(d?.y, -1), lock: ['copper', 'silver', 'gold', 'iron'].includes(d?.lock) ? d.lock : '' })),
     props: arr(l.props).filter((p) => PROP_TYPES.includes(p?.type))
-      .map((p) => ({ type: p.type, x: num(p.x, -1), y: num(p.y, -1), w: Math.max(1, num(p.w, 1)), h: Math.max(1, num(p.h, 1)) })),
+      .map((p) => ({ type: p.type, x: num(p.x, -1), y: num(p.y, -1), w: Math.max(1, num(p.w, 1)), h: Math.max(1, num(p.h, 1)), c: ['copper', 'silver', 'gold', 'iron'].includes(p.c) ? p.c : '' })),
     creatures: arr(l.creatures).filter((c) => c && typeof c === 'object').map((c) => ({
       name: str(c.name) || 'Істота',
       kind: c.kind === 'npc' ? 'npc' : 'monster',

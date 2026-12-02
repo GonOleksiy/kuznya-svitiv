@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { generateMap, layoutToMap, T, WALKABLE, THEMES } from './mapgen.js';
+import { generateMap, layoutToMap, T, WALKABLE, THEMES, KEY_COLORS } from './mapgen.js';
 import { PROVIDERS, FREE_AIS, getEnabled, setEnabled, generateLayout, getApiKey, setApiKey, buildChatPrompt, parseLayoutText } from './ai.js';
 import { Board } from './board.js';
-import { loadPropModels, onKitLoaded, getCatalog, kitsReady, footprint } from './props3d.js';
+import { loadPropModels, onKitLoaded, getCatalog, kitsReady, footprint, KEY_HEX } from './props3d.js';
 import { Music, MOODS, FLAVORS } from './music.js';
 import { MAP_STYLES, STYLE_LIGHT } from './maprender.js';
 import { ICONS, SIZES, KINDS, drawFigure, drawFromImage, drawLabel } from './tokens.js';
@@ -179,17 +179,19 @@ function loadImage(src) {
 
 // Готові дані карти (клітинки + предмети) з її опису: намальована, від ШІ або за зерном генератора
 function computeMap(m) {
+  const noTaken = (props) => (m.taken?.length ? props.filter((p) => !(p.type === 'key' && m.taken.includes(`${p.x},${p.y}`))) : props);
   if (m.cells) {
     return {
       width: m.width, height: m.height, theme: m.base || 'dungeon', style: m.style, seed: m.seed || 'custom',
-      cells: m.cells, props: m.props || [], heights: m.heights || null, spawn: m.spawn || { x: m.width >> 1, y: m.height >> 1 },
+      cells: m.cells, props: noTaken(m.props || []), heights: m.heights || null, spawn: m.spawn || { x: m.width >> 1, y: m.height >> 1 },
+      locks: m.locks || {},
     };
   }
-  if (m.theme === 'ai' && m.layout) return { ...layoutToMap(m.layout, m.width, m.height), style: m.style };
+  if (m.theme === 'ai' && m.layout) { const a = layoutToMap(m.layout, m.width, m.height); return { ...a, props: noTaken(a.props), style: m.style }; }
   if (m.theme === 'image' || m.theme === 'ai') m.theme = 'dungeon';
   const g = generateMap(m);
   m.width = g.width; m.height = g.height;
-  return { ...g, style: m.style };
+  return { ...g, props: noTaken(g.props), style: m.style };
 }
 
 async function buildMap(resetCamera) {
@@ -204,6 +206,7 @@ async function buildMap(resetCamera) {
     board.build(map, img);
   } else {
     map = computeMap(m);
+    board.doorState = m.doors || {};
     board.build(map);
   }
   board.setWallHeight(state.wallHeight);
@@ -650,7 +653,11 @@ stage.addEventListener('pointerdown', (e) => {
   }
   setRay(e);
   const id = pickToken(raycaster);
-  if (!id) return;
+  if (!id) {
+    const d = pickDoor(raycaster);
+    if (d != null) { e.stopPropagation(); clickDoor(d, e); }
+    return;
+  }
   e.stopPropagation();
   selectToken(id);
   if (!canMove(getToken(id))) { toast('Це не твоя фігурка — рухати її може майстер'); return; }
@@ -673,7 +680,7 @@ window.addEventListener('pointermove', (e) => {
     }
     if (e.target === renderer.domElement && e.buttons === 0) {
       setRay(e);
-      renderer.domElement.style.cursor = pickToken(raycaster) ? 'grab' : '';
+      renderer.domElement.style.cursor = pickToken(raycaster) ? 'grab' : pickDoor(raycaster) != null ? 'pointer' : '';
     }
     return;
   }
@@ -705,7 +712,7 @@ window.addEventListener('pointerup', (e) => {
   if (drag) {
     if (drag.moved) {
       const t = getToken(drag.id);
-      if (t && net.role !== 'client') checkStairs(t);
+      if (t && net.role !== 'client') { checkKeys(t); checkStairs(t); }
       save();
     }
     drag = null;
@@ -1000,7 +1007,7 @@ function renderTokenList() {
     <li class="token-item ${t.id === selectedId ? 'selected' : ''} ${t.id === active && state.init.round ? 'active' : ''}" data-id="${t.id}">
       <img class="thumb" src="${views.get(t.id)?.thumb || ''}" alt="">
       <div class="ti-main">
-        <div class="ti-name">${esc(t.name)}${t.conc ? ' <span title="Концентрація">🔁</span>' : ''}<span class="kind">${esc(KINDS[t.kind]?.label || '')}${t.initBonus ? ` · ініц. ${fmtMod(t.initBonus)}` : ''}</span></div>
+        <div class="ti-name">${esc(t.name)}${t.conc ? ' <span title="Концентрація">🔁</span>' : ''}${(t.keys || []).map((c) => ` <span class="ti-key" style="color:${KEY_HEX[c] || '#d9783a'}" title="${esc(KEY_COLORS[c] || '')} ключ">🗝</span>`).join('')}<span class="kind">${esc(KINDS[t.kind]?.label || '')}${t.initBonus ? ` · ініц. ${fmtMod(t.initBonus)}` : ''}</span></div>
         <div class="ti-hp">❤
           <input class="hp" type="number" value="${t.hp}" title="Поточні HP" ${net.role === 'client' ? 'disabled' : ''}>/
           <input class="maxhp" type="number" min="0" value="${t.maxHp}" title="Макс. HP" ${net.role === 'client' ? 'disabled' : ''}>
@@ -1383,6 +1390,90 @@ function syncLevelTokens() {
 }
 
 // Фігурка стала на сходи → переходить на поверх вище/нижче
+/* ================= 🚪 Двері й ключі ================= */
+// Стан дверей лежить у описі поверху: m.doors = { індекс: { o: відчинені, u: відімкнені } }, m.taken = ['x,y' підібраних ключів].
+// Замки (m.locks / map.locks) — від генератора, ШІ або редактора: { індекс: колір ключа }.
+const keyName = (c) => (KEY_COLORS[c] || 'Мідний').toLowerCase();
+// Карта, крізь відчинені двері якої видно (для туману війни)
+function seeThrough(g, lm) {
+  const ds = lm?.doors;
+  if (!ds || !g?.cells) return g;
+  let cells = null;
+  for (const [i, d] of Object.entries(ds)) {
+    if (!d.o || g.cells[i] !== T.DOOR) continue;
+    if (!cells) cells = Array.from(g.cells);
+    cells[i] = T.FLOOR;
+  }
+  return cells ? { ...g, cells } : g;
+}
+function doorLevel(lvl) {
+  const lm = state.levels[lvl]?.map;
+  const g = lvl === viewLevel ? map : levelGrid(lvl);
+  return { lm, g };
+}
+// Герой поруч із дверима, у якого є потрібний ключ (гравець — лише зі своїх фігурок)
+function heroWithKey(lvl, idx, color, who) {
+  const { g } = doorLevel(lvl);
+  const x = idx % g.width, y = Math.floor(idx / g.width);
+  return state.tokens.find((t) => (t.level ?? 0) === lvl && (t.keys || []).includes(color)
+    && (!who || state.netFreeMove || t.owner === who)
+    && x >= t.x - 1 && x <= t.x + occ(t) && y >= t.y - 1 && y <= t.y + occ(t));
+}
+// Майстер (who = null) або гравець (who = ім'я) клікнув по дверях
+function useDoor(lvl, idx, who = null, force = false) {
+  const { lm, g } = doorLevel(lvl);
+  if (!lm || !g || g.cells[idx] !== T.DOOR) return;
+  const ds = (lm.doors ||= {});
+  const st = { ...(ds[idx] || {}) };
+  const color = g.locks?.[idx];
+  if (color && !st.u) {
+    const t = heroWithKey(lvl, idx, color, who);
+    if (t) {
+      st.u = 1;
+      log(`🗝️ ${esc(t.name)} відмикає двері ${esc(keyName(color))} ключем`, 'info');
+    } else if (!who && force) {
+      st.u = 1;
+      log('🔓 Майстер відмикає замкнені двері', 'info');
+    } else {
+      const msg = `🔒 Двері замкнені — потрібен ${keyName(color)} ключ. Підійди до них героєм, який його має`;
+      if (who) log(`🔒 ${esc(who)}: двері замкнені — потрібен ${esc(keyName(color))} ключ`, 'info');
+      else toast(`${msg}. Shift+клік — відімкнути як майстер`);
+      return;
+    }
+  }
+  st.o = st.o ? 0 : 1;
+  ds[idx] = st;
+  if (lvl === viewLevel) board.setDoorState(lm.doors, map.locks || {});
+  fogRev++;
+  refreshFog();
+  save();
+}
+// Герой став на ключ — підбирає його
+function checkKeys(t) {
+  if (!(isHero(t) || t.owner)) return false;
+  const lvl = t.level ?? 0;
+  const { lm, g } = doorLevel(lvl);
+  const k = g?.props?.find((p) => p.type === 'key' && p.x >= t.x && p.x < t.x + occ(t) && p.y >= t.y && p.y < t.y + occ(t));
+  if (!k) return false;
+  (lm.taken ||= []).push(`${k.x},${k.y}`);
+  if (lm.cells) lm.props = (lm.props || []).filter((p) => p !== k && !(p.type === 'key' && p.x === k.x && p.y === k.y));
+  gridCache.delete(lm);
+  t.keys = [...(t.keys || []), k.c || 'copper'];
+  log(`🗝️ ${esc(t.name)} підбирає ${esc(keyName(k.c))} ключ`, 'info');
+  if (lvl === viewLevel) buildMap(false);
+  renderTokenList();
+  save();
+  return true;
+}
+function pickDoor(raycaster) {
+  const hit = raycaster.intersectObjects(board.doorPick || [], false).find((h) => h.object.parent?.parent?.visible !== false);
+  return hit ? hit.object.userData.door : null;
+}
+function clickDoor(idx, e) {
+  if (net.role === 'client') return net.send({ t: 'door', level: viewLevel, idx });
+  useDoor(viewLevel, idx, null, e.shiftKey);
+}
+
 function checkStairs(t) {
   const lm = state.levels[t.level ?? 0]?.map;
   const st = lm?.props?.find((p) => p.type === 'stairs' && p.x >= t.x && p.x < t.x + occ(t) && p.y >= t.y && p.y < t.y + occ(t));
@@ -1409,7 +1500,7 @@ const TOOL_HINTS = {
   room: 'Кімната: тягни мишкою прямокутник — з\'явиться кімната зі стінами заданої висоти. Накладені кімнати з\'єднуються.',
   paint: 'Пензель: тягни прямокутник — клітинки стануть обраним матеріалом.',
   erase: 'Гумка: тягни прямокутник — усе в ньому зникне.',
-  door: 'Двері: клікни по стіні (або протягни вздовж стіни).',
+  door: 'Двері: клікни по стіні (або протягни вздовж стіни). Клік по наявних дверях змінює їхній замок. Ключ до замка постав інструментом 🪑 «Предмет».',
   height: 'Висота: клікни всередині кімнати — її стіни отримають задану висоту. Або протягни по стінах.',
   gen: 'Згенерувати тут: тягни прямокутник від 8×8 — у ньому з\'явиться нова локація обраного типу.',
   stairs: 'Сходи: клікни по клітинці — з\'являться сходи, а на сусідньому поверсі — вихід з них.',
@@ -1472,7 +1563,7 @@ function materializeLevel(i) {
   const mm = {
     theme: 'custom', base: b.theme, style: m.style, width: b.width, height: b.height, seed: b.seed,
     cells: Array.from(b.cells), props: structuredClone(b.props), spawn: { ...b.spawn }, heights: null,
-    layout: m.layout, prompt: m.prompt,
+    layout: m.layout, prompt: m.prompt, locks: { ...(b.locks || {}) }, doors: m.doors, taken: m.taken,
   };
   lv.map = mm;
   if (i === viewLevel) state.map = mm;
@@ -1538,7 +1629,14 @@ async function applyEdit(tool, r) {
     autoWalls(m);
   } else if (tool === 'door') {
     let n = 0;
-    each((x, y, i) => { if (m.cells[i] === T.WALL) { m.cells[i] = T.DOOR; setH(m, i, 0); n++; } });
+    const lock = $('#edit-door-lock').value;
+    m.locks ||= {};
+    each((x, y, i) => {
+      if (m.cells[i] !== T.WALL && m.cells[i] !== T.DOOR) return;
+      m.cells[i] = T.DOOR; setH(m, i, 0); n++;
+      if (lock) m.locks[i] = lock; else delete m.locks[i];
+      if (m.doors?.[i]) delete m.doors[i].u;
+    });
     if (!n) return toast('Двері ставляться на стіну', true);
   } else if (tool === 'height') {
     const start = m.cells[c.y0 * W + c.x0];
@@ -1602,6 +1700,10 @@ const BASIC_PROPS = {
   crate: 'Ящик', chest: 'Скриня', sack: 'Мішок', altar: 'Вівтар', statue: 'Статуя', pillar: 'Колона', well: 'Колодязь',
   campfire: 'Багаття', tree: 'Дерево', bush: 'Кущ', rock: 'Камінь', log: 'Колода', mushroom: 'Гриби', crystal: 'Кристали',
   rubble: 'Уламки', bones: 'Кістки', rug: 'Килим', flowers: 'Квіти',
+  torch: 'Смолоскип (на стіні, якщо поруч стіна)', banner: 'Стяг на стіні', shelf: 'Полиця / шафа біля стіни', candles: 'Свічник',
+  lantern: 'Ліхтар', weapons: 'Стійка зі зброєю', cage: 'Клітка', coffin: 'Труна', grave: 'Надгробок', tent: 'Намет',
+  cart: 'Віз', anvil: 'Ковадло', cauldron: 'Казан', stump: 'Пень',
+  key_copper: '🗝️ Мідний ключ', key_silver: '🗝️ Срібний ключ', key_gold: '🗝️ Золотий ключ', key_iron: '🗝️ Залізний ключ',
 };
 fillSelect($('#edit-prop-cat'), Object.entries(PROP_CATS));
 function fillPropModels() {
@@ -1635,11 +1737,14 @@ function propChoice() {
   let w = 1, h = 1;
   if (type === 'bed') h = 2;
   if (type === 'rug') { w = 2; h = 3; }
+  if (type === 'tent') { w = 2; h = 2; }
+  if (type === 'cart') h = 2;
   if (rot % 2) [w, h] = [h, w];
   return { kind: 'type', type, rot, w, h };
 }
 function makeProp(ch, x, y) {
   if (ch.kind === 'obj') return { type: 'obj', m: ch.id, x, y, w: ch.w, h: ch.h, rot: ch.rot };
+  if (ch.type.startsWith('key_')) return { type: 'key', c: ch.type.slice(4), x, y };
   const p = { type: ch.type, x, y };
   if (ch.w > 1 || ch.h > 1) { p.w = ch.w; p.h = ch.h; }
   const rnd = Math.random();
@@ -1821,13 +1926,13 @@ function refreshFog() {
       if (!hs.length) return;
       const g = levelGrid(i);
       const ex = ensureExplored(lv, g);
-      const nx = mergeExplored(ex, computeVisible(g, hs.map(fogSrc), radius));
+      const nx = mergeExplored(ex, computeVisible(seeThrough(g, lv.map), hs.map(fogSrc), radius));
       if (nx !== ex) { lv.explored = nx; changed = true; }
     });
   }
   let shown = ensureExplored(state.levels[viewLevel], map);
   if (f.auto !== false) {
-    fogVis = computeVisible(map, heroesOn(viewLevel).map(fogSrc), radius);
+    fogVis = computeVisible(seeThrough(map, state.map), heroesOn(viewLevel).map(fogSrc), radius);
     if (!host) shown = mergeExplored(shown, fogVis); // у гравця відкривається одразу, не чекаючи майстра
   } else {
     // Лише ручний режим: усе, що відкрив майстер, видно повністю
@@ -2825,9 +2930,13 @@ function onClientMessage(id, name, msg) {
     t.y = clamp(msg.y | 0, 0, map.height - occ(t));
     views.get(t.id)?.target.copy(tokenWorld(t));
     net.broadcast({ t: 'move', id: t.id, x: t.x, y: t.y }, id);
+    checkKeys(t);
     checkStairs(t);
     refreshFog(); // розвідане записуємо одразу, навіть якщо вкладка майстра у фоні
     save();
+  } else if (msg.t === 'door') {
+    const lvl = clamp(msg.level | 0, 0, state.levels.length - 1);
+    useDoor(lvl, msg.idx | 0, name);
   } else if (msg.t === 'cast') {
     performCast(msg.req || {}, name);
   } else if (msg.t === 'tpatch') {
@@ -2907,7 +3016,7 @@ async function applyRemoteState(s) {
   s.map = s.levels[viewLevel].map;
   const m = s.map;
   const sig = JSON.stringify([viewLevel, m.theme, m.width, m.height, m.seed, m.style, m.layout?.name, m.layout?.areas?.length,
-    m.image ? hashStr(m.image) : '', m.cells ? hashStr(JSON.stringify([m.cells, m.props, m.heights])) : '']);
+    m.image ? hashStr(m.image) : '', m.cells ? hashStr(JSON.stringify([m.cells, m.props, m.heights, m.locks])) : '', m.taken?.length || 0]);
   state = { ...defaultState(), ...s };
   if (sig !== remoteSig) {
     const first = !remoteSig;
@@ -2916,6 +3025,7 @@ async function applyRemoteState(s) {
   } else {
     board.setWallHeight(state.wallHeight);
     board.setGridVisible(state.grid);
+    board.setDoorState(m.doors || {}, map.locks || {});
   }
   const ids = new Set(state.tokens.map((t) => t.id));
   for (const id of [...views.keys()]) if (!ids.has(id)) { removeTokenView(id); tokenSigs.delete(id); }

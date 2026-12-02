@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { T } from './mapgen.js';
 import { renderMapCanvas, treeCanvases, getPalette, shade, makeCanvas } from './maprender.js';
-import { PROP3D, buildProps3D } from './props3d.js';
+import { PROP3D, buildProps3D, KEY_HEX } from './props3d.js';
 
 let treeTextures = null;
 function getTreeTextures() {
@@ -102,6 +102,8 @@ export class Board {
     }
     this.setWallHeight(this.wallHeight);
 
+    this.buildDoors(map);
+
     // 3D-предмети
     if (this.props3d) {
       this.propObjects = buildProps3D(map, this.group).children;
@@ -122,6 +124,105 @@ export class Board {
         this.propObjects.push(s);
         this.group.add(s);
       }
+    }
+  }
+
+  // 🚪 Стулки дверей: відчиняються на завісах; замкнені мають окуття й кольоровий замок
+  buildDoors(map) {
+    this.doorObjs = new Map();
+    this.doorPick = [];
+    const { width: w, height: h, cells } = map;
+    const at = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? T.VOID : cells[y * w + x]);
+    const solid = (t) => t === T.WALL || t === T.VOID;
+    const leafGeo = new THREE.BoxGeometry(0.94, 1, 0.08);
+    leafGeo.translate(0.47, 0.5, 0);
+    const bandGeo = new THREE.BoxGeometry(0.96, 0.06, 0.1);
+    bandGeo.translate(0.47, 0, 0);
+    const wood = new THREE.MeshLambertMaterial({ color: 0x6b4220 });
+    const dark = new THREE.MeshLambertMaterial({ color: 0x2a2a2e });
+    const knob = new THREE.MeshLambertMaterial({ color: 0xd4a63a });
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (at(x, y) !== T.DOOR) continue;
+      const idx = y * w + x;
+      const horiz = solid(at(x - 1, y)) || solid(at(x + 1, y)) || !(solid(at(x, y - 1)) || solid(at(x, y + 1)));
+      const root = new THREE.Group();
+      root.position.set(x - w / 2 + 0.5, 0, y - h / 2 + 0.5);
+      root.rotation.y = horiz ? 0 : Math.PI / 2;
+      const pivot = new THREE.Group();
+      pivot.position.x = -0.47;
+      const leaf = new THREE.Mesh(leafGeo, wood);
+      leaf.castShadow = true;
+      leaf.receiveShadow = true;
+      leaf.userData.door = idx;
+      pivot.add(leaf);
+      const k = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 4), knob);
+      k.position.set(0.8, 0.45, 0.06);
+      pivot.add(k);
+      // Окуття й замок (видно, поки двері замкнені)
+      const lock = new THREE.Group();
+      for (const by of [0.22, 0.78]) { const b = new THREE.Mesh(bandGeo, dark); b.position.y = by; lock.add(b); }
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 0.05), new THREE.MeshLambertMaterial({ color: 0xffffff, emissiveIntensity: 0.5 }));
+      pad.position.set(0.8, 0.45, 0.08);
+      const pad2 = pad.clone(); pad2.position.z = -0.08;
+      lock.add(pad, pad2);
+      lock.userData.pads = [pad, pad2];
+      lock.visible = false;
+      pivot.add(lock);
+      root.add(pivot);
+      root.userData.cell = { x, y, w: 1, h: 1 };
+      this.group.add(root);
+      this.propObjects.push(root);
+      this.doorPick.push(leaf);
+      this.doorObjs.set(idx, { root, pivot, lock, x, y, open: 0, target: 0 });
+    }
+    this.setDoorState(this.doorState || {}, map.locks || {});
+  }
+
+  // doors: { індекс: { o: відчинені, u: відімкнені } }, locks: { індекс: колір ключа }
+  setDoorState(doors = {}, locks = {}) {
+    this.doorState = doors;
+    if (!this.doorObjs) return;
+    let anim = false;
+    for (const [idx, d] of this.doorObjs) {
+      const st = doors[idx] || {};
+      const color = locks[idx];
+      const locked = !!color && !st.u;
+      d.lock.visible = locked;
+      if (locked) for (const p of d.lock.userData.pads) { p.material.color.set(KEY_HEX[color] || '#d9783a'); p.material.emissive.set(KEY_HEX[color] || '#d9783a'); }
+      d.target = st.o ? 1 : 0;
+      if (d.target !== d.open) anim = true;
+    }
+    this.updateDoorHeights();
+    if (anim && !this.doorAnim) {
+      const step = () => {
+        let more = false;
+        for (const d of this.doorObjs.values()) {
+          if (d.open === d.target) continue;
+          d.open += Math.sign(d.target - d.open) * 0.08;
+          if (Math.abs(d.open - d.target) < 0.08) d.open = d.target;
+          else more = true;
+          d.pivot.rotation.y = -d.open * Math.PI * 0.48;
+        }
+        this.doorAnim = more ? requestAnimationFrame(step) : 0;
+      };
+      this.doorAnim = requestAnimationFrame(step);
+    }
+  }
+
+  // Стулка трохи нижча за сусідні стіни
+  updateDoorHeights() {
+    if (!this.doorObjs || !this.map) return;
+    const { width: w, height: h } = this.map;
+    const hs = this.map.heights;
+    for (const d of this.doorObjs.values()) {
+      let wh = 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const xx = d.x + dx, yy = d.y + dy;
+        if (xx < 0 || yy < 0 || xx >= w || yy >= h || this.map.cells[yy * w + xx] !== T.WALL) continue;
+        wh = Math.max(wh, hs?.[yy * w + xx] || this.wallHeight);
+      }
+      d.root.scale.y = Math.max(0.25, Math.min(1.3, (wh || this.wallHeight) * 0.92));
+      d.root.visible = wh > 0.02 || this.wallHeight > 0.02;
     }
   }
 
@@ -155,6 +256,7 @@ export class Board {
       this.wallMesh.setMatrixAt(i, m);
     });
     this.wallMesh.instanceMatrix.needsUpdate = true;
+    this.updateDoorHeights();
   }
 
   setGridVisible(v) { if (this.gridLines) this.gridLines.visible = v; }

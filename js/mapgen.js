@@ -93,14 +93,110 @@ export function generateMap({ width, height, theme, seed }) {
   const rng = makeRng(`${theme}|${seed}|${w}x${h}`);
   const fn = { dungeon: genDungeon, cave: genCave, tavern: genTavern, forest: genForest }[theme] || genDungeon;
   const { grid, props, spawn } = fn(w, h, rng);
-  return { width: w, height: h, theme, seed: String(seed), cells: Array.from(grid.c), props, spawn };
+  const locks = decorate(theme, grid, props, makeRng(`${theme}|${seed}|${w}x${h}|decor`)) || {};
+  return { width: w, height: h, theme, seed: String(seed), cells: Array.from(grid.c), props, spawn, locks };
 }
+
+/* ---------------- Оздоблення: смолоскипи, стяги, полиці, намети… ----------------
+   Окремий генератор випадковостей (зерно + '|decor'), тож старі збережені карти лишаються тими самими —
+   лише отримують декор. Предмети ставляться тільки на вільні клітинки. */
+// Предмети, що висять на стіні або стоять упритул до неї (3D розвертає їх від стіни)
+export const WALL_PROPS = new Set(['torch', 'banner', 'shelf']);
+// Кольори ключів і замків
+export const KEY_COLORS = { copper: 'Мідний', silver: 'Срібний', gold: 'Золотий', iron: 'Залізний' };
+
+function decorate(theme, g, props, r) {
+  const used = new Set();
+  const key = (x, y) => y * g.w + x;
+  for (const p of props) for (let j = 0; j < (p.h || 1); j++) for (let i = 0; i < (p.w || 1); i++) used.add(key(p.x + i, p.y + j));
+  const free = (x, y, w = 1, h = 1, t = T.FLOOR) => {
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      if (!g.in(x + i, y + j) || used.has(key(x + i, y + j)) || g.get(x + i, y + j) !== t) return false;
+    }
+    return true;
+  };
+  const add = (type, x, y, extra = {}) => {
+    const w = extra.w || 1, h = extra.h || 1;
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) used.add(key(x + i, y + j));
+    props.push({ type, x, y, ...extra });
+  };
+  const nearDoor = (x, y) => near(g, x, y, T.DOOR, 1);
+  const wallSide = (x, y) => DIRS4.some(([dx, dy]) => g.get(x + dx, y + dy) === T.WALL);
+  const open8 = (x, y) => {
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (g.get(x + i, y + j) !== T.FLOOR) return false;
+    return true;
+  };
+  const spaced = (list, x, y, d) => !list.some((p) => Math.abs(p.x - x) + Math.abs(p.y - y) < d);
+  const torches = [], walls = [];
+
+  if (theme === 'dungeon' || theme === 'tavern') {
+    for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) {
+      if (!free(x, y) || !wallSide(x, y) || nearDoor(x, y)) continue;
+      const roll = r.next();
+      if (roll < (theme === 'tavern' ? 0.05 : 0.09) && spaced(torches, x, y, 5)) { add('torch', x, y); torches.push({ x, y }); continue; }
+      if (!spaced(walls, x, y, 3)) continue;
+      if (theme === 'tavern' && roll < 0.13) { add('shelf', x, y); walls.push({ x, y }); } else if (roll < (theme === 'tavern' ? 0.16 : 0.09)) { add('banner', x, y); walls.push({ x, y }); }
+    }
+    if (theme === 'dungeon') {
+      for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) {
+        if (free(x, y) && open8(x, y) && r.chance(0.012)) add(r.pick(['cage', 'coffin', 'weapons', 'candles', 'cauldron', 'anvil', 'candles']), x, y);
+      }
+      // Замкнені двері: ключ лежить в іншому місці підземелля (майстер завжди може відчинити сам)
+      const doors = [];
+      for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) if (g.get(x, y) === T.DOOR) doors.push({ x, y });
+      const floors = [];
+      for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) if (free(x, y) && !nearDoor(x, y)) floors.push({ x, y });
+      const colors = Object.keys(KEY_COLORS);
+      const locks = {};
+      let n = 0;
+      for (const d of doors) {
+        if (n >= 3 || !floors.length || !r.chance(0.22)) continue;
+        const c = colors[n % colors.length];
+        locks[key(d.x, d.y)] = c;
+        const f = floors.splice(r.int(0, floors.length - 1), 1)[0];
+        if (free(f.x, f.y)) { add('key', f.x, f.y, { c }); n++; } else delete locks[key(d.x, d.y)];
+      }
+      return locks;
+    }
+    // Біля входу в таверну — ліхтарі й віз
+    for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) {
+      if (g.get(x, y) !== T.DOOR || g.get(x, y + 1) !== T.PATH) continue;
+      for (const dx of [-1, 2]) if (free(x + dx, y + 1, 1, 1, T.GRASS)) add('lantern', x + dx, y + 1);
+    }
+    for (let k = 0; k < 40; k++) {
+      const x = r.int(0, g.w - 1), y = r.int(0, g.h - 2);
+      if (free(x, y, 1, 2, T.GRASS) && near(g, x, y, T.PATH, 1) && !near(g, x, y, T.WALL, 1)) { add('cart', x, y, { w: 1, h: 2 }); break; }
+    }
+  } else if (theme === 'forest') {
+    const fire = props.find((p) => p.type === 'campfire');
+    if (fire) {
+      let tents = 0;
+      for (let k = 0; k < 60 && tents < 2; k++) {
+        const x = fire.x + r.int(-4, 3), y = fire.y + r.int(-4, 3);
+        if (Math.abs(x - fire.x) + Math.abs(y - fire.y) < 3 || !free(x, y, 2, 2, T.GRASS)) continue;
+        add('tent', x, y, { w: 2, h: 2 }); tents++;
+      }
+    }
+    const n = Math.floor((g.w * g.h) / 110);
+    for (let k = 0; k < n * 4; k++) {
+      const x = r.int(0, g.w - 1), y = r.int(0, g.h - 1);
+      if (free(x, y, 1, 1, T.GRASS) && !near(g, x, y, T.PATH, 1)) { add('stump', x, y); if (k > n) break; }
+    }
+  } else if (theme === 'cave') {
+    for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) {
+      if (free(x, y) && wallSide(x, y) && r.chance(0.008)) add(r.pick(['candles', 'cage', 'coffin']), x, y);
+    }
+  }
+  return null;
+}
+
 
 /* ---------------- План від ШІ → карта ---------------- */
 export const PROP_TYPES = [
   'barrel', 'crate', 'chest', 'sack', 'bones', 'rubble', 'rock', 'pillar', 'table', 'chair', 'counter',
   'fireplace', 'stove', 'rug', 'bed', 'mushroom', 'crystal', 'campfire', 'log', 'bush', 'flowers',
   'bridge', 'well', 'altar', 'statue', 'tree',
+  'torch', 'banner', 'shelf', 'candles', 'weapons', 'cage', 'coffin', 'grave', 'tent', 'cart', 'anvil', 'cauldron', 'stump', 'lantern', 'key',
 ];
 const PROP_SET = new Set(PROP_TYPES);
 
@@ -125,7 +221,12 @@ export function layoutToMap(layout, width, height) {
     }
   }
   addWalls(g);
-  for (const d of layout.doors || []) if (g.in(d.x, d.y)) g.set(d.x, d.y, T.DOOR);
+  const locks = {};
+  for (const d of layout.doors || []) {
+    if (!g.in(d.x, d.y)) continue;
+    g.set(d.x, d.y, T.DOOR);
+    if (d.lock && KEY_COLORS[d.lock]) locks[d.y * w + d.x] = d.lock;
+  }
 
   const pp = propPlacer(g);
   for (const p of layout.props || []) {
@@ -135,6 +236,7 @@ export function layoutToMap(layout, width, height) {
     if (t === T.WALL || t === T.VOID || t === T.DOOR) continue;
     const extra = { w: r.w, h: r.h };
     if (p.type === 'tree') Object.assign(extra, { v: (r.x * 7 + r.y * 13) % 4, s: 1.9 + ((r.x * 31 + r.y * 17) % 10) / 10 });
+    if (p.type === 'key') extra.c = KEY_COLORS[p.c] ? p.c : 'copper';
     pp.add(p.type, r.x, r.y, extra);
   }
 
@@ -158,6 +260,7 @@ export function layoutToMap(layout, width, height) {
     cells: Array.from(g.c),
     props: pp.props,
     spawn,
+    locks,
   };
 }
 

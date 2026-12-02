@@ -454,6 +454,31 @@ function drawProp(ctx, p, s, r, pal) {
       ctx.fillText(up ? '▲' : '▼', cx, cy);
       break;
     }
+    case 'key': { // ключ, що світиться кольором свого замка
+      const col = { copper: '#d9783a', silver: '#d8e2ea', gold: '#ffd23f', iron: '#8c96a0' }[p.c] || '#d9783a';
+      ctx.shadowColor = col; ctx.shadowBlur = s * 0.3;
+      ctx.strokeStyle = col; ctx.lineWidth = s * 0.07;
+      circle(ctx, cx - s * 0.14, cy, s * 0.1); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx - s * 0.04, cy); ctx.lineTo(cx + s * 0.24, cy); ctx.lineTo(cx + s * 0.24, cy + s * 0.1);
+      ctx.moveTo(cx + s * 0.14, cy); ctx.lineTo(cx + s * 0.14, cy + s * 0.08); ctx.stroke();
+      ctx.shadowBlur = 0;
+      break;
+    }
+    case 'torch': case 'candles': case 'lantern':
+      ctx.shadowColor = '#ffb347'; ctx.shadowBlur = s * 0.4;
+      ctx.fillStyle = '#ffcf6a'; circle(ctx, cx, cy, s * 0.12); ctx.fill();
+      ctx.shadowBlur = 0;
+      break;
+    case 'banner': case 'shelf': case 'weapons': case 'cage': case 'coffin': case 'grave': case 'tent': case 'cart':
+    case 'anvil': case 'cauldron': case 'stump': {
+      const col = { banner: '#8b1e2b', shelf: '#5c3a1c', weapons: '#8a8f99', cage: '#4a4a4f', coffin: '#4a2e1a', grave: '#8b8781',
+        tent: '#9a7a4a', cart: '#8a5a2e', anvil: '#3b3d42', cauldron: '#2b2b2e', stump: '#6b4423' }[p.type];
+      shadowOn(); ctx.fillStyle = col;
+      if (p.type === 'cauldron' || p.type === 'stump') { circle(ctx, cx, cy, s * 0.3); ctx.fill(); }
+      else ctx.fillRect(X + W * 0.15, Y + H * 0.15, W * 0.7, H * 0.7);
+      shadowOff();
+      break;
+    }
     case 'tree':
       ctx.fillStyle = 'rgba(0,0,0,0.3)';
       ctx.beginPath(); ctx.ellipse(cx + s * 0.1, cy + s * 0.05, s * 0.55, s * 0.42, 0, 0, Math.PI * 2); ctx.fill();

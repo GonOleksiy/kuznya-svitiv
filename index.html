@@ -6,32 +6,32 @@
   <title>Кузня Світів</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&display=swap">
-  <link rel="stylesheet" href="css/style.css?v=202612021131">
+  <link rel="stylesheet" href="css/style.css?v=202612021400">
   <script type="importmap">
     {
       "imports": {
         "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
         "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
         "@anthropic-ai/sdk": "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.8.0/+esm",
-        "./js/ai.js": "./js/ai.js?v=202612021131",
-        "./js/art.js": "./js/art.js?v=202612021131",
-        "./js/charbuild.js": "./js/charbuild.js?v=202612021131",
-        "./js/board.js": "./js/board.js?v=202612021131",
-        "./js/dice.js": "./js/dice.js?v=202612021131",
-        "./js/fog.js": "./js/fog.js?v=202612021131",
-        "./js/library.js": "./js/library.js?v=202612021131",
-        "./js/main.js": "./js/main.js?v=202612021131",
-        "./js/mapgen.js": "./js/mapgen.js?v=202612021131",
-        "./js/maprender.js": "./js/maprender.js?v=202612021131",
-        "./js/music.js": "./js/music.js?v=202612021131",
-        "./js/net.js": "./js/net.js?v=202612021131",
-        "./js/props3d.js": "./js/props3d.js?v=202612021131",
-        "./js/spells.js": "./js/spells.js?v=202612021131",
-        "./js/spellfx.js": "./js/spellfx.js?v=202612021131",
-        "./js/srd.js": "./js/srd.js?v=202612021131",
-        "./js/storage.js": "./js/storage.js?v=202612021131",
-        "./js/tokens.js": "./js/tokens.js?v=202612021131",
-        "./js/translate.js": "./js/translate.js?v=202612021131"
+        "./js/ai.js": "./js/ai.js?v=202612021400",
+        "./js/art.js": "./js/art.js?v=202612021400",
+        "./js/charbuild.js": "./js/charbuild.js?v=202612021400",
+        "./js/board.js": "./js/board.js?v=202612021400",
+        "./js/dice.js": "./js/dice.js?v=202612021400",
+        "./js/fog.js": "./js/fog.js?v=202612021400",
+        "./js/library.js": "./js/library.js?v=202612021400",
+        "./js/main.js": "./js/main.js?v=202612021400",
+        "./js/mapgen.js": "./js/mapgen.js?v=202612021400",
+        "./js/maprender.js": "./js/maprender.js?v=202612021400",
+        "./js/music.js": "./js/music.js?v=202612021400",
+        "./js/net.js": "./js/net.js?v=202612021400",
+        "./js/props3d.js": "./js/props3d.js?v=202612021400",
+        "./js/spells.js": "./js/spells.js?v=202612021400",
+        "./js/spellfx.js": "./js/spellfx.js?v=202612021400",
+        "./js/srd.js": "./js/srd.js?v=202612021400",
+        "./js/storage.js": "./js/storage.js?v=202612021400",
+        "./js/tokens.js": "./js/tokens.js?v=202612021400",
+        "./js/translate.js": "./js/translate.js?v=202612021400"
       }
     }
   </script>
@@ -162,6 +162,9 @@
       </label>
       <label class="edit-opt hidden" data-for="prop">Поворот
         <select id="edit-prop-rot"><option value="0">0°</option><option value="1">90°</option><option value="2">180°</option><option value="3">270°</option></select>
+      </label>
+      <label class="edit-opt hidden" data-for="door">Замок
+        <select id="edit-door-lock"><option value="">Без замка — відчиняються кліком</option><option value="copper">🟠 Мідний замок</option><option value="silver">⚪ Срібний замок</option><option value="gold">🟡 Золотий замок</option><option value="iron">⚫ Залізний замок</option></select>
       </label>
       <label class="edit-opt hidden" data-for="stairs">Куди ведуть
         <select id="edit-stairs-dir"><option value="up">▲ Нагору (поверх вище)</option><option value="down">▼ Униз (поверх нижче)</option></select>
@@ -392,6 +395,6 @@
     <div id="toast"></div>
   </main>
 </div>
-<script type="module" src="./js/main.js?v=202612021131"></script>
+<script type="module" src="./js/main.js?v=202612021400"></script>
 </body>
 </html>
