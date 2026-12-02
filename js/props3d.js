@@ -98,6 +98,11 @@ export const PROP3D = new Set([
 ]);
 // Що висить на стіні або стоїть упритул (розвертаємо обличчям до кімнати й притискаємо до стіни)
 const WALL_HUG = new Set(['torch', 'banner', 'shelf', 'fireplace', 'stove']);
+// face — куди «дивиться» предмет: s = +z, e = +x, n = -z, w = -x. FACE_WALL — де тоді стіна позаду
+const FACE_A = { s: 0, e: Math.PI / 2, n: Math.PI, w: -Math.PI / 2 };
+const FACE_WALL = { s: [0, -1], n: [0, 1], e: [-1, 0], w: [1, 0] };
+// Моделі, в яких «перед» не +z (у чвертях оберту)
+const FRONT = {};
 export const KEY_HEX = { copper: '#d9783a', silver: '#d8e2ea', gold: '#ffd23f', iron: '#8c96a0' };
 
 const mats = new Map();
@@ -253,7 +258,9 @@ const BUILD = {
   },
   bed(p) {
     const g = new THREE.Group();
-    const d = (p.h || 1) > 1 ? (p.h - 0.15) : 0.9;
+    const len = Math.max(p.w || 1, p.h || 1);
+    const d = len > 1 ? len - 0.15 : 0.9;
+    if (!p.face && (p.w || 1) > (p.h || 1)) g.rotation.y = Math.PI / 2;
     g.add(mesh(box(0.7, 0.25, d), mat(WOOD_DARK), 0, 0.125, 0));
     g.add(mesh(box(0.64, 0.08, d - 0.25), mat('#3d5a99'), 0, 0.29, 0.1));
     g.add(mesh(box(0.5, 0.1, 0.2), mat('#f1ece0'), 0, 0.31, -d / 2 + 0.15));
@@ -524,6 +531,7 @@ function model(name, opts = {}) {
   let sx = bb.max.x - bb.min.x, sz = bb.max.z - bb.min.z;
   const sy = bb.max.y - bb.min.y;
   const grp = new THREE.Group();
+  grp.userData.id = name;
   const o = mesh(g, VCOL);
   let turn = opts.turn || 0;
   // Довгий предмет — уздовж довгого боку місця
@@ -638,13 +646,15 @@ const MODEL_BUILD = {
   },
   chair(p, st, th) {
     const list = st === 'cartoon' ? ['km_chair'] : isTavern(th) ? ['kk_chair', 'q_chair_1', 'kk_stool', 'q_stool'] : ['kk_chair', 'kk_stool'];
-    return model(pickBy(p, 11, list), { w: 1, d: 1, turn: Math.floor(hash(p.x, p.y) * 4) });
+    return model(pickBy(p, 11, list), { w: 1, d: 1, turn: p.face ? 0 : Math.floor(hash(p.x, p.y) * 4) });
   },
   bed(p, st, th) {
     const w = p.w || 1, d = p.h || 1;
     let list = ['kk_bed_decorated', 'q_bed_twin1', 'q_bed_twin2', 'kk_bed_frame'];
     if (isOut(th)) list = ['ks_bedroll', 'kn_bed', 'ks_bedroll_frame'];
     else if (isUnder(th)) list = ['kk_bed_floor', 'ks_bedroll', 'kk_bed_frame'];
+    // З напрямком (face) ліжко будуємо вздовж осі z, а розвертає його вже buildProps3D
+    if (p.face) return model(pickBy(p, 12, list), { w: 1, d: Math.max(w, d), pad: 0.95 });
     return model(pickBy(p, 12, list), { w, d, pad: 0.95 });
   },
   altar(p, st) {
@@ -747,10 +757,11 @@ export function buildProps3D(map, parent, { maxLights = 10 } = {}) {
   const at = (x, y) => (x < 0 || y < 0 || x >= map.width || y >= map.height ? WALL : map.cells[y * map.width + x]);
   // Стіна поруч: [dx, dy] або null
   const wallDir = (p) => [[-1, 0], [1, 0], [0, 1], [0, -1]].find(([dx, dy]) => at(p.x + dx, p.y + dy) === WALL) || null;
+  const tops = new Map(); // клітинка → предмет, на який можна щось поставити (on: true)
   for (const p of map.props) {
     const make = BUILD[p.type];
     if (!make) continue;
-    const wall = WALL_HUG.has(p.type) ? wallDir(p) : null;
+    const wall = WALL_HUG.has(p.type) ? (FACE_WALL[p.face] || wallDir(p)) : null;
     const o = (models && MODEL_BUILD[p.type]?.(p, map.style || 'classic', map.theme, wall)) || make(p, wall);
     const w = p.w || 1, h = p.h || 1;
     o.position.set(p.x + w / 2 - map.width / 2, 0, p.y + h / 2 - map.height / 2);
@@ -768,6 +779,24 @@ export function buildProps3D(map, parent, { maxLights = 10 } = {}) {
         o.position.x += dx * off;
         o.position.z += dy * off;
       }
+    }
+    // Напрямок «обличчям» (face): ліжко ногами до кімнати, стілець до столу, шафа від стіни. hug — притиснути спиною до стіни
+    if (p.face && !wall && FACE_A[p.face] != null) {
+      o.rotation.y = FACE_A[p.face] + (FRONT[o.userData.id] || 0) * Math.PI / 2;
+      if (p.hug) {
+        const [dx, dy] = FACE_WALL[p.face];
+        const off = Math.max(0, 0.48 - (o.userData.d || 0.3) / 2);
+        o.position.x += dx * off;
+        o.position.z += dy * off;
+      }
+    }
+    // Дрібниці на стільниці / тумбі: висота — верх предмета під ними
+    if (p.on && p.fy == null && p.fx != null) {
+      const base = tops.get(`${Math.floor(p.fx)},${Math.floor(p.fz)}`);
+      if (base) { base.updateMatrixWorld(true); o.position.y = new THREE.Box3().setFromObject(base).max.y - 0.005; }
+    } else if (!p.on && ['table', 'counter', 'chest', 'crate', 'barrel', 'obj'].includes(p.type)) {
+      const w = p.w || 1, h = p.h || 1;
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) tops.set(`${p.x + i},${p.y + j}`, o);
     }
     // Вільне розміщення (інструмент ✋ «Рухати» чи клік на стіл / стіну): точна позиція, висота, поворот по всіх осях, розмір
     o.userData.prop = p;

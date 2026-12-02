@@ -330,7 +330,7 @@ export function genCity(w, h, r, opts = {}) {
         heights[j * w + i] = 0.45; win[j * w + i] = 1;
       }
     }
-    furnish(b, g, pp, r);
+    furnish(b, g, pp, r, (x, y) => win[y * w + x] === 1);
     // Подвір'я: вивіска й ліхтар біля входу, квіти, бочки, дрова довкола
     const out = { n: [0, -1], s: [0, 1], w: [-1, 0], e: [1, 0] }[b.front];
     const sideCells = b.front === 'n' || b.front === 's' ? [[b.door.x - 1, b.door.y + out[1]], [b.door.x + 1, b.door.y + out[1]]] : [[b.door.x + out[0], b.door.y - 1], [b.door.x + out[0], b.door.y + 1]];
@@ -402,71 +402,308 @@ export function genCity(w, h, r, opts = {}) {
   };
 }
 
-/* ---------------- Обстава будинків ---------------- */
-function furnish(b, g, pp, r) {
-  const x0 = b.x + 1, y0 = b.y + 1, x1 = b.x + b.w - 2, y1 = b.y + b.h - 2;
-  const iw = x1 - x0 + 1, ih = y1 - y0 + 1;
-  // Клітинка всередині біля дверей — вільна, щоб можна було зайти
-  const din = { x: clamp(b.door.x, x0, x1), y: clamp(b.door.y, y0, y1) };
-  const near1 = (p, x, y) => p && Math.abs(x - p.x) + Math.abs(y - p.y) <= 1;
-  const nearDoor = (x, y) => near1(din, x, y) || near1(b.inner, x, y);
-  const edge = [];
-  const center = [];
-  const wallNear = (x, y) => DIRS4.some(([dx, dy]) => g.get(x + dx, y + dy) === T.WALL);
-  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-    if (nearDoor(x, y) || g.get(x, y) !== T.FLOOR) continue;
-    (x === x0 || x === x1 || y === y0 || y === y1 || wallNear(x, y) ? edge : center).push({ x, y });
+/* ---------------- Обстава будинків ----------------
+   Будинок ділиться на кімнати (перегородка → передня й задня), і кожна кімната має роль: світлиця з кухнею, спальня,
+   зала таверни, кухня, казарма… Меблі стоять «як у житті»: ліжко 1×2 головою до стіни, біля нього тумба зі свічкою
+   й скриня в ногах; стіл посередині, стільці обличчям до нього, а на стільниці — миски, кухлі, свічки (on: true);
+   шафи, полиці й камін — під глухими стінами, не перед вікнами; прохід від дверей лишається вільним. */
+const DV = { n: [0, -1], s: [0, 1], w: [-1, 0], e: [1, 0] };
+const OPP = { n: 's', s: 'n', w: 'e', e: 'w' };
+const SIDES = ['n', 's', 'w', 'e'];
+const FOOD = ['kk_plate_food_a', 'kk_plate_food_b', 'kk_plate', 'q_mug', 'q_mug', 'kk_bottle_a_brown', 'q_pot_1'];
+const STUDY = ['q_book_stack_1', 'q_scroll_1', 'kk_candle_lit', 'q_book_stack_1', 'q_potion_2'];
+const BOTTLES = ['kk_bottle_a_brown', 'kk_bottle_b_green', 'kk_bottle_a_labeled_green', 'kk_bottle_c_brown', 'q_potion_1', 'q_potion_2'];
+
+function furnish(b, g, pp, r, isWin) {
+  const X0 = b.x + 1, Y0 = b.y + 1, X1 = b.x + b.w - 2, Y1 = b.y + b.h - 2;
+  // ── Кімнати ──
+  let rooms = [{ x0: X0, y0: Y0, x1: X1, y1: Y1, front: true }];
+  if (b.inner) {
+    const { x: px, y: py } = b.inner;
+    let a, c;
+    if (b.front === 'n' || b.front === 's') { a = { x0: X0, y0: Y0, x1: X1, y1: py - 1 }; c = { x0: X0, y0: py + 1, x1: X1, y1: Y1 }; }
+    else { a = { x0: X0, y0: Y0, x1: px - 1, y1: Y1 }; c = { x0: px + 1, y0: Y0, x1: X1, y1: Y1 }; }
+    const aFront = b.front === 'n' || b.front === 'w';
+    rooms = aFront ? [{ ...a, front: true }, c] : [{ ...c, front: true }, a];
   }
-  const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = r.int(0, i); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-  shuffle(edge); shuffle(center);
-  // Задня стіна — навпроти дверей
-  const back = { n: y1, s: y0, w: null, e: null }[b.front];
-  const backCells = edge.filter((c) => (b.front === 'n' ? c.y === y1 : b.front === 's' ? c.y === y0 : b.front === 'w' ? c.x === x1 : c.x === x0));
-  void back;
-  const putEdge = (type, n = 1, extra = {}) => { let k = 0; for (const c of edge) { if (k >= n) break; if (pp.add(type, c.x, c.y, extra)) k++; } return k; };
-  const putBack = (type, n = 1) => { let k = 0; for (const c of backCells) { if (k >= n) break; if (pp.add(type, c.x, c.y)) k++; } return k; };
-  const putCenter = (type, n = 1, extra = {}) => { let k = 0; for (const c of center) { if (k >= n) break; if (pp.add(type, c.x, c.y, extra)) k++; } return k; };
-  const tableWithChairs = (n = 1) => {
-    let k = 0;
-    for (const c of center) {
-      if (k >= n) break;
-      if (!pp.add('table', c.x, c.y)) continue;
-      k++;
-      for (const [dx, dy] of DIRS4) if (r.chance(0.65) && g.get(c.x + dx, c.y + dy) === T.FLOOR && !nearDoor(c.x + dx, c.y + dy)) pp.add('chair', c.x + dx, c.y + dy);
+  for (const R of rooms) { R.w = R.x1 - R.x0 + 1; R.h = R.y1 - R.y0 + 1; R.cx = (R.x0 + R.x1) / 2; R.cy = (R.y0 + R.y1) / 2; }
+  const inR = (R, x, y) => x >= R.x0 && x <= R.x1 && y >= R.y0 && y <= R.y1;
+
+  // ── Вільний прохід: клітинки біля дверей і стежка від входу до внутрішніх дверей ──
+  const res = new Set();
+  const K = (x, y) => `${x},${y}`;
+  const doors = [b.door, b.inner].filter(Boolean);
+  const inside = (d) => DIRS4.map(([dx, dy]) => ({ x: d.x + dx, y: d.y + dy })).filter((c) => c.x >= X0 && c.x <= X1 && c.y >= Y0 && c.y <= Y1 && g.get(c.x, c.y) === T.FLOOR);
+  for (const d of doors) for (const c of inside(d)) {
+    res.add(K(c.x, c.y));
+    const dx = c.x - d.x, dy = c.y - d.y;
+    if (g.get(c.x + dx, c.y + dy) === T.FLOOR) res.add(K(c.x + dx, c.y + dy)); // ще крок углиб
+  }
+  if (b.inner) {
+    const a = inside(b.door).find((c) => inR(rooms[0], c.x, c.y)), z = inside(b.inner).find((c) => inR(rooms[0], c.x, c.y));
+    if (a && z) {
+      for (let x = Math.min(a.x, z.x); x <= Math.max(a.x, z.x); x++) res.add(K(x, a.y));
+      for (let y = Math.min(a.y, z.y); y <= Math.max(a.y, z.y); y++) res.add(K(z.x, y));
     }
+  }
+  const floorOk = (x, y) => g.get(x, y) === T.FLOOR && !res.has(K(x, y));
+  const fits = (x, y, w = 1, h = 1) => {
+    for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if (!floorOk(i, j)) return false;
+    return pp.free(x, y, w, h);
   };
+  const put = (type, x, y, extra = {}) => fits(x, y, extra.w || 1, extra.h || 1) && pp.add(type, x, y, extra);
+  const obj = (m, x, y, extra = {}) => put('obj', x, y, { m, ...extra });
+  // Дрібниця на поверхні (не займає клітинку)
+  const onTop = (m, fx, fz) => pp.props.push({ type: 'obj', m, x: Math.floor(fx), y: Math.floor(fz), fx: +fx.toFixed(2), fz: +fz.toFixed(2), on: true });
+  const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = r.int(0, i); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const wallAt = (x, y) => g.get(x, y) === T.WALL;
+
+  // Місця під стіною в кімнаті: { x, y, d — бік зі стіною, win — там вікно, corner — кут, far — відстань від входу }
+  const slots = (R) => {
+    const out = [];
+    for (let y = R.y0; y <= R.y1; y++) for (let x = R.x0; x <= R.x1; x++) for (const d of SIDES) {
+      const [dx, dy] = DV[d];
+      if (!wallAt(x + dx, y + dy)) continue;
+      const walls = SIDES.filter((s) => wallAt(x + DV[s][0], y + DV[s][1])).length;
+      out.push({ x, y, d, win: isWin(x + dx, y + dy), corner: walls >= 2, far: Math.hypot(x - b.door.x, y - b.door.y) });
+    }
+    return shuffle(out);
+  };
+  // Предмет під стіною обличчям до кімнати; tall — не ставити перед вікном
+  const atWall = (R, type, { tall = false, corner = null, n = 1, m = null, far = false, extra = {} } = {}) => {
+    const list = slots(R).filter((s) => !(tall && s.win) && (corner == null || s.corner === corner));
+    if (far) list.sort((a, c) => c.far - a.far);
+    let k = 0;
+    for (const s of list) {
+      if (k >= n) break;
+      const ex = { face: OPP[s.d], ...extra };
+      if (type === 'obj') { ex.m = typeof m === 'function' ? m() : m; ex.hug = true; }
+      if (put(type, s.x, s.y, ex)) k++;
+    }
+    return k;
+  };
+  // Ліжко 1×2 головою до стіни (краще в кутку, подалі від дверей), тумба біля голови, скриня в ногах
+  const bed = (R, { stand = true, chest = 0.6 } = {}) => {
+    const list = slots(R).sort((a, c) => (c.corner - a.corner) || (c.far - a.far));
+    for (const s of list) {
+      const f = OPP[s.d], [fx, fy] = DV[f];
+      const x = fx < 0 ? s.x - 1 : s.x, y = fy < 0 ? s.y - 1 : s.y;
+      const w = fx ? 2 : 1, h = fy ? 2 : 1;
+      if (!inR(R, s.x + fx, s.y + fy) || !put('bed', x, y, { w, h, face: f })) continue;
+      if (stand) { // тумба поруч з узголів'ям, уздовж тієї ж стіни
+        for (const [ax, ay] of fx ? [[0, 1], [0, -1]] : [[1, 0], [-1, 0]]) {
+          if (obj('q_nightstand_shelf', s.x + ax, s.y + ay, { face: f, hug: true })) {
+            onTop(r.pick(['kk_candle_lit', 'kk_candle_melted', 'q_book_stack_1']), s.x + ax + 0.5, s.y + ay + 0.5);
+            break;
+          }
+        }
+      }
+      if (r.chance(chest)) put('chest', s.x + fx * 2, s.y + fy * 2, { face: f });
+      return true;
+    }
+    return false;
+  };
+  // Стіл зі стільцями обличчям до нього; size — довжина (1…4). Повертає прямокутник столу
+  const tableSet = (R, { size = 0, items = FOOD, chairs = 0.8 } = {}) => {
+    const len = size || (Math.max(R.w, R.h) >= 6 ? 3 : Math.max(R.w, R.h) >= 4 ? 2 : 1);
+    const horiz = R.w >= R.h;
+    const w = horiz ? len : 1, h = horiz ? 1 : len;
+    const cands = [];
+    for (let y = R.y0 + 1; y + h - 1 <= R.y1 - 1; y++) for (let x = R.x0 + 1; x + w - 1 <= R.x1 - 1; x++) {
+      cands.push({ x, y, k: Math.hypot(x + w / 2 - 0.5 - R.cx, y + h / 2 - 0.5 - R.cy) + r.next() * 0.6 });
+    }
+    if (!cands.length) { atWall(R, 'table', { corner: false }); return null; } // мала кімната — стіл під стіною
+    cands.sort((a, c) => a.k - c.k);
+    for (const c of cands) {
+      if (!put('table', c.x, c.y, w > 1 || h > 1 ? { w, h } : {})) continue;
+      // Стільці по довгих боках (і по торцях, якщо стіл короткий)
+      const ring = [];
+      for (let i = 0; i < len; i++) {
+        if (horiz) ring.push([c.x + i, c.y - 1, 's'], [c.x + i, c.y + 1, 'n']);
+        else ring.push([c.x - 1, c.y + i, 'e'], [c.x + 1, c.y + i, 'w']);
+      }
+      if (len <= 2) {
+        if (horiz) ring.push([c.x - 1, c.y, 'e'], [c.x + w, c.y, 'w']);
+        else ring.push([c.x, c.y - 1, 's'], [c.x, c.y + h, 'n']);
+      }
+      for (const [x, y, f] of ring) if (r.chance(chairs)) put('chair', x, y, { face: f });
+      // Дрібниці на стільниці
+      if (items.length) {
+        const n = Math.max(1, Math.round(len * r.range(1, 2.2)));
+        for (let i = 0; i < n; i++) {
+          const fx = c.x + (horiz ? r.range(0.25, len - 0.25) : r.range(0.3, 0.7));
+          const fz = c.y + (horiz ? r.range(0.3, 0.7) : r.range(0.25, len - 0.25));
+          onTop(r.pick(items), fx, fz);
+        }
+        if (r.chance(0.6)) onTop('kk_candle_lit', c.x + w / 2, c.y + h / 2);
+      }
+      return { x: c.x, y: c.y, w, h };
+    }
+    return null;
+  };
+  const rug = (R, at) => { // килим під столом або посеред кімнати (лише малюнок на підлозі)
+    const x = at ? at.x - 1 : Math.round(R.cx) - 1, y = at ? at.y - 1 : Math.round(R.cy) - 1;
+    const w = at ? at.w + 2 : 3, h = at ? at.h + 2 : 2;
+    if (x >= R.x0 && y >= R.y0 && x + w - 1 <= R.x1 && y + h - 1 <= R.y1) pp.props.push({ type: 'rug', x, y, w, h });
+  };
+  const clutter = (R, list, n) => atWall(R, 'obj', { n, m: () => r.pick(list) }); // дрібне під стінами
+  const stuff = (R, types, n) => { let k = 0; for (let i = 0; i < n * 3 && k < n; i++) k += atWall(R, r.pick(types), { corner: r.chance(0.6) ? true : null }); return k; };
+  const area = (R) => R.w * R.h;
+  const backOf = { n: 's', s: 'n', w: 'e', e: 'w' }[b.front]; // бік задньої стіни
+
+  // ── Ролі кімнат ──
+  const living = (R, { fire = true } = {}) => { // світлиця з кухнею
+    if (fire) atWall(R, r.chance(0.7) ? 'fireplace' : 'stove', { tall: true, far: true });
+    const t = tableSet(R, { items: FOOD });
+    if (t && area(R) >= 16 && r.chance(0.5)) rug(R, t);
+    atWall(R, 'obj', { tall: true, m: () => r.pick(['q_cabinet', 'q_shelf_arch', 'q_cabinet']) });
+    clutter(R, ['q_bucket_wooden_1', 'q_barrel_apples', 'q_vase_2', 'q_farmcrate_apple'], r.int(1, 2));
+    stuff(R, ['barrel', 'sack', 'crate'], r.int(1, 2));
+  };
+  const bedroom = (R, beds = 1) => {
+    for (let i = 0; i < beds; i++) bed(R, { chest: beds > 2 ? 0.3 : 0.6 });
+    atWall(R, 'obj', { tall: true, m: () => r.pick(['q_cabinet', 'q_bookcase_2', 'q_cabinet']) });
+    if (beds <= 2 && area(R) >= 9) rug(R);
+    if (r.chance(0.5)) clutter(R, ['q_vase_4', 'q_bucket_wooden_1', 'q_bookstand'], 1);
+  };
+  const cottage = (R) => { // одна кімната: ліжко в кутку, вогнище, стіл, скриня
+    bed(R);
+    atWall(R, r.chance(0.6) ? 'fireplace' : 'stove', { tall: true });
+    tableSet(R, { size: 1, items: FOOD, chairs: 0.6 });
+    if (r.chance(0.6)) atWall(R, 'obj', { tall: true, m: 'q_cabinet' });
+    stuff(R, ['barrel', 'sack', 'crate', 'chest'], r.int(1, 2));
+  };
+  const hall = (R) => { // зала таверни: шинквас уздовж задньої стіни, за ним бочки й полиці з пляшками
+    const horiz = backOf === 'n' || backOf === 's';
+    const len = Math.min(4, (horiz ? R.w : R.h) - 2);
+    if (len >= 2) {
+      const wallLine = backOf === 'n' ? R.y0 : backOf === 's' ? R.y1 : backOf === 'w' ? R.x0 : R.x1;
+      const inward = backOf === 'n' || backOf === 'w' ? 1 : -1;
+      const along0 = horiz ? R.x0 + r.int(0, Math.max(0, R.w - len - 1)) : R.y0 + r.int(0, Math.max(0, R.h - len - 1));
+      const cx = horiz ? along0 : wallLine + inward, cy = horiz ? wallLine + inward : along0;
+      if (put('counter', cx, cy, horiz ? { w: len, h: 1 } : { w: 1, h: len })) {
+        for (let i = 0; i < len; i++) {
+          const bx = horiz ? cx + i : wallLine, by = horiz ? wallLine : cy + i;
+          if (i % 2) put('barrel', bx, by);
+          else obj(r.pick(['q_shelf_small_bottles', 'q_cabinet', 'q_shelf_arch']), bx, by, { face: OPP[backOf], hug: true });
+          onTop(r.pick(['q_mug', 'q_mug', 'kk_bottle_a_brown', 'kk_plate']), (horiz ? cx + i : cx) + 0.5, (horiz ? cy : cy + i) + 0.5);
+        }
+      }
+    }
+    atWall(R, 'fireplace', { tall: true, far: true });
+    const n = Math.max(1, Math.floor(area(R) / 12));
+    for (let i = 0; i < n; i++) tableSet(R, { size: r.pick([1, 2, 2]), items: ['q_mug', 'q_mug', 'kk_plate_food_a', 'kk_bottle_a_brown', 'kk_plate_food_b'] });
+    stuff(R, ['barrel', 'barrel'], 1);
+  };
+  const kitchen = (R) => {
+    atWall(R, 'stove', { tall: true });
+    atWall(R, 'obj', { tall: true, n: 2, m: () => r.pick(['q_cabinet', 'q_shelf_arch']) });
+    tableSet(R, { size: 2, items: ['kk_plate_food_a', 'kk_plate_food_b', 'kk_plate_stack', 'q_pot_1', 'q_bucket_metal'], chairs: 0.2 });
+    stuff(R, ['barrel', 'sack', 'crate'], r.int(2, 4));
+    clutter(R, ['q_barrel_apples', 'q_bucket_wooden_1', 'q_farmcrate_apple'], 1);
+  };
+  const barracks = (R) => {
+    for (let i = 0; i < 6; i++) bed(R, { stand: false, chest: 0.8 });
+    atWall(R, 'weapons', { tall: true });
+  };
+
+  // ── Що в якій будівлі ──
+  const [A, Bk] = rooms;
   switch (b.type) {
-    case 'tavern': case 'inn': {
-      putBack('barrel', 2);
-      putEdge('fireplace');
-      tableWithChairs(b.type === 'tavern' ? Math.max(2, Math.floor(iw * ih / 9)) : 2);
-      if (b.type === 'inn') putEdge('bed', Math.max(2, Math.floor(iw / 2)));
-      putEdge('barrel', 1); putEdge('shelf', 1);
+    case 'tavern':
+      hall(A);
+      if (Bk) kitchen(Bk); else stuff(A, ['barrel', 'crate'], 2);
+      break;
+    case 'inn':
+      hall(A);
+      if (Bk) { for (let i = 0; i < 6; i++) bed(Bk, { chest: 0.3 }); } else bedroom(A, 2);
+      break;
+    case 'manor': {
+      atWall(A, 'fireplace', { tall: true, far: true });
+      const t = tableSet(A, { size: Math.max(2, Math.min(4, Math.max(A.w, A.h) - 3)), items: FOOD, chairs: 0.95 });
+      if (t) rug(A, t);
+      atWall(A, 'statue', { corner: true, n: 2 });
+      atWall(A, 'banner', { n: 2 });
+      atWall(A, 'obj', { tall: true, m: 'q_bookcase_2' });
+      if (Bk) { bedroom(Bk, 1); atWall(Bk, 'obj', { tall: true, m: 'q_bookcase_2' }); atWall(Bk, 'chest'); }
+      else bed(A);
       break;
     }
+    case 'guard':
+      tableSet(A, { size: 2, items: ['q_mug', 'q_scroll_1', 'kk_candle_lit', 'q_book_stack_1'] });
+      atWall(A, 'weapons', { tall: true, n: 2 });
+      atWall(A, 'banner');
+      atWall(A, 'obj', { tall: true, m: 'q_weaponstand' });
+      atWall(A, 'chest', { corner: true });
+      if (Bk) barracks(Bk); else for (let i = 0; i < 2; i++) bed(A, { stand: false });
+      break;
     case 'temple': case 'chapel': {
-      putBack('altar');
-      putBack('candles', 2);
-      if (b.type === 'temple') { putEdge('banner', 2); putEdge('statue', 2); putCenter('pillar', Math.min(6, Math.floor(iw * ih / 8))); }
-      else putEdge('candles', 1);
+      // Вівтар біля задньої стіни, лави рядами обличчям до нього, прохід посередині
+      const altarSlots = slots(A).filter((s) => s.d === backOf).sort((a, c) => Math.abs(a.x - A.cx) + Math.abs(a.y - A.cy) - Math.abs(c.x - A.cx) - Math.abs(c.y - A.cy));
+      for (const s of altarSlots) if (put('altar', s.x, s.y, { face: b.front })) break;
+      atWall(A, 'candles', { n: 2, far: true });
+      const horiz = backOf === 'n' || backOf === 's'; // лави вздовж x
+      const lo = horiz ? A.x0 : A.y0, hi = horiz ? A.x1 : A.y1;
+      const mid = Math.round((lo + hi) / 2);
+      const step = backOf === 'n' || backOf === 'w' ? 1 : -1;
+      let row = horiz ? (backOf === 'n' ? A.y0 + 2 : A.y1 - 2) : (backOf === 'w' ? A.x0 + 2 : A.x1 - 2);
+      for (let k = 0; k < 6; k++, row += step * 2) {
+        if (horiz ? row < A.y0 + 1 || row > A.y1 - 1 : row < A.x0 + 1 || row > A.x1 - 1) break;
+        for (const [a0, a1] of [[lo, mid - 1], [mid + 1, hi]]) {
+          for (let p = a0; p + 1 <= a1; p += 2) {
+            if (horiz) obj('q_bench', p, row, { w: 2, h: 1, face: b.front });
+            else obj('q_bench', row, p, { w: 1, h: 2, face: b.front });
+          }
+        }
+      }
+      if (b.type === 'temple') { atWall(A, 'banner', { n: 2 }); atWall(A, 'statue', { corner: true, n: 2 }); }
+      if (Bk) { tableSet(Bk, { size: 1, items: STUDY, chairs: 0.5 }); bed(Bk); atWall(Bk, 'obj', { tall: true, m: 'q_bookcase_2' }); }
       break;
     }
-    case 'smithy': putCenter('anvil'); putEdge('stove'); putEdge('weapons', 2); putEdge('barrel'); putEdge('crate'); break;
-    case 'shop': putBack('shelf', 3); putCenter('counter'); putEdge('crate', 2); putEdge('sack'); putEdge('chest'); break;
-    case 'guard': putEdge('weapons', 2); putEdge('banner'); tableWithChairs(1); putEdge('bed', 2); putEdge('chest'); break;
-    case 'warehouse': {
-      for (const c of [...edge, ...center]) if (r.chance(0.55)) pp.add(r.pick(['crate', 'crate', 'barrel', 'sack']), c.x, c.y);
+    case 'smithy':
+      atWall(A, 'stove', { tall: true, far: true });
+      put('anvil', Math.round(A.cx), Math.round(A.cy));
+      atWall(A, 'obj', { m: () => r.pick(['ks_workbench', 'q_workbench', 'ks_workbench_grind']), n: 2 });
+      atWall(A, 'weapons', { tall: true, n: 2 });
+      stuff(A, ['barrel', 'crate', 'log'], 2);
+      clutter(A, ['q_bucket_metal', 'q_bucket_wooden_1'], 1);
       break;
-    }
-    case 'alchemist': putCenter('cauldron'); putBack('shelf', 2); putEdge('candles'); putEdge('table'); putEdge('crate'); break;
-    case 'manor': putEdge('fireplace'); tableWithChairs(2); putEdge('bed', 2); putBack('shelf', 2); putEdge('statue'); putEdge('chest', 2); putEdge('banner', 2); break;
-    case 'library': putEdge('shelf', Math.max(4, Math.floor(edge.length * 0.6))); tableWithChairs(2); putEdge('candles', 2); break;
-    default: { // житло
-      putEdge('bed');
-      putEdge('chest');
-      if (r.chance(0.6)) putEdge('fireplace');
-      if (iw >= 3 && ih >= 3) tableWithChairs(1);
-      putEdge(r.pick(['barrel', 'sack', 'crate', 'shelf']));
-    }
+    case 'shop':
+      atWall(A, 'shelf', { tall: true, n: 3, far: true });
+      tableSet(A, { size: 2, items: ['q_vase_4', 'q_book_stack_1', 'kk_bottle_b_green', 'q_pot_1', 'q_scroll_2'], chairs: 0 });
+      stuff(A, ['crate', 'sack', 'barrel', 'chest'], 3);
+      clutter(A, ['q_vase_2', 'q_barrel_apples', 'q_farmcrate_apple'], 2);
+      break;
+    case 'alchemist':
+      put('cauldron', Math.round(A.cx), Math.round(A.cy));
+      atWall(A, 'obj', { tall: true, n: 2, m: 'q_shelf_small_bottles' });
+      atWall(A, 'obj', { tall: true, m: 'q_bookcase_2' });
+      tableSet(A, { size: 2, items: BOTTLES, chairs: 0.3 });
+      atWall(A, 'obj', { m: 'q_bookstand' });
+      stuff(A, ['crate', 'barrel'], 1);
+      break;
+    case 'library':
+      atWall(A, 'obj', { tall: true, n: Math.max(4, Math.floor((A.w + A.h) * 0.7)), m: () => r.pick(['q_bookcase_2', 'q_bookcase_2', 'q_shelf_arch']) });
+      for (let i = 0; i < 2; i++) tableSet(A, { size: 2, items: STUDY, chairs: 0.7 });
+      atWall(A, 'obj', { m: 'q_bookstand' });
+      atWall(A, 'candles', { n: 2 });
+      break;
+    case 'warehouse':
+      // Ряди штабелів із проходами між ними
+      for (let y = A.y0; y <= A.y1; y++) for (let x = A.x0; x <= A.x1; x++) {
+        const aisle = (b.front === 'n' || b.front === 's') ? (x - A.x0) % 3 === 1 : (y - A.y0) % 3 === 1;
+        if (!aisle && r.chance(0.7)) put(r.pick(['crate', 'crate', 'barrel', 'sack']), x, y);
+      }
+      break;
+    default: // житло
+      if (Bk) {
+        living(A);
+        bedroom(Bk, area(Bk) >= 12 && r.chance(0.6) ? 2 : 1);
+      } else if (area(A) >= 20) {
+        // Велика кімната без перегородки: спальний куток подалі від дверей + світлиця
+        bed(A);
+        if (r.chance(0.5)) bed(A, { stand: false });
+        living(A);
+      } else cottage(A);
   }
 }
