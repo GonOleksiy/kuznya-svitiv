@@ -4405,6 +4405,8 @@ function showTab(name) {
   document.body.dataset.tab = name; // колір-емаль розділу «книги» (theme.css)
   document.querySelectorAll('#sidebar section[data-tab]').forEach((s) => s.classList.toggle('tab-on', s.dataset.tab === name));
   $('#sidebar').scrollTop = 0;
+  // Інструмент редактора (пензель, предмет, ✋ «Рухати»…) вимикається, коли йдемо з його вкладки
+  if (editTool && !$('#edit-tools').closest('section[data-tab]')?.classList.contains('tab-on')) setEditTool(editTool);
   try { localStorage.setItem(TAB_KEY, name); } catch { /* нема сховища */ }
 }
 // 📱 На телефоні меню — нижня шторка: повторний дотик до вкладки або ▾ згортає її, лишаючи більше місця карті
