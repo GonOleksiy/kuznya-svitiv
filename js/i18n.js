@@ -1,17 +1,18 @@
-// 🌐 Мова інтерфейсу: українська (основна, у коді) або російська.
+// 🌐 Мова інтерфейсу: російська (основна для відвідувачів) або українська (обирається в перемикачі).
 // Тексти в коді лишаються українськими; для російської цей модуль на льоту підміняє
 // знайомі фрагменти в тексті сторінки, підказках (title/placeholder) і діалогах.
 // Словник — js/lang-ru.js (вантажиться лише для російської).
 
 const LANG_KEY = 'kuznya-svitiv.lang';
-export const LANGS = { uk: 'Українська', ru: 'Русский' };
+export const LANGS = { ru: 'Русский', uk: 'Українська' };
 
+// Обрана в перемикачі мова зберігається; без вибору — російська
 function detect() {
   try {
     const v = localStorage.getItem(LANG_KEY);
     if (v && LANGS[v]) return v;
   } catch { /* нема сховища */ }
-  return /^ru\b/i.test(navigator.language || '') ? 'ru' : 'uk';
+  return 'ru';
 }
 export const lang = detect();
 

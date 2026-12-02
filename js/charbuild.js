@@ -237,7 +237,7 @@ export function computeSheet(s) {
     const p = weaponProf(w);
     let hit = m[a] + (p ? pb : 0);
     if (w.range === 'ranged' && hasStyle && styles.includes('archery')) hit += 2;
-    return { name: w.name, hit, dmg: `${w.dmg}${m[a] ? sign(m[a]) : ''}`, dmgFormula: `${w.dmg.replace('к', 'd')}${m[a] ? sign(m[a]) : ''}`, type: w.type, props: [w.props, w.vers ? `універсальна ${w.vers}` : ''].filter(Boolean).join(', '), prof: p };
+    return { name: w.name, hit, dmg: `${w.dmg}${m[a] ? sign(m[a]) : ''}`, dmgFormula: `${w.dmg.replace('к', 'd')}${m[a] ? sign(m[a]) : ''}`, type: w.type, props: [w.props, w.vers ? `універсальна ${w.vers}` : ''].filter(Boolean).join(', '), prof: p, ranged: w.range === 'ranged' };
   });
   const unarmedDie = ml ? `1к${[6, 8, 10, 12][[1, 5, 11, 17].filter((x) => ml >= x).length - 1]}` : '1';
   const ua = ml ? Math.max(m.str, m.dex) : m.str;

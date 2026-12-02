@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { generateMap, layoutToMap, T, WALKABLE, THEMES, KEY_COLORS } from './mapgen.js';
 import { CITY_KINDS, CITY_SIZE, RELIEFS } from './citygen.js';
-import { PROVIDERS, FREE_AIS, getEnabled, setEnabled, generateLayout, getApiKey, setApiKey, buildChatPrompt, parseLayoutText } from './ai.js';
+import { PROVIDERS, FREE_AIS, getEnabled, setEnabled, generateLayout, getApiKey, setApiKey, buildChatPrompt, parseLayoutText, askFreeText } from './ai.js';
 import { Board } from './board.js';
 import { loadPropModels, onKitLoaded, getCatalog, kitsReady, footprint, KEY_HEX } from './props3d.js';
 import { Music, MOODS, FLAVORS } from './music.js';
@@ -16,6 +16,8 @@ import { openBuilder, sheetSummary, sheetToToken, computeSheet } from './charbui
 import { SRD_CREDIT, AB } from './srd.js';
 import { SPELLS, SPELL, DMG_TYPES } from './spells.js';
 import { SpellFX, inShape } from './spellfx.js';
+import { sideOf, gap, bestAttack, critFormula, canSee, planMove, botPlan, aiPrompt, parsePlan } from './aiplayer.js';
+import { aiLangWord, tr } from './i18n.js';
 import { Net, hashStr } from './net.js';
 import { FogLayer, computeVisible, emptyExplored, mergeExplored, setExploredRect } from './fog.js';
 
@@ -1114,6 +1116,14 @@ function renderTokenList() {
           <input class="maxhp" type="number" min="0" value="${t.maxHp}" title="Макс. HP" ${net.role === 'client' ? 'disabled' : ''}>
           <span class="host-only"><button class="hp-btn" data-d="-1" title="−1 HP">−</button><button class="hp-btn" data-d="1" title="+1 HP">+</button></span>
         </div>
+        ${t.ai && net.role !== 'client' && !t.sheetId ? `<div class="ti-ai" title="Бойові дані для ШІ (у героя з аркуша беруться з аркуша)">
+          КЗ <input class="ai-ac" type="number" value="${t.ac ?? 12}">
+          <input class="ai-atk" value="${esc(t.atk?.name || tr(t.kind === 'monster' ? 'Атака' : 'Зброя'))}" title="Назва атаки">
+          +<input class="ai-hit" type="number" value="${t.atk?.hit ?? 4}" title="Бонус атаки">
+          <input class="ai-dmg" value="${esc(t.atk?.dmg || (t.kind === 'monster' ? '1d8+2' : '1d6+2'))}" title="Шкода, напр. 1d8+2">
+          <select class="ai-rng" title="Ближня чи дальня атака"><option value="">ближня</option><option value="1" ${t.atk?.ranged ? 'selected' : ''}>дальня</option></select>
+          🏃<input class="ai-spd" type="number" step="5" min="5" value="${t.speed ?? 30}" title="Швидкість, фт">
+        </div>` : ''}
         ${net.role === 'host' && net.players.length ? `<select class="ti-owner" title="Хто з гравців керує фігуркою">
           <option value="">Гравець: —</option>${net.players.map((p) => `<option ${t.owner === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}
         </select>` : t.owner ? `<div class="kind">🎮 ${esc(t.owner)}</div>` : ''}
@@ -1121,6 +1131,7 @@ function renderTokenList() {
       <div class="ti-actions">
         <button class="focus" title="Показати на карті">🎯</button>
         ${net.role !== 'client' || canMove(t) ? `<button class="cast" title="Заклинання">✨</button>` : ''}
+        <button class="ai-tog host-only ${t.ai ? 'on' : ''}" title="${t.ai ? 'Грає ШІ — натисни, щоб забрати' : 'Віддати персонажа ШІ: сам ходить і б\'ється у свою чергу'}">🤖</button>
         <button class="paint host-only" title="Намалювати ШІ">🎨</button>
         <button class="recut host-only" title="Довирізати фон нейромережею">✂️</button>
         <button class="to-lib host-only" title="Зберегти в бібліотеку">📚</button>
@@ -1139,6 +1150,13 @@ $('#token-list').addEventListener('click', async (e) => {
   if (e.target.closest('.cast')) return openSpellPanel(id);
   if (net.role === 'client' && !e.target.closest('.focus')) { if (!e.target.closest('input, select')) selectToken(id); return; }
   if (e.target.closest('.del')) return removeToken(id);
+  if (e.target.closest('.ai-tog')) {
+    if (t.ai) delete t.ai; else t.ai = true;
+    toast(t.ai ? `🤖 ${t.name}: тепер грає ШІ` : `${t.name}: знову керує людина`);
+    renderTokenList();
+    save();
+    return;
+  }
   if (e.target.closest('.focus')) { selectToken(id); return focusToken(id); }
   if (e.target.closest('.paint')) return paintToken(t);
   if (e.target.closest('.recut')) return recutToken(t);
@@ -1162,6 +1180,16 @@ $('#token-list').addEventListener('change', (e) => {
   const t = li && getToken(li.dataset.id);
   if (!t || net.role === 'client') return;
   if (e.target.classList.contains('ti-owner')) { t.owner = e.target.value || null; save(); return; }
+  const aiRow = e.target.closest('.ti-ai');
+  if (aiRow) {
+    const v = (c) => aiRow.querySelector(c).value;
+    t.ac = clamp(parseInt(v('.ai-ac'), 10) || 12, 1, 30);
+    t.speed = clamp(parseInt(v('.ai-spd'), 10) || 30, 5, 120);
+    t.atk = { name: v('.ai-atk').trim().slice(0, 30) || 'Атака', hit: clamp(parseInt(v('.ai-hit'), 10) || 0, -5, 20), dmg: v('.ai-dmg').trim().slice(0, 20) || '1d6', ranged: !!v('.ai-rng') };
+    try { rollFormula(t.atk.dmg); } catch { t.atk.dmg = '1d6'; toast('Шкоду пиши як 1d8+2', true); }
+    save();
+    return;
+  }
   if (e.target.classList.contains('hp')) t.hp = parseInt(e.target.value, 10) || 0;
   if (e.target.classList.contains('maxhp')) t.maxHp = Math.max(0, parseInt(e.target.value, 10) || 0);
   refreshLabel(t);
@@ -1284,6 +1312,141 @@ $('#lib-import').addEventListener('change', async (ev) => {
 });
 reloadLibrary();
 
+/* ================= 🤖 ШІ-гравець ================= */
+let aiBusy = false;
+const AI_AUTO_KEY = 'kuznya-svitiv.aiAuto';
+try { $('#ai-auto').checked = localStorage.getItem(AI_AUTO_KEY) !== '0'; } catch { /* нема сховища */ }
+$('#ai-auto').addEventListener('change', (e) => { try { localStorage.setItem(AI_AUTO_KEY, e.target.checked ? '1' : '0'); } catch { /* нема сховища */ } });
+function maybeAiTurn() {
+  if (net.role === 'client' || !state.init.round || !$('#ai-auto').checked || state.init.round > 50) return; // запобіжник від нескінченного бою
+  const t = getToken(state.init.order[state.init.turn]);
+  if (t?.ai) setTimeout(() => aiTurn(t, true), 700);
+}
+$('#ai-turn').addEventListener('click', () => {
+  const t = getToken(state.init.round ? state.init.order[state.init.turn] : selectedId);
+  if (!t) return toast('Кинь ініціативу або обери персонажа', true);
+  aiTurn(t, false);
+});
+const hasFreeAI = () => { const en = getEnabled(); return FREE_AIS.some((a) => en[a.id] && (!a.needsKey || getApiKey(a.id))); };
+// Бойові дані: з аркуша героя або з полів 🤖 у списку персонажів
+async function aiProfile(t) {
+  const spells = (t.spells || []).map((id) => SPELL[id]?.name).filter(Boolean);
+  // Заговори з атакою (вогняний снаряд, промінь холоду…): шкода росте на 5, 11 і 17 рівнях
+  const tier = 1 + [5, 11, 17].filter((l) => (t.charLevel || 1) >= l).length;
+  const cantrips = (t.spells || []).map((id) => SPELL[id]).filter((sp) => sp && sp.level === 0 && sp.fx?.atk && sp.fx.dmg)
+    .map((sp) => ({ name: sp.name, hit: t.spellSrc?.[sp.id]?.[1] ?? t.spellAtk ?? 5, dmg: sp.fx.dmg.replace(/^(\d*)d/, (_, n) => `${(+n || 1) * tier}d`), ranged: sp.fx.atk === 'r', fx: sp.fx }));
+  if (t.sheetId) {
+    try {
+      const s = (await sheetsAll()).find((x) => x.id === t.sheetId);
+      if (s) {
+        const d = computeSheet(s);
+        return { ac: d.ac, speed: d.speed, spells, attacks: [...d.attacks.map((a) => ({ name: a.name, hit: a.hit, dmg: a.dmgFormula, ranged: !!a.ranged })), ...cantrips] };
+      }
+    } catch { /* аркуш недоступний — беремо прості дані */ }
+  }
+  const def = t.kind === 'monster' ? { name: 'Атака', hit: 4, dmg: '1d8+2' } : { name: 'Зброя', hit: 4, dmg: '1d6+2' };
+  return { ac: t.ac ?? 12, speed: t.speed ?? 30, spells, attacks: [t.atk?.name ? t.atk : def, ...cantrips] };
+}
+// Карта для пошуку шляху: стіни й скелі; зачинені двері ШІ відчиняє, замкнені — ні
+function aiWorld() {
+  const W = map.width, doors = state.map.doors || {}, locks = map.locks || {};
+  const closed = (i) => map.cells[i] === T.DOOR && !doors[i]?.o;
+  const locked = (i) => closed(i) && locks[i] && !doors[i]?.u;
+  return {
+    w: W, h: map.height,
+    passable: (x, y) => isWalkable(x, y) && !locked(y * W + x),
+    blocksSight: (x, y) => { const i = y * W + x, c = map.cells[i]; return c === T.WALL || c === T.VOID || closed(i); },
+    occupied: (x, y, s, id) => occupied(x, y, s, id),
+    size: (o) => occ(o),
+  };
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function walkToken(t, path) {
+  for (const c of path) {
+    // Зачинені двері на шляху — відчинити
+    for (let j = 0; j < occ(t); j++) for (let i = 0; i < occ(t); i++) {
+      const k = (c.y + j) * map.width + c.x + i;
+      if (map.cells[k] === T.DOOR && !state.map.doors?.[k]?.o) { useDoor(viewLevel, k); log(`🚪 ${esc(t.name)} відчиняє двері`, 'info'); await sleep(250); }
+    }
+    t.x = c.x; t.y = c.y;
+    views.get(t.id)?.target.copy(tokenWorld(t));
+    if (net.role === 'host') net.broadcast({ t: 'move', id: t.id, x: c.x, y: c.y });
+    await sleep(140);
+  }
+  if (path.length) checkKeys(t);
+}
+async function aiAttack(t, a, o) {
+  const r = rollFormula(`1d20${fmtMod(a.hit)}`);
+  const ac = (await aiProfile(o)).ac;
+  const crit = r.nat === 20;
+  if (a.fx) {
+    const ow = tokenWorld(t), tw = tokenWorld(o);
+    const fx = { shape: a.fx.shape, size: a.fx.size || 5, type: a.fx.type, ox: ow.x, oz: ow.z, x: tw.x, z: tw.z, dir: Math.atan2(tw.z - ow.z, tw.x - ow.x), level: t.level ?? 0, n: 1, targets: [{ x: tw.x, z: tw.z }] };
+    playFx(fx);
+    if (net.role === 'host') net.broadcast({ t: 'fx', fx });
+  }
+  const head = `🎯 <b>${esc(t.name)}</b> → ${esc(o.name)}: ${esc(a.name)} — ${describeRoll(r)} = <b>${r.total}</b> проти КЗ ${ac}`;
+  if (r.nat === 1 || (!crit && r.total < ac)) return log(`${head}: промах`, '');
+  const d = rollFormula(crit ? critFormula(a.dmg) : a.dmg);
+  const dmg = Math.max(1, d.total);
+  o.hp = Math.max(0, o.hp - dmg);
+  refreshLabel(o);
+  renderTokenList();
+  log(`${head}: ${crit ? '<b>критичне влучання!</b>' : 'влучає'} ${describeRoll(d)} = <b>${dmg}</b> шкоди (${o.hp}/${o.maxHp})${o.hp === 0 ? ' — падає!' : ''}`, o.hp === 0 ? 'fail' : 'info');
+}
+async function aiTurn(t, auto) {
+  if (aiBusy || net.role === 'client') return;
+  if ((t.level ?? 0) !== viewLevel) return toast(`${t.name} на іншому поверсі — перемкнись туди`, true);
+  aiBusy = true;
+  $('#ai-turn').disabled = true;
+  let goOn = true;
+  try {
+    if (t.hp <= 0) { log(t.kind === 'monster' ? `☠️ ${esc(t.name)} переможений — хід пропущено` : `🤖 ${esc(t.name)} лежить без тями — хід пропущено (кидки від смерті — за майстром)`, 'info'); return; }
+    const P = await aiProfile(t);
+    const world = aiWorld();
+    const s = occ(t);
+    const others = state.tokens.filter((o) => o.id !== t.id && (o.level ?? 0) === (t.level ?? 0) && o.hp > 0);
+    const foes = others.filter((o) => sideOf(o) !== sideOf(t));
+    let plan = null;
+    if (hasFreeAI()) {
+      toast(`🤖 ${t.name} обмірковує хід…`);
+      const { system, user } = aiPrompt(world, t, s, P, others, { round: state.init.round || 1, lang: aiLangWord() });
+      const text = await Promise.race([askFreeText(system, user).catch(() => null), sleep(25000).then(() => null)]);
+      plan = parsePlan(text, t, P, others);
+    }
+    const needsTarget = (p) => p && !['retreat', 'hold'].includes(p.tactic) && !p.target;
+    if (!plan || needsTarget(plan)) plan = { ...botPlan(world, t, s, P, foes), say: plan?.say || '' };
+    if (!foes.length) {
+      goOn = false; // ворогів не лишилось — не крутимо ходи далі
+      log(`🏁 ${esc(t.name)}: ворогів більше немає. Заверши бій ✖ у вкладці «Бій»`, 'info');
+      return;
+    }
+    if (plan.say) log(`🤖 <b>${esc(t.name)}</b>: «${esc(plan.say)}»`, 'info');
+    const mv = planMove(world, t, s, P, plan, foes);
+    await walkToken(t, mv.path);
+    if (plan.tactic === 'retreat') log(`↩️ ${esc(t.name)} відступає`, 'info');
+    else if (mv.dash) log(`🏃 ${esc(t.name)} біжить до ${esc(plan.target?.name || 'ворога')} (ривок — без атаки)`, 'info');
+    else if (plan.tactic === 'hold') log(`🛡️ ${esc(t.name)} ${foes.length ? 'ухиляється й чекає' : 'не бачить ворогів'}`, 'info');
+    else if (plan.tactic === 'spell' && plan.spell) {
+      log(`✨ <b>${esc(t.name)}</b> читає «${esc(plan.spell)}»${plan.target ? ` на ${esc(plan.target.name)}` : ''} — майстре, розіграй ефект (✨ біля персонажа)`, 'info');
+    } else if (mv.act) {
+      // Обрана ціль, а якщо до неї не дістати — будь-який ворог у досяжності
+      const reachable = (o, a) => (a.ranged ? gap(t, s, o, occ(o)) <= 16 && canSee(world, t, s, o, occ(o)) : gap(t, s, o, occ(o)) <= 1);
+      const pick = (o) => [plan.attack, bestAttack(P, plan.tactic === 'ranged'), bestAttack(P, false), bestAttack(P, true)].filter(Boolean).find((a) => reachable(o, a));
+      let target = plan.target, a = target && pick(target);
+      if (!a) for (const o of [...foes].sort((x, y) => x.hp - y.hp)) { a = pick(o); if (a) { target = o; break; } }
+      if (a) await aiAttack(t, a, target);
+      else log(`${esc(t.name)} не дістає до ворогів`, 'info');
+    }
+  } finally {
+    aiBusy = false;
+    $('#ai-turn').disabled = false;
+    save();
+    // Хід ШІ закінчено — передати чергу далі (наступний ШІ піде сам, людина — ходить сама)
+    if (goOn && auto && $('#ai-auto').checked && state.init.round && state.init.order[state.init.turn] === t.id) setTimeout(nextTurn, 1300);
+  }
+}
+
 /* ================= Ініціатива ================= */
 function renderInit() {
   const { order, turn, round } = state.init;
@@ -1310,8 +1473,10 @@ $('#init-roll').addEventListener('click', () => {
   const first = getToken(state.init.order[0]);
   if (first) { selectToken(first.id); toast(`Перший хід: ${first.name}`); }
   save();
+  maybeAiTurn();
 });
-$('#init-next').addEventListener('click', () => {
+$('#init-next').addEventListener('click', () => nextTurn());
+function nextTurn() {
   const init = state.init;
   if (!init.order.length) return toast('Спершу кинь ініціативу');
   init.turn++;
@@ -1324,7 +1489,8 @@ $('#init-next').addEventListener('click', () => {
   renderInit();
   if (t) { selectToken(t.id); focusToken(t.id); toast(`Хід: ${t.name}`); }
   save();
-});
+  maybeAiTurn();
+}
 $('#init-clear').addEventListener('click', () => {
   state.init = { order: [], turn: 0, round: 0 };
   state.tokens.forEach((t) => delete t.initRoll);
