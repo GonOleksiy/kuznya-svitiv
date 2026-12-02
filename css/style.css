@@ -394,3 +394,10 @@ body.cb-open { overflow: hidden; }
 #music-pop label { margin: 0; }
 #music-pop .mp-now { color: var(--text); font-weight: 600; }
 #music-pop .note { margin: 0; }
+
+/* ---------- 🔀 Мультиклас ---------- */
+.cb-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.cb-tabs button { margin: 0; padding: 4px 10px; }
+.cb-tabs button.on { background: var(--accent); color: #1a1420; }
+.cb-clsh { margin: 14px 0 4px; color: var(--accent); font-family: Cinzel, serif; }
+.cb-clsh small { color: var(--muted); font-family: inherit; }

@@ -843,7 +843,7 @@ function placeToken(src) {
     level: viewLevel,
     x: 0, y: 0,
   };
-  for (const k of ['spells', 'spellDC', 'spellAtk', 'castMod', 'charLevel', 'slotsMax', 'pact']) if (src[k] != null) t[k] = structuredClone(src[k]);
+  for (const k of ['spells', 'spellDC', 'spellAtk', 'castMod', 'charLevel', 'slotsMax', 'pact', 'spellSrc']) if (src[k] != null) t[k] = structuredClone(src[k]);
   const p = findFreeCell(occ(t));
   t.x = p.x; t.y = p.y;
   state.tokens.push(t);
@@ -2034,7 +2034,7 @@ function syncSheetTokens(s) {
   for (const t of state.tokens.filter((o) => o.sheetId === s.id)) {
     const full = t.hp >= t.maxHp;
     Object.assign(t, { name: src.name, color: src.color, size: src.size, initBonus: src.initBonus, maxHp: src.maxHp, img: src.img, desc: src.desc });
-    for (const k of ['spells', 'spellDC', 'spellAtk', 'castMod', 'charLevel', 'slotsMax', 'pact']) t[k] = src[k] ?? null;
+    for (const k of ['spells', 'spellDC', 'spellAtk', 'castMod', 'charLevel', 'slotsMax', 'pact', 'spellSrc']) t[k] = src[k] ?? null;
     t.hp = full ? src.maxHp : Math.min(t.hp, src.maxHp);
     upsertTokenView(t);
     n++;
@@ -2059,6 +2059,8 @@ function receiveHero(peerId, name, tok) {
     castMod: tok.castMod != null ? clamp(tok.castMod | 0, -5, 15) : null, charLevel: clamp(tok.charLevel | 0, 1, 20),
     slotsMax: Array.isArray(tok.slotsMax) ? tok.slotsMax.slice(0, 9).map((v) => clamp(v | 0, 0, 9)) : null,
     pact: tok.pact ? { count: clamp(tok.pact.count | 0, 0, 4), level: clamp(tok.pact.level | 0, 1, 5) } : null,
+    spellSrc: tok.spellSrc && typeof tok.spellSrc === 'object' ? Object.fromEntries(Object.entries(tok.spellSrc).filter(([id, v]) => SPELL[id] && Array.isArray(v)).slice(0, 60)
+      .map(([id, v]) => [id, [clamp(v[0] | 0, 1, 40), clamp(v[1] | 0, -5, 25), clamp(v[2] | 0, -5, 15)]])) : null,
   };
   const old = src.sheetId && state.tokens.find((t) => t.sheetId === src.sheetId && t.owner === name);
   if (old) {
@@ -2133,8 +2135,14 @@ const FTU = 1 / 5;
 
 const rangeFt = (r) => (/на себе/.test(r) ? 0 : /дотик/.test(r) ? 5 : /миля/.test(r) ? 5280 : parseInt(r, 10) || 60);
 const slotState = (t) => {
-  if (t.pact) return [{ level: t.pact.level, max: t.pact.count, used: t.slotsUsed?.[0] || 0, pact: true }];
-  return (t.slotsMax || []).map((max, i) => ({ level: i + 1, max, used: t.slotsUsed?.[i] || 0 }));
+  const out = (t.slotsMax || []).map((max, i) => ({ level: i + 1, max, used: t.slotsUsed?.[i] || 0 }));
+  if (t.pact) { const i = out.length; out.push({ level: t.pact.level, max: t.pact.count, used: t.slotsUsed?.[i] || 0, pact: true }); }
+  return out;
+};
+// Чаклунські показники для конкретного заклинання (у мультикласу кожен клас має свою характеристику)
+const spellStats = (t, id) => {
+  const o = t.spellSrc?.[id];
+  return { dc: o?.[0] ?? t.spellDC ?? 13, atk: o?.[1] ?? t.spellAtk ?? 5, mod: o?.[2] ?? t.castMod ?? 3 };
 };
 const hasSlots = (t) => !!(t.pact || t.slotsMax?.length);
 
@@ -2181,8 +2189,8 @@ function renderSpellPanel() {
       const avail = slots.filter((s) => s.level >= x.level && (s.pact || true));
       const tag = f.dmg ? `<em style="color:#${(DMG_TYPES[f.type]?.color ?? 0xffffff).toString(16).padStart(6, '0')}">${f.dmg.replace(/d/g, 'к')}</em>` : f.heal ? '<em style="color:#5dff8a">лікує</em>' : '';
       return `<div class="sp-row ${open ? 'open' : ''}" data-id="${x.id}"><div class="sp-name">${esc(x.name)}${x.conc ? ' 🔁' : ''} ${tag}</div>
-        ${open ? `<div class="sp-desc">${esc(x.desc)}<br><small>${esc(x.time)} · ${esc(x.range)} · ${esc(x.duration)}</small></div>
-          <div class="sp-cast">${x.level && avail.length > 0 ? `<select class="sp-slot">${(t.pact ? [t.pact.level] : avail.map((s) => s.level)).filter((l, i, a) => a.indexOf(l) === i).map((l) => `<option value="${l}">комірка ${l} рів.</option>`).join('')}</select>` : ''}
+        ${open ? `<div class="sp-desc">${esc(x.desc)}<br><small>${esc(x.time)} · ${esc(x.range)} · ${esc(x.duration)}${t.spellSrc?.[x.id] ? ` · СЛ ${t.spellSrc[x.id][0]} · атака ${fmtMod(t.spellSrc[x.id][1]) || '+0'}` : ''}</small></div>
+          <div class="sp-cast">${x.level && avail.length > 0 ? `<select class="sp-slot">${avail.map((s) => `<option value="${s.pact ? 'p' : ''}${s.level}">${s.pact ? 'договір' : 'комірка'} ${s.level} рів.</option>`).join('')}</select>` : ''}
           <button class="primary sp-go">🎯 ${f.shape === 'self' ? 'Створити' : 'Навести на карті'}</button></div>` : ''}</div>`;
     }).join('')}`).join('') || '<p class="note">Немає заклинань. Обери їх в аркуші героя (вкладка 📜 Герої) або постав галочку «усі».</p>'}</div>
     ${myZones.length ? `<div class="sp-zones">${myZones.map((z) => `<span>${esc(z.name)} <button data-zone="${z.id}" title="Прибрати ефект">✖</button></span>`).join('')}</div>` : ''}`;
@@ -2207,8 +2215,8 @@ spellPanel.addEventListener('click', (e) => {
   if (e.target.closest('.sp-go')) {
     const row = e.target.closest('.sp-row');
     const sp = SPELL[row.dataset.id];
-    const lvl = +(row.querySelector('.sp-slot')?.value || sp.level);
-    return startCasting(t, sp, lvl);
+    const v = row.querySelector('.sp-slot')?.value || String(sp.level);
+    return startCasting(t, sp, parseInt(v.replace('p', ''), 10) || sp.level, v.startsWith('p'));
   }
   const row = e.target.closest('.sp-row');
   if (row && !e.target.closest('select')) { spellOpenId = spellOpenId === row.dataset.id ? null : row.dataset.id; renderSpellPanel(); }
@@ -2248,10 +2256,10 @@ function applyTokenPatch(t, patch, dropZones) {
 }
 
 /* ----- Наведення ----- */
-function startCasting(t, spell, slot) {
+function startCasting(t, spell, slot, pact = false) {
   const f = spell.fx || { shape: 'target' };
-  if (f.shape === 'self') return sendCast({ tokenId: t.id, spellId: spell.id, slot, targetId: t.id });
-  casting = { tokenId: t.id, spell, slot };
+  if (f.shape === 'self') return sendCast({ tokenId: t.id, spellId: spell.id, slot, pact, targetId: t.id });
+  casting = { tokenId: t.id, spell, slot, pact };
   renderer.domElement.style.cursor = 'crosshair';
   $('#hint').dataset.old ??= $('#hint').textContent;
   $('#hint').textContent = `✨ ${spell.name}: ${['ray', 'touch', 'target'].includes(f.shape) ? 'клікни по цілі' : 'наведи й клікни'} · Esc — скасувати`;
@@ -2296,7 +2304,7 @@ function clickCasting(e) {
   if (!sh) return;
   if (!sh.ok && net.role === 'client') return toast(`Задалеко: дальність ${casting.spell.range}`, true);
   if (!sh.ok) toast(`Поза дальністю (${casting.spell.range}) — майстрові можна`, false);
-  const req = { tokenId: casting.tokenId, spellId: casting.spell.id, slot: casting.slot, x: sh.x, z: sh.z, ox: sh.ox, oz: sh.oz, dir: sh.dir, targetId: sh.targetId };
+  const req = { tokenId: casting.tokenId, spellId: casting.spell.id, slot: casting.slot, pact: casting.pact, x: sh.x, z: sh.z, ox: sh.ox, oz: sh.oz, dir: sh.dir, targetId: sh.targetId };
   cancelCasting();
   sendCast(req);
 }
@@ -2340,7 +2348,8 @@ function performCast(req, fromName) {
   let slotNote = '';
   if (sp.level > 0 && hasSlots(t)) {
     const st = slotState(t);
-    const idx = t.pact ? 0 : slot - 1;
+    const usePact = t.pact && (req.pact || !t.slotsMax?.length);
+    const idx = usePact ? (t.slotsMax?.length || 0) : slot - 1;
     const s = st[idx];
     if (!s || s.used >= s.max) slotNote = ' ⚠️ без вільної комірки';
     else { const used = [...(t.slotsUsed || [])]; used[idx] = (used[idx] || 0) + 1; t.slotsUsed = used; }
@@ -2361,7 +2370,8 @@ function performCast(req, fromName) {
   else targets = [getToken(req.targetId)].filter(Boolean);
 
   // Кидки
-  const mod = t.castMod ?? 3;
+  const ss = spellStats(t, sp.id);
+  const mod = ss.mod;
   const mul = sp.level === 0 && f.dmg && !f.beams ? 1 + [5, 11, 17].filter((l) => L >= l).length : 1;
   const nShots = Math.max(1, (f.n || 1) + (f.upN || 0) * up + (f.beams ? [5, 11, 17].filter((l) => L >= l).length : 0));
   const scaleBase = (b) => b.replace(/(\d+)d(\d+)/, (m0, n, sd) => `${n * mul}d${sd}`).replace('mod', String(mod)).replace('+-', '-');
@@ -2373,7 +2383,7 @@ function performCast(req, fromName) {
     for (let i = 0; i < nShots; i++) {
       let hitTxt = '';
       if (f.atk) {
-        const a = rollFormula(`1d20${(t.spellAtk ?? 5) >= 0 ? '+' : ''}${t.spellAtk ?? 5}`);
+        const a = rollFormula(`1d20${ss.atk >= 0 ? '+' : ''}${ss.atk}`);
         hitTxt = `атака <b>${a.total}</b>${a.nat === 20 ? ' 🎉крит' : a.nat === 1 ? ' 💀' : ''} → `;
         atkRolls.push(a);
       }
@@ -2390,7 +2400,7 @@ function performCast(req, fromName) {
     parts.push(`лікує <b>${heal}</b> <span class="det">${esc(formula)}: ${describeRoll(d)}</span>`);
   }
   const typeName = DMG_TYPES[f.type]?.name || '';
-  const saveTxt = f.save ? ` · РК ${AB[f.save].name} СЛ ${t.spellDC ?? 13}${f.half ? ' (успіх — половина)' : ''}` : '';
+  const saveTxt = f.save ? ` · РК ${AB[f.save].name} СЛ ${ss.dc}${f.half ? ' (успіх — половина)' : ''}` : '';
   const who = targets.length ? ` · цілі: ${targets.map((o) => esc(o.name)).join(', ')}` : area ? ' · нікого не зачепило' : '';
   log(`✨ ${esc(t.name)}: <b>${esc(sp.name)}</b>${sp.level ? ` (${slot} рів.)` : ''}${slotNote}${parts.length ? ` → ${parts.join(' · ')}${f.dmg && typeName ? ` ${typeName}` : ''}` : ''}${saveTxt}${who}`, '');
 
