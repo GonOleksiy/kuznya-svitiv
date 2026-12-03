@@ -1,5 +1,6 @@
 // Малювання фігурок персонажів (паперові мініатюри) і підписів над ними.
 import { outlineCanvas, shade, makeCanvas } from './maprender.js';
+import { tr } from './i18n.js';
 
 export const ICONS = [
   { id: 'warrior', emoji: '🧔', label: 'Воїн', badge: '⚔️' },
@@ -119,7 +120,7 @@ export function drawLabel(t) {
   x.font = 'bold 34px "Segoe UI", system-ui, sans-serif';
   x.textAlign = 'center';
   x.textBaseline = 'middle';
-  const name = t.shownName || t.name || '???';
+  const name = tr(t.shownName || t.name || '???');
   const tw = Math.min(310, x.measureText(name).width + 28);
   x.fillStyle = 'rgba(15,12,20,0.8)';
   x.beginPath(); x.roundRect(160 - tw / 2, 4, tw, 46, 14); x.fill();

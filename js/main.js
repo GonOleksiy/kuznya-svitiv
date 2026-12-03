@@ -655,6 +655,7 @@ function removeTokenView(id) {
     if (o.material) { o.material.map?.dispose(); o.material.dispose(); }
   });
   tokenGroup.remove(v.group);
+  if (v.shadow) { v.shadow.material.dispose(); tokenGroup.remove(v.shadow); }
   views.delete(id);
 }
 
@@ -1522,17 +1523,29 @@ function aiWorld() {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function walkToken(t, path) {
+  // Фігурку переставляють, як у шахах: підняли — перенесли — поставили
+  const place = async () => {
+    const v = views.get(t.id);
+    if (!v || v.target.equals(tokenWorld(t))) return;
+    const d = Math.hypot(v.target.x - tokenWorld(t).x, v.target.z - tokenWorld(t).z);
+    v.target.copy(tokenWorld(t));
+    if (net.role === 'host') net.broadcast({ t: 'move', id: t.id, x: t.x, y: t.y });
+    await sleep(Math.min(950, 420 + d * 60) + 80);
+  };
   for (const c of path) {
-    // Зачинені двері на шляху — відчинити
+    // Зачинені двері на шляху — донести до них фігурку й відчинити
+    let door = false;
     for (let j = 0; j < occ(t); j++) for (let i = 0; i < occ(t); i++) {
       const k = (c.y + j) * map.width + c.x + i;
-      if (map.cells[k] === T.DOOR && !state.map.doors?.[k]?.o) { useDoor(viewLevel, k); log(`🚪 ${esc(t.name)} відчиняє двері`, 'info'); await sleep(250); }
+      if (map.cells[k] === T.DOOR && !state.map.doors?.[k]?.o) {
+        if (!door) await place();
+        door = true;
+        useDoor(viewLevel, k); log(`🚪 ${esc(t.name)} відчиняє двері`, 'info'); await sleep(250);
+      }
     }
     t.x = c.x; t.y = c.y;
-    views.get(t.id)?.target.copy(tokenWorld(t));
-    if (net.role === 'host') net.broadcast({ t: 'move', id: t.id, x: c.x, y: c.y });
-    await sleep(140);
   }
+  await place();
   if (path.length) checkKeys(t);
 }
 async function aiAttack(t, a, o) {
@@ -3392,6 +3405,74 @@ async function loadScene(s) {
 /* ================= Цикл рендеру ================= */
 const clock = new THREE.Clock();
 const GOLD = new THREE.Color(0xffd54a), CYAN = new THREE.Color(0x5fd0ff), WHITE = new THREE.Color(0xffffff);
+/* ---------- ♟ Хід фігурки як у шахах: підняти, перенести, поставити ---------- */
+const smooth = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
+const easeIO = (u) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
+const _camRight = new THREE.Vector3();
+let hopShadowGeo = null;
+function hopShadow(v) {
+  if (v.shadow) return v.shadow;
+  hopShadowGeo ||= new THREE.CircleGeometry(0.42, 32);
+  const m = new THREE.Mesh(hopShadowGeo, new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2;
+  m.scale.setScalar(v.base.geometry.parameters.radius / 0.42);
+  m.visible = false;
+  tokenGroup.add(m);
+  return (v.shadow = m);
+}
+function stepHop(v, dt, k, held) {
+  v.pos ||= v.group.position.clone();
+  const T = v.target;
+  // Нова ціль: починаємо (або перезапускаємо) переставляння
+  if (!v.hop ? v.pos.distanceToSquared(T) > 1e-4 : !v.hop.to.equals(T)) {
+    const flat = Math.hypot(T.x - v.pos.x, T.z - v.pos.z);
+    if (flat < 0.05) { v.pos.lerp(T, k); v.hop = null; }
+    else if (held) v.hop = { from: v.pos.clone(), to: T.clone(), t: 0, dur: 0.12, h: 0, glide: true };
+    else {
+      const prev = v.hop ? v.hop.y || 0 : 0;
+      v.hop = { from: v.pos.clone(), to: T.clone(), t: 0, dur: Math.min(0.95, 0.42 + flat * 0.06), h: Math.min(1.5, 0.55 + flat * 0.07), y0: prev };
+    }
+  }
+  let y = 0, tilt = 0;
+  const hp = v.hop;
+  if (hp) {
+    hp.t += dt;
+    const u = Math.min(1, hp.t / hp.dur);
+    if (hp.glide) v.pos.lerpVectors(hp.from, hp.to, easeIO(u));
+    else {
+      // спершу підйом, далі перенесення, наприкінці — опускання на клітинку
+      v.pos.lerpVectors(hp.from, hp.to, easeIO(smooth(0.18, 0.82, u)));
+      const up = Math.max(smooth(0, 0.28, u), hp.y0 ? 1 : 0);
+      y = hp.h * up * (1 - smooth(0.74, 1, u));
+      _camRight.setFromMatrixColumn(camera.matrixWorld, 0);
+      const dir = Math.sign((hp.to.x - hp.from.x) * _camRight.x + (hp.to.z - hp.from.z) * _camRight.z);
+      tilt = -dir * 0.16 * Math.sin(Math.PI * smooth(0.1, 0.9, u)); // фігурку трохи нахиляє в бік руху
+    }
+    hp.y = y;
+    if (u >= 1) { v.pos.copy(hp.to); v.hop = null; if (!hp.glide) v.land = 0; }
+  }
+  // Поки фігурку тягнуть мишкою — вона висить над столом
+  v.lift = Math.max(0, Math.min(1, (v.lift || 0) + (held ? dt : -dt) * 7));
+  const liftY = 0.6 * v.lift * v.lift * (3 - 2 * v.lift);
+  // Легкий «стук» при постановці
+  let bump = 0;
+  if (v.land != null) {
+    v.land += dt;
+    const w = v.land / 0.22;
+    if (w >= 1) v.land = null; else bump = Math.sin(Math.PI * w) * 0.05 * (1 - w);
+  }
+  const air = Math.max(y, liftY);
+  v.group.position.set(v.pos.x, v.pos.y + air + bump, v.pos.z);
+  v.sprite.material.rotation = tilt;
+  const sh = air > 0.01 || v.shadow?.visible ? hopShadow(v) : null;
+  if (sh) {
+    sh.visible = air > 0.01 && v.group.visible;
+    sh.position.set(v.pos.x, v.pos.y + 0.02, v.pos.z);
+    sh.material.opacity = Math.min(0.45, air * 0.5);
+    sh.scale.setScalar((v.base.geometry.parameters.radius / 0.42) * (1 - Math.min(0.4, air * 0.25)));
+  }
+}
+
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.1);
   const time = clock.elapsedTime;
@@ -3399,14 +3480,14 @@ renderer.setAnimationLoop(() => {
   const activeId = state.init.round ? state.init.order[state.init.turn] : null;
   const k = 1 - Math.pow(0.0005, dt);
   views.forEach((v, id) => {
-    v.group.position.lerp(v.target, k);
+    stepHop(v, dt, k, drag?.id === id && drag.moved);
     const sel = id === selectedId, act = id === activeId;
     v.ring.material.color.copy(sel ? GOLD : act ? CYAN : WHITE);
     v.ring.material.opacity = sel || act ? 1 : 0.55;
     const pulse = act ? 1 + Math.sin(time * 5) * 0.08 : 1;
     v.ring.scale.setScalar(pulse);
     // Вибрана фігурка злегка "підстрибує"
-    v.sprite.position.y = sel ? Math.abs(Math.sin(time * 4)) * 0.08 : 0;
+    if (!v.hop && !v.lift) v.sprite.position.y = sel ? Math.abs(Math.sin(time * 4)) * 0.08 : 0;
   });
   spellFx.update(dt);
   if (zonesFrameSig() !== zonesSig) renderZones();

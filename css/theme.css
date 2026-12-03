@@ -222,7 +222,8 @@ button.primary .gi { filter: drop-shadow(0 1px 0 #fff6); }
 .gi-heart-beats path, .gi-blood path, .gi-spiky-explosion path, .gi-fire path, .gi-hazard-sign path,
 .gi-cross-mark path, .gi-trash-can path { fill: url(#gi-blood); }
 .gi-skull-crossed-bones path, .gi-tombstone path, .gi-ghost path, .gi-snowflake-1 path, .gi-moon path,
-.gi-padlock path, .gi-robot-golem path { fill: url(#gi-silver); }
+.gi-padlock path { fill: url(#gi-silver); }
+.gi-crystal-ball path, .gi-fairy-wand path { fill: url(#gi-shadow); }
 .gi-check-mark path, .gi-heart-plus path, .gi-health-normal path, .gi-oak-leaf path, .gi-pine-tree path { fill: url(#gi-green); }
 .gi-arrow-up g path, .gi-plain-arrow path, .gi-arrow-right g path { fill: url(#gi-gold); }
 /* Іконка-шестерня тихо обертається при наведенні */
@@ -816,3 +817,16 @@ body.rev-mode .isel-label svg.gi-bat, body.rev-mode .isel-opt svg.gi-bat,
 body.rev-mode .isel-label svg.gi-hanging-spider, body.rev-mode .isel-opt svg.gi-hanging-spider,
 body.rev-mode .isel-label svg.gi[data-e="🟫"], body.rev-mode .isel-opt svg.gi[data-e="🟫"],
 body.rev-mode .isel-label svg.gi[data-e="⬛"], body.rev-mode .isel-opt svg.gi[data-e="⬛"] { filter: saturate(.87) hue-rotate(-245deg); }
+
+/* Примітні місця міста: кожен тип будівлі — своїм кольором */
+#lore-rooms .gi-beer-stein path { fill: url(#gi-sun); }
+#lore-rooms .gi-bed path { fill: url(#gi-rose); }
+#lore-rooms .gi-church path, #lore-rooms .gi-candle-light path { fill: url(#gi-holy); }
+#lore-rooms .gi-anvil-impact path { fill: url(#gi-rust); }
+#lore-rooms .gi-shopping-bag path { fill: url(#gi-teal); }
+#lore-rooms .gi-shield path { fill: url(#gi-steel); }
+#lore-rooms .gi-wooden-crate path { fill: url(#gi-forest); }
+#lore-rooms .gi-round-bottom-flask path { fill: url(#gi-green); }
+#lore-rooms .gi-greek-temple path { fill: url(#gi-blood); }
+#lore-rooms .gi-bookshelf path { fill: url(#gi-shadow); }
+#lore-rooms .gi-house path { fill: url(#gi-silver); }

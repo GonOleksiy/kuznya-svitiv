@@ -4,7 +4,7 @@ import json, sys, io
 MAP = {
     '🏚': 'broken-wall', '☁': 'sun-cloud', '⛈': 'lightning-storm', '🌨': 'snowing', '🌬': 'windy-stripes', '🛤': 'road', '📅': 'calendar', '🌦': 'sun-cloud', '⚓': 'anchor', '⛩': 'pagoda', '❓': 'help', '🪣': 'full-wood-bucket', '🍖': 'ham-shank', '🍞': 'bread', '🐢': 'turtle', '🐎': 'horse-head', '🚶': 'walking-boot', '🌇': 'sunset', '🌆': 'sunset', '🌅': 'sunrise', '🙈': 'blindfold', '☀': 'sun', '📍': 'position-marker', '⭕': 'circle', '💧': 'water-drop', '🌧': 'raining',
     '🎒': 'knapsack', '🎓': 'graduate-cap', '⚡': 'lightning-helix', '⭐': 'round-star', '✨': 'sparkles', '✖': 'cross-mark', '✕': 'cross-mark', '🏰': 'castle', '🎨': 'palette', '🗺': 'treasure-map',
-    '📚': 'bookshelf', '📜': 'scroll-unfurled', '🤖': 'robot-golem', '✔': 'check-mark', '✓': 'check-mark',
+    '📚': 'bookshelf', '📜': 'scroll-unfurled', '🤖': 'crystal-ball', '🪄': 'fairy-wand', '✋': 'open-palm', '🖐': 'open-palm', '✔': 'check-mark', '✓': 'check-mark',
     '🔀': 'perspective-dice-six-faces-random', '🗝': 'key', '🌐': 'globe', '🎲': 'perspective-dice-six-faces-random',
     '🔁': 'cycle', '🌀': 'magic-portal', '🔄': 'cycle', '⚔': 'crossed-swords', '🚪': 'door', '🌫': 'fog', '⬆': 'arrow-up', '⬇': 'plain-arrow',
     '✂': 'scissors', '🧝': 'woman-elf-face', '⚙': 'cog', '🖼': 'portrait', '✏': 'quill-ink', '⛰': 'mountains',
