@@ -3536,6 +3536,17 @@ function stepHop(v, dt, k, held) {
       v.yaw += d * Math.min(1, dt * 9);
     }
     f.rotation.y = v.yaw;
+  } else if (f) {
+    // плоска фігурка: стоїть нерухомо, але коли камера зайшла збоку (> ~52°) — її переставляють на чверть оберту.
+    // Перед і зад однакові (ззаду — дзеркально), тож розвертати на 180° ніколи не треба
+    v.yaw ??= 0; v.yawTo ??= 0;
+    let d = Math.atan2(camera.position.x - v.group.position.x, camera.position.z - v.group.position.z) - v.yawTo;
+    d -= Math.PI * Math.round(d / Math.PI); // кут до площини фігурки, в межах ±90°
+    if (Math.abs(d) > Math.PI / 4 + 0.12) v.yawTo += Math.sign(d) * Math.PI / 2;
+    const left = v.yawTo - v.yaw;
+    v.yaw = Math.abs(left) < 0.01 ? v.yawTo : v.yaw + left * Math.min(1, dt * 12);
+    f.rotation.y = v.yaw;
+    f.position.y = Math.min(0.08, Math.abs(left) * 0.08); // трохи піднімають, поки повертають
   }
   const sh = air > 0.01 || v.shadow?.visible ? hopShadow(v) : null;
   if (sh) {
