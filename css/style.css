@@ -489,3 +489,26 @@ body.cb-open { overflow: hidden; }
 .ti-ai .ai-spd { width: 48px; }
 .ti-ai .ai-atk { width: 90px; }
 .ti-ai .ai-dmg { width: 64px; }
+
+/* 🐉 Бестіарій */
+.best-list { max-height: 460px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
+.best-row { background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+.best-row.open { border-color: var(--accent); }
+.best-head { display: flex; align-items: center; gap: 6px; padding: 4px 6px; cursor: pointer; }
+.best-head button { margin: 0; }
+.best-cr { min-width: 30px; text-align: center; font-weight: 700; font-size: 12px; border-radius: 6px; padding: 2px 4px; background: #4a2219; color: #ffcf9a; }
+.best-name { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.best-name small { color: var(--muted); font-size: 11px; }
+.bb { padding: 4px 8px 8px; font-size: 12px; border-top: 1px solid var(--line); }
+.bb h5 { margin: 8px 0 3px; color: var(--accent); font-size: 12px; }
+.bb-top { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 4px 0; }
+.bb-ab { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; margin: 6px 0; text-align: center; }
+.bb-ab > div { background: rgba(0, 0, 0, .25); border-radius: 6px; padding: 2px 0; display: flex; flex-direction: column; }
+.bb-ab small { color: var(--muted); font-size: 10px; }
+.bb-ab span { font-size: 11px; }
+.bb-lines small, .bb-tr small { color: var(--muted); }
+.bb-tr { margin: 2px 0; }
+.bb-atk { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; margin: 3px 0; }
+.bb-atk .rollable, .bb-ab .rollable { cursor: pointer; }
+.bb-atk .rollable { color: #ffd88a; }
+.bb-atk .rollable:hover, .bb-ab .rollable:hover { text-decoration: underline; }

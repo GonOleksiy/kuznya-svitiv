@@ -991,7 +991,7 @@ function placeToken(src, at) {
     level: viewLevel,
     x: 0, y: 0,
   };
-  for (const k of ['spells', 'spellDC', 'spellAtk', 'castMod', 'charLevel', 'slotsMax', 'pact', 'spellSrc', 'dexMod', 'intMod', 'rv']) if (src[k] != null) t[k] = structuredClone(src[k]);
+  for (const k of ['spells', 'spellDC', 'spellAtk', 'castMod', 'charLevel', 'slotsMax', 'pact', 'spellSrc', 'dexMod', 'intMod', 'rv', 'ac', 'speed', 'atk']) if (src[k] != null) t[k] = structuredClone(src[k]);
   const p = findFreeCell(occ(t), at === 'spawn' ? null : at || viewCell());
   t.x = p.x; t.y = p.y;
   state.tokens.push(t);
@@ -1264,6 +1264,95 @@ $('#token-list').addEventListener('change', (e) => {
   refreshLabel(t);
   save();
 });
+
+/* ---------- 🐉 Бестіарій (SRD 5.1) ---------- */
+// Дані великі, тож вантажимо їх, лише коли відкривають бестіарій
+let BEST = null, bestOpen = '';
+const bestMod = (v) => Math.floor((v - 10) / 2);
+const BEST_ICON = [
+  [/dragon|wyrmling|дракон/i, 'dragon'], [/skeleton/i, 'skeleton'], [/zombie|mummy|ghoul|ghast/i, 'zombie'],
+  [/ghost|specter|wraith|shadow|banshee|will-o/i, 'ghost'], [/vampire|lich|wight/i, 'vampire'], [/goblin|hobgoblin|bugbear|kobold|gnoll/i, 'goblin'],
+  [/troll/i, 'troll'], [/ogre|giant|ettin|oni|minotaur|orc/i, 'ogre'], [/wolf|worg|dog|hound|jackal|hyena|mastiff/i, 'wolf'],
+  [/spider|ettercap|drider|scorpion|centipede|beetle|wasp|insect/i, 'spider'], [/mage|archmage|druid|hag|cult|lamia|naga|rakshasa/i, 'wizard'],
+  [/priest|acolyte|deva|planetar|solar/i, 'cleric'], [/noble/i, 'noble'], [/commoner/i, 'peasant'], [/bandit|assassin|spy|thug|scout|drow/i, 'rogue'],
+  [/guard|knight|veteran|gladiator|berserker|warrior|captain/i, 'warrior'], [/golem|armor|guardian|sword|rug/i, 'guardian'],
+  [/fire|magma|salamander|azer|efreeti|hell hound|mephit/i, 'flame'],
+];
+const BEST_TYPE_ICON = { dragon: 'dragon', undead: 'skeleton', beast: 'bear', fiend: 'ogre', giant: 'ogre', elemental: 'wisp', construct: 'guardian', ooze: 'wisp', plant: 'bear', fey: 'elf', celestial: 'cleric', aberration: 'spider', monstrosity: 'bear', swarm: 'spider', humanoid: 'warrior' };
+const bestIcon = (m) => (BEST_ICON.find(([re]) => re.test(m.en)) || [])[1] || BEST_TYPE_ICON[m.t] || 'bear';
+async function loadBestiary() {
+  if (BEST) return BEST;
+  BEST = await import('./bestiary.js');
+  $('#best-type').innerHTML = '<option value="">Усі типи</option>' + Object.entries(BEST.TYPES).sort((a, b) => a[1].localeCompare(b[1])).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+  $('#best-credit').textContent = BEST.BESTIARY_CREDIT;
+  return BEST;
+}
+function monsterToken(m) {
+  const a = (m.at || []).find((x) => x.hit != null);
+  return {
+    name: m.n, kind: 'monster', icon: bestIcon(m), color: KINDS.monster.color, size: m.s, maxHp: m.hp, initBonus: bestMod(m.ab[1]),
+    desc: `${BEST.TYPES[m.t] || ''}, НС ${BEST.crText(m.cr)}. ${(m.tr || []).map((k) => BEST.TRAITS[k]?.[0] || k).join(', ')}`.trim(),
+    ac: m.ac, speed: parseInt(m.sp[0], 10) || 30,
+    ...(a ? { atk: { name: a.n.slice(0, 30), hit: a.hit, dmg: (a.dmg || '1').replace(/\+(\d+d)/g, '+$1'), ranged: !!a.r } } : {}),
+  };
+}
+function bestBlock(m) {
+  const AB6 = ['СИЛ', 'СПР', 'СТА', 'ІНТ', 'МДР', 'ХАР'];
+  const sg = (n) => (n >= 0 ? `+${n}` : `${n}`);
+  const roll = (f, l) => `class="rollable" data-roll="${esc(f)}" data-label="${esc(l)}"`;
+  const atk = (x) => `<div class="bb-atk"><b>${esc(x.n)}</b>${x.rc ? ` <small>(перезарядка ${x.rc})</small>` : x.day ? ` <small>(${esc(x.day)})</small>` : ''}
+    ${x.hit != null ? `<span ${roll(`1d20${sg(x.hit)}`, x.n)}>${sg(x.hit)} влучання</span>` : ''}
+    ${x.dc ? `<span>РК ${esc(x.dc)}${x.half ? ', успіх — половина' : ''}</span>` : ''}
+    ${x.dmg ? `<span ${roll(x.dmg, `шкода ${x.n}`)}>${esc(x.dmg.replace(/d/g, 'к'))} ${esc(x.ty || '')}</span>` : ''}
+    <small>${x.r ? `дальня${x.rng ? `, ${esc(x.rng)} фт` : ''}` : x.reach ? `досяжність ${x.reach} фт` : x.rng ? `${esc(x.rng)} фт` : ''}</small></div>`;
+  const line = (k, v) => (v && v.length ? `<div><small>${k}</small> ${esc(Array.isArray(v) ? v.join(', ') : v)}</div>` : '');
+  return `<div class="bb">
+    <div class="bb-top"><span>КЗ <b>${m.ac}</b></span><span>Хіти <b>${m.hp}</b> <small>(${esc(m.hd.replace(/d/g, 'к'))})</small></span><span>Швидкість <b>${esc(m.sp.join(', '))} фт</b></span><span>НС <b>${BEST.crText(m.cr)}</b> <small>(${m.xp} досв.)</small></span></div>
+    <div class="bb-ab">${m.ab.map((v, i) => `<div ${roll(`1d20${sg(bestMod(v))}`, AB6[i])}><small>${AB6[i]}</small><b>${v}</b><span>${sg(bestMod(v))}</span></div>`).join('')}</div>
+    <div class="bb-lines">${line('Рятівні кидки', m.sv)}${line('Навички', m.sk)}${line('Вразливість', m.vul)}${line('Опір', m.res)}${line('Імунітет', m.imm)}${line('Імунітет до станів', m.ci)}${line('Чуття', [...(m.sen || []), `пасивна уважність ${m.pp}`])}</div>
+    ${m.tr ? `<h5>Особливості</h5>${m.tr.map((k) => { const t = BEST.TRAITS[k]; return `<div class="bb-tr"><b>${esc(t?.[0] || k)}.</b> ${esc(t?.[1] || '')}</div>`; }).join('')}` : ''}
+    <h5>Дії</h5>${m.ma ? `<div class="bb-tr"><b>Мультиатака.</b> ${esc(m.ma)}</div>` : ''}${(m.at || []).map(atk).join('')}
+    ${m.ot ? `<div class="bb-tr"><small>Ще:</small> ${esc(m.ot.join(', '))}</div>` : ''}
+    ${m.re ? `<h5>Реакції</h5><div class="bb-tr">${esc(m.re.join(', '))}</div>` : ''}
+    ${m.la ? `<h5>Легендарні дії</h5><div class="bb-tr">${esc(m.la.join(', '))}</div>` : ''}
+  </div>`;
+}
+async function renderBestiary() {
+  if (!BEST) { try { await loadBestiary(); } catch { $('#best-list').innerHTML = '<p class="note">Бестіарій не завантажився</p>'; return; } }
+  const q = $('#best-search').value.trim().toLowerCase(), ty = $('#best-type').value, cr = $('#best-cr').value;
+  const [lo, hi] = cr ? cr.split('-').map(Number) : [0, 99];
+  const list = BEST.MONSTERS.filter((m) => (!ty || m.t === ty) && m.cr >= lo && m.cr <= hi && (!q || m.n.toLowerCase().includes(q) || m.en.toLowerCase().includes(q) || tr(m.n).toLowerCase().includes(q)));
+  list.sort((a, b) => a.cr - b.cr || a.n.localeCompare(b.n));
+  const MAX = 80;
+  $('#best-count').textContent = `(${list.length})`;
+  $('#best-list').innerHTML = list.slice(0, MAX).map((m) => `
+    <div class="best-row ${m.id === bestOpen ? 'open' : ''}" data-id="${m.id}">
+      <div class="best-head"><span class="best-cr" title="Небезпека (НС)">${BEST.crText(m.cr)}</span>
+        <div class="best-name"><b>${esc(m.n)}</b><small>${esc(BEST.TYPES[m.t] || '')} · КЗ ${m.ac} · ❤ ${m.hp}</small></div>
+        <button class="best-place shrink icon" title="Поставити на карту">➕</button>
+        <button class="best-lib shrink icon" title="Зберегти в бібліотеку">📚</button></div>
+      ${m.id === bestOpen ? bestBlock(m) : ''}
+    </div>`).join('') + (list.length > MAX ? `<p class="note">Ще ${list.length - MAX} — уточни пошук чи фільтр</p>` : '') + (list.length ? '' : '<p class="note">Нікого не знайдено</p>');
+}
+$('#best-search').addEventListener('input', renderBestiary);
+$('#best-type').addEventListener('change', renderBestiary);
+$('#best-cr').addEventListener('change', renderBestiary);
+$('#best-list').addEventListener('click', async (ev) => {
+  const row = ev.target.closest('.best-row');
+  const m = row && BEST?.MONSTERS.find((x) => x.id === row.dataset.id);
+  if (!m) return;
+  const r = ev.target.closest('[data-roll]');
+  if (r) return doRoll(r.dataset.roll, m.n, r.dataset.label);
+  if (ev.target.closest('.best-place')) return placeToken(monsterToken(m));
+  if (ev.target.closest('.best-lib')) {
+    await libPut({ id: uid(), ...monsterToken(m) });
+    toast(`${m.n} — додано в бібліотеку 📚`);
+    return reloadLibrary();
+  }
+  if (ev.target.closest('.best-head')) { bestOpen = bestOpen === m.id ? '' : m.id; renderBestiary(); }
+});
+$('#best-open').addEventListener('click', () => { showTab('lib'); $('#best-panel').scrollIntoView({ block: 'start' }); $('#best-search').focus(); });
+document.querySelector('#tabs button[data-tab="lib"]')?.addEventListener('click', () => { if (!BEST) renderBestiary(); });
 
 /* ---------- 📚 Бібліотека ---------- */
 let library = [];

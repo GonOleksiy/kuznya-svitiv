@@ -6,42 +6,43 @@
   <title>Кузня Світів</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya:ital,wght@0,400;0,600;1,400&family=Cinzel+Decorative:wght@700&family=Cinzel:wght@500;600;700;900&display=swap">
-  <link rel="stylesheet" href="css/style.css?v=202612032040">
-  <link rel="stylesheet" href="css/theme.css?v=202612032040">
+  <link rel="stylesheet" href="css/style.css?v=202612032100">
+  <link rel="stylesheet" href="css/theme.css?v=202612032100">
   <script type="importmap">
     {
       "imports": {
         "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
         "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
         "@anthropic-ai/sdk": "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.8.0/+esm",
-        "./js/ai.js": "./js/ai.js?v=202612032040",
-        "./js/aiplayer.js": "./js/aiplayer.js?v=202612032040",
-        "./js/art.js": "./js/art.js?v=202612032040",
-        "./js/charbuild.js": "./js/charbuild.js?v=202612032040",
-        "./js/board.js": "./js/board.js?v=202612032040",
-        "./js/dice.js": "./js/dice.js?v=202612032040",
-        "./js/fog.js": "./js/fog.js?v=202612032040",
-        "./js/i18n.js": "./js/i18n.js?v=202612032040",
-        "./js/reverse.js": "./js/reverse.js?v=202612032040",
-        "./js/travel.js": "./js/travel.js?v=202612032040",
-        "./js/icons.js": "./js/icons.js?v=202612032040",
-        "./js/icons-data.js": "./js/icons-data.js?v=202612032040",
-        "./js/lang-ru.js": "./js/lang-ru.js?v=202612032040",
-        "./js/library.js": "./js/library.js?v=202612032040",
-        "./js/main.js": "./js/main.js?v=202612032040",
-        "./js/mapgen.js": "./js/mapgen.js?v=202612032040",
-        "./js/citygen.js": "./js/citygen.js?v=202612032040",
-        "./js/roomkit.js": "./js/roomkit.js?v=202612032040",
-        "./js/maprender.js": "./js/maprender.js?v=202612032040",
-        "./js/music.js": "./js/music.js?v=202612032040",
-        "./js/net.js": "./js/net.js?v=202612032040",
-        "./js/props3d.js": "./js/props3d.js?v=202612032040",
-        "./js/spells.js": "./js/spells.js?v=202612032040",
-        "./js/spellfx.js": "./js/spellfx.js?v=202612032040",
-        "./js/srd.js": "./js/srd.js?v=202612032040",
-        "./js/storage.js": "./js/storage.js?v=202612032040",
-        "./js/tokens.js": "./js/tokens.js?v=202612032040",
-        "./js/translate.js": "./js/translate.js?v=202612032040"
+        "./js/ai.js": "./js/ai.js?v=202612032100",
+        "./js/aiplayer.js": "./js/aiplayer.js?v=202612032100",
+        "./js/art.js": "./js/art.js?v=202612032100",
+        "./js/charbuild.js": "./js/charbuild.js?v=202612032100",
+        "./js/board.js": "./js/board.js?v=202612032100",
+        "./js/dice.js": "./js/dice.js?v=202612032100",
+        "./js/fog.js": "./js/fog.js?v=202612032100",
+        "./js/i18n.js": "./js/i18n.js?v=202612032100",
+        "./js/reverse.js": "./js/reverse.js?v=202612032100",
+        "./js/travel.js": "./js/travel.js?v=202612032100",
+        "./js/icons.js": "./js/icons.js?v=202612032100",
+        "./js/icons-data.js": "./js/icons-data.js?v=202612032100",
+        "./js/lang-ru.js": "./js/lang-ru.js?v=202612032100",
+        "./js/library.js": "./js/library.js?v=202612032100",
+        "./js/main.js": "./js/main.js?v=202612032100",
+        "./js/mapgen.js": "./js/mapgen.js?v=202612032100",
+        "./js/citygen.js": "./js/citygen.js?v=202612032100",
+        "./js/bestiary.js": "./js/bestiary.js?v=202612032100",
+        "./js/roomkit.js": "./js/roomkit.js?v=202612032100",
+        "./js/maprender.js": "./js/maprender.js?v=202612032100",
+        "./js/music.js": "./js/music.js?v=202612032100",
+        "./js/net.js": "./js/net.js?v=202612032100",
+        "./js/props3d.js": "./js/props3d.js?v=202612032100",
+        "./js/spells.js": "./js/spells.js?v=202612032100",
+        "./js/spellfx.js": "./js/spellfx.js?v=202612032100",
+        "./js/srd.js": "./js/srd.js?v=202612032100",
+        "./js/storage.js": "./js/storage.js?v=202612032100",
+        "./js/tokens.js": "./js/tokens.js?v=202612032100",
+        "./js/translate.js": "./js/translate.js?v=202612032100"
       }
     }
   </script>
@@ -335,6 +336,19 @@
       </div>
     </section>
 
+    <section data-tab="lib" class="panel host-only" id="best-panel">
+      <h2>🐉 Бестіарій <span id="best-count" class="muted"></span></h2>
+      <div class="row">
+        <input id="best-search" type="text" placeholder="Пошук: гоблін, дракон, вовк…">
+      </div>
+      <div class="row">
+        <select id="best-type"><option value="">Усі типи</option></select>
+        <select id="best-cr"><option value="">Будь-яка небезпека</option><option value="0-0.5">НС 0–½ (дрібнота)</option><option value="1-4">НС 1–4</option><option value="5-10">НС 5–10</option><option value="11-16">НС 11–16</option><option value="17-30">НС 17+ (легенди)</option></select>
+      </div>
+      <div id="best-list" class="best-list"><p class="note">Завантаження…</p></div>
+      <p class="note sh-credit" id="best-credit"></p>
+    </section>
+
     <section data-tab="fight" class="panel">
       <h2>⚔️ Ініціатива <span id="init-round" class="muted"></span></h2>
       <div class="rules-row hidden"><label>Правила бою<select id="rules-select" class="host-only-ctl"></select></label></div>
@@ -344,6 +358,7 @@
         <button id="init-next">Наступний ▶</button>
         <button id="init-clear" class="shrink icon" title="Завершити бій">✖</button>
       </div>
+      <div class="row host-only"><button id="best-open" title="Додати в бій монстра з бестіарію (вкладка «Бібліотека»)">🐉 Монстр із бестіарію</button></div>
       <ol id="init-list"></ol>
       <div id="rev-box" class="rev-box hidden"></div>
       <div class="ai-box host-only">
@@ -481,7 +496,7 @@
     <div id="toast"></div>
   </main>
 </div>
-<script type="module" src="./js/i18n.js?v=202612032040"></script>
-<script type="module" src="./js/main.js?v=202612032040"></script>
+<script type="module" src="./js/i18n.js?v=202612032100"></script>
+<script type="module" src="./js/main.js?v=202612032100"></script>
 </body>
 </html>
