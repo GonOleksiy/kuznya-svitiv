@@ -308,7 +308,15 @@ body.cb-open { overflow: hidden; }
 .sh-head img, .sh-noimg { width: 64px; height: 80px; object-fit: contain; background: var(--inset); border-radius: 8px; display: grid; place-items: center; font-size: 36px; flex: none; }
 .sh-name { font-family: Cinzel, serif; font-size: 20px; color: var(--accent); }
 .sh-sub { color: var(--muted); font-size: 12.5px; }
-.sh-warn { background: #2b1714; border: 1px solid #7a3a2c; color: #ffb4a6; border-radius: 8px; padding: 6px 9px; font-size: 12px; margin-bottom: 8px; }
+.sh-warn { background: #2b1714; border: 1px solid #7a3a2c; color: #ffb4a6; border-radius: 8px; padding: 4px; font-size: 12px; margin-bottom: 8px; }
+.sh-warn-i { display: flex; width: 100%; margin: 0; padding: 4px 6px; gap: 4px; align-items: center; text-align: left; background: none; border: 0; border-radius: 6px; color: inherit; font-size: 12px; cursor: pointer; }
+.sh-warn-i i { margin-left: auto; opacity: .5; font-style: normal; }
+.sh-warn-i:hover { background: #4a2219; color: #ffd8cc; }
+.sh-warn-i:hover i { opacity: 1; }
+.cb-own { border-style: dashed; }
+.cb-ownbox { border: 1px dashed var(--accent); border-radius: 8px; padding: 8px; margin-bottom: 10px; background: rgba(212, 166, 58, .06); }
+.cb-flash { animation: cbflash 2.4s ease-out; border-radius: 8px; }
+@keyframes cbflash { 0%, 30% { box-shadow: 0 0 0 2px #ffb04a, 0 0 18px rgba(255, 176, 74, .6); background-color: rgba(255, 176, 74, .14); } 100% { box-shadow: 0 0 0 0 transparent; background-color: transparent; } }
 .sh-stats { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; margin-bottom: 8px; }
 .sh-stats > div, .sh-abil > div { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; text-align: center; padding: 5px 2px; display: flex; flex-direction: column; }
 .sh-stats b { font-size: 18px; }

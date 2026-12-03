@@ -25,6 +25,33 @@ export function newSheet() {
   };
 }
 
+/* ================= Свій варіант ================= */
+// Рядки «Назва: опис» → риси; рядок без двокрапки — риса без назви
+const parseTraits = (txt, dflt) => String(txt || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+  const i = l.indexOf(':');
+  return i > 0 && i < 40 ? [l.slice(0, i).trim(), l.slice(i + 1).trim()] : [dflt, l];
+});
+export function speciesOf(s) {
+  if (s.speciesId !== 'custom') return SPECIES[s.speciesId] || SPECIES.human;
+  const o = s.custom?.sp || {};
+  return {
+    name: o.name?.trim() || 'Власний вид', icon: '✏️', size: o.size || 'Середній', speed: +o.speed || 30, darkvision: +o.darkvision || 0,
+    skillAny: o.skill ? 1 : 0, traits: parseTraits(o.traits, 'Риса виду'),
+  };
+}
+function classOf(s, id) {
+  const C = CLASSES[id];
+  const o = s.custom?.cls;
+  if (id !== s.classId || !o?.on) return C;
+  return { ...C, name: o.name?.trim() || `Свій клас (${C.name})`, icon: '✏️', own: true };
+}
+function bgOf(s) {
+  const B = BACKGROUNDS[s.bgId] || BACKGROUNDS.custom;
+  if (B !== BACKGROUNDS.custom) return B;
+  const o = s.custom?.bg || {};
+  return { ...B, name: o.name?.trim() || B.name, tool: o.tool?.trim() || B.tool, feat: o.feat ? [o.feat, 'Риса походження на вибір.'] : B.feat };
+}
+
 /* ================= Розрахунки ================= */
 export function asiLevels(classId, level) {
   const list = ASI_LEVELS[classId] || ASI_LEVELS.default;
@@ -92,15 +119,17 @@ function classSpellMax(Cc, id, cl) {
 
 export function computeSheet(s) {
   const cls = classLevels(s);
-  const C = CLASSES[cls[0].id];
-  const S = SPECIES[s.speciesId] || SPECIES.human;
-  const B = BACKGROUNDS[s.bgId] || BACKGROUNDS.custom;
+  const C = classOf(s, cls[0].id);
+  const S = speciesOf(s);
+  const B = bgOf(s);
   const L = Math.min(20, cls.reduce((t, c) => t + c.level, 0));
   const lvOf = (id) => cls.find((c) => c.id === id)?.level || 0;
   const multi = cls.length > 1;
   const pb = profBonus(L);
   const lin = S.lineages?.[s.lineage];
   const warn = [];
+  // t — текст, step — крок конструктора, f — CSS-селектор поля, яке треба змінити
+  const W = (t, step, f = '', extra = {}) => warn.push({ t, step, f, ...extra });
   const sorcSub = lvOf('sorcerer') >= 3;
 
   // Характеристики
@@ -113,24 +142,25 @@ export function computeSheet(s) {
       const o = asiOf(s, c, lvl);
       const cap = lvl === 19 ? 30 : 20;
       const where = multi ? `${CLASSES[c.id].name} ${lvl}` : `Рівень ${lvl}`;
+      const ak = asiKey(c, lvl);
       if (o.mode === 'feat') {
         if (o.feat) feats.push({ name: o.feat, level: lvl });
         if (lvl === 19 && o.a) ab[o.a] = Math.min(cap, ab[o.a] + 1);
-        if (!o.feat) warn.push(`${where}: обери рису`);
+        if (!o.feat) W(`${where}: обери рису`, 'levels', `[data-k="${ak}.feat"]`);
       } else if (o.mode === '11') {
         if (o.a) ab[o.a] = Math.min(cap, ab[o.a] + 1);
         if (o.b && o.b !== o.a) ab[o.b] = Math.min(cap, ab[o.b] + 1);
-        if (!o.a || !o.b || o.a === o.b) warn.push(`${where}: обери дві різні характеристики`);
+        if (!o.a || !o.b || o.a === o.b) W(`${where}: обери дві різні характеристики`, 'levels', `[data-k="${ak}.${o.a ? 'b' : 'a'}"]`);
       } else {
         if (o.a) ab[o.a] = Math.min(cap, ab[o.a] + 2);
-        else warn.push(`${where}: обери, яку характеристику підвищити`);
+        else W(`${where}: обери, яку характеристику підвищити`, 'levels', `[data-k="${ak}.a"]`);
       }
     }
   }
   if (lvOf('barbarian') >= 20) { ab.str = Math.min(25, ab.str + 4); ab.con = Math.min(25, ab.con + 4); }
   if (lvOf('monk') >= 20) { ab.dex = Math.min(25, ab.dex + 4); ab.wis = Math.min(25, ab.wis + 4); }
   const m = Object.fromEntries(ABILITIES.map((a) => [a.id, mod(ab[a.id])]));
-  if (multi) for (const c of cls) if (!meetsPrereq(c.id, ab)) warn.push(`Мультиклас: для класу «${CLASSES[c.id].name}» потрібно ${prereqText(c.id)}`);
+  if (multi) for (const c of cls) if (!meetsPrereq(c.id, ab)) W(`Мультиклас: для класу «${CLASSES[c.id].name}» потрібно ${prereqText(c.id)}`, 'abilities', '.cb-abil');
 
   // Риси походження
   feats.unshift({ name: B.feat[0], desc: B.feat[1], level: 1, origin: true });
@@ -153,13 +183,15 @@ export function computeSheet(s) {
   const prof = new Set();
   const bgSkills = B.skills || (s.bgSkills || []).slice(0, 2);
   bgSkills.forEach((k) => prof.add(k));
-  if (!B.skills && (s.bgSkills || []).length < 2) warn.push('Обери 2 навички передісторії');
+  if (!B.skills && (s.bgSkills || []).length < 2) W('Обери 2 навички передісторії', 'bg', '[data-list="bgSkills"]');
   const clsSkills = (s.classSkills || []).filter((k) => C.skills.from.includes(k)).slice(0, C.skills.n);
   clsSkills.forEach((k) => prof.add(k));
-  if (clsSkills.length < C.skills.n) warn.push(`Обери ще ${C.skills.n - clsSkills.length} навич. класу`);
+  if (clsSkills.length < C.skills.n) W(`Обери ще ${C.skills.n - clsSkills.length} навич. класу`, 'skills', '[data-list="classSkills"]');
+  if (S.lineages && !lin) W(S === SPECIES.dragonborn ? 'Обери драконячого предка' : 'Обери родовід', 'species', '[data-k="lineage"]');
+  if (s.bgMode !== '111' && (!s.bgPlus2 || !s.bgPlus1)) W('Обери, які характеристики підвищує передісторія', 'bg', `[data-k="${s.bgPlus2 ? 'bgPlus1' : 'bgPlus2'}"]`);
   const spNeed = S.skillAny || S.skillFrom?.n || 0;
   (s.speciesSkills || []).slice(0, spNeed).forEach((k) => prof.add(k));
-  if ((s.speciesSkills || []).length < spNeed) warn.push('Обери навичку від виду');
+  if ((s.speciesSkills || []).length < spNeed) W('Обери навичку від виду', 'species', '[data-list="speciesSkills"]');
   const mcSkills = [];
   for (const c of cls.slice(1)) {
     const g = MC_GAINS[c.id] || {};
@@ -168,13 +200,13 @@ export function computeSheet(s) {
     const pickd = (c.ref.skills || []).filter((k) => from.includes(k)).slice(0, 1);
     pickd.forEach((k) => prof.add(k));
     mcSkills.push({ c, from, picked: pickd });
-    if (!pickd.length) warn.push(`Мультиклас (${CLASSES[c.id].name}): обери 1 навичку`);
+    if (!pickd.length) W(`Мультиклас (${CLASSES[c.id].name}): обери 1 навичку`, 'skills', `[data-list="multi.${c.mi}.skills"]`);
   }
   let expN = 0;
   for (const c of cls) for (const [at, n] of Object.entries(CLASSES[c.id].expertise || {})) if (c.level >= +at) expN += n;
   if (lvOf('wizard') >= 2) expN += 1;
   const expertise = new Set((s.expertise || []).filter((k) => prof.has(k)).slice(0, expN));
-  if (expertise.size < expN) warn.push(`Обери ще ${expN - expertise.size} навич. з експертністю`);
+  if (expertise.size < expN) W(`Обери ще ${expN - expertise.size} навич. з експертністю`, 'skills', '[data-list="expertise"]');
   const jack = lvOf('bard') >= 2;
   const skills = Object.entries(SKILLS).map(([id, sk]) => {
     const p = prof.has(id), e = expertise.has(id);
@@ -199,9 +231,9 @@ export function computeSheet(s) {
   // Клас захисту
   const armor = ARMOR[s.armor] || ARMOR.none;
   const armorOk = armor.type === 'none' || armorTypes.has(armor.type);
-  if (!armorOk) warn.push(`Немає володіння: ${armor.name}`);
-  if (s.shield && !shieldOk) warn.push('Немає володіння щитом');
-  if (armor.str && ab.str < armor.str) warn.push(`${armor.name}: потрібна Сила ${armor.str} (−10 фт швидкості)`);
+  if (!armorOk) W(`Немає володіння: ${armor.name}`, 'gear', '[data-k="armor"]');
+  if (s.shield && !shieldOk) W('Немає володіння щитом', 'gear', '[data-k="shield"]');
+  if (armor.str && ab.str < armor.str) W(`${armor.name}: потрібна Сила ${armor.str} (−10 фт швидкості)`, 'gear', '[data-k="armor"]');
   let ac;
   if (armor.type === 'none') {
     ac = 10 + m.dex;
@@ -215,7 +247,7 @@ export function computeSheet(s) {
   const styleCls = cls.find((c) => CLASSES[c.id].style && c.level >= CLASSES[c.id].style);
   const hasStyle = !!styleCls;
   const styles = [s.style, lvOf('fighter') >= 7 ? s.style2 : ''].filter(Boolean);
-  if (hasStyle && !s.style) warn.push('Обери бойовий стиль');
+  if (hasStyle && !s.style) W('Обери бойовий стиль', 'class', '[data-k="style"]');
   if (hasStyle && styles.includes('defense') && armor.type !== 'none') ac += 1;
 
   // Швидкість та ініціатива
@@ -250,7 +282,7 @@ export function computeSheet(s) {
   if (casters.length) {
     let casterLevel = 0;
     let pact = null;
-    const sc = casters.map((c) => {
+    const sc = casters.map((c, ci) => {
       const Cc = CLASSES[c.id], cm = m[Cc.castAb], cl = c.level;
       if (Cc.caster === 'full') casterLevel += cl;
       else if (Cc.caster === 'half') casterLevel += Math.ceil(cl / 2);
@@ -262,8 +294,8 @@ export function computeSheet(s) {
       const cantripList = (c.ref.cantripIds || []).filter((id) => avail.has(id) && SPELL[id].level === 0).slice(0, cantrips);
       const preparedList = (c.ref.spellIds || []).filter((id) => avail.has(id) && SPELL[id].level > 0).slice(0, prepared);
       const who = multi ? ` (${Cc.name})` : '';
-      if (cantripList.length < cantrips) warn.push(`Обери ще ${cantrips - cantripList.length} замовлянь${who}`);
-      if (preparedList.length < prepared) warn.push(`Можна підготувати ще ${prepared - preparedList.length} заклинань${who}`);
+      if (cantripList.length < cantrips) W(`Обери ще ${cantrips - cantripList.length} замовлянь${who}`, 'spells', '[data-list$="cantripIds"]', { sc: ci });
+      if (preparedList.length < prepared) W(`Можна підготувати ще ${prepared - preparedList.length} заклинань${who}`, 'spells', '[data-list$="spellIds"]', { sc: ci });
       return { id: c.id, mi: c.mi, name: Cc.name, icon: Cc.icon, level: cl, ab: Cc.castAb, mod: cm, dc: 8 + pb + cm, attack: pb + cm, cantrips, prepared, maxLevel, cantripList, preparedList, pact: Cc.caster === 'pact' };
     });
     const slots = casterLevel ? FULL_SLOTS[Math.min(20, casterLevel) - 1] : [];
@@ -284,11 +316,12 @@ export function computeSheet(s) {
     for (let l = 1; l <= c.level; l++) {
       for (const [n, d] of Cc.features[l] || []) {
         if (n === 'Особливість підкласу') continue;
-        features.push({ level: l, name: n, desc: d, src: Cc.name });
+        features.push({ level: l, name: n, desc: d, src: (c.primary ? C : Cc).name });
       }
       for (const [n, d] of Cc.subclass.features[l] || []) features.push({ level: l, name: n, desc: d, src: Cc.subclass.name });
     }
   }
+  if (C.own) for (const [n, t] of parseTraits(s.custom.cls.notes, 'Особливість')) features.push({ level: 1, name: n, desc: t, src: C.name });
   if (hasStyle && s.style) features.push({ level: CLASSES[styleCls.id].style, name: `Бойовий стиль: ${FIGHTING_STYLES[s.style][0]}`, desc: FIGHTING_STYLES[s.style][1], src: CLASSES[styleCls.id].name });
   if (styles[1]) features.push({ level: 7, name: `Бойовий стиль: ${FIGHTING_STYLES[styles[1]][0]}`, desc: FIGHTING_STYLES[styles[1]][1], src: CLASSES.fighter.subclass.name });
 
@@ -301,8 +334,8 @@ export function computeSheet(s) {
 }
 
 export function sheetSummary(s) {
-  const S = SPECIES[s.speciesId];
-  return `${classLevels(s).map((c) => `${CLASSES[c.id]?.name || ''} ${c.level}`).join(' / ')} · ${S?.lineages?.[s.lineage]?.name || S?.name || ''}`;
+  const S = speciesOf(s);
+  return `${classLevels(s).map((c) => `${(c.primary ? classOf(s, c.id) : CLASSES[c.id])?.name || ''} ${c.level}`).join(' / ')} · ${S?.lineages?.[s.lineage]?.name || S?.name || ''}`;
 }
 
 // Фігурка для карти з аркуша
@@ -334,8 +367,10 @@ const STEPS = [
 
 let ui = null;
 
-function cards(obj, selected, key) {
-  return `<div class="cb-cards">${Object.entries(obj).map(([id, o]) => `
+function cards(obj, selected, key, own) {
+  const ownCard = own ? `<button class="cb-card cb-own ${own.on ? 'on' : ''}" ${own.attrs}>
+      <span class="cb-ic">✏️</span><b>Свій варіант</b><small>${own.hint}</small></button>` : '';
+  return `<div class="cb-cards">${ownCard}${Object.entries(obj).filter(([id]) => id !== 'custom').map(([id, o]) => `
     <button class="cb-card ${id === selected ? 'on' : ''}" data-set="${key}" data-val="${id}">
       <span class="cb-ic">${o.icon || '📜'}</span><b>${esc(o.name)}</b>
       ${o.hd ? `<small>к${o.hd} · ${AB[o.primary].short}</small>` : o.speed ? `<small>${o.size} · ${o.speed} фт</small>` : ''}
@@ -356,7 +391,11 @@ function renderStep() {
   let h = '';
   switch (ui.step) {
     case 'class':
-      h = cards(CLASSES, s.classId, 'classId') + `
+      h = cards(CLASSES, s.custom?.cls?.on ? '' : s.classId, 'classId', { on: s.custom?.cls?.on, attrs: 'data-act="own-cls"', hint: 'назва й особливості твої' }) + `
+        ${C.own ? `<div class="cb-ownbox"><div class="row"><label>Назва класу<input data-k="custom.cls.name" data-text="1" value="${esc(s.custom.cls.name || '')}" placeholder="Напр. Мисливець на відьом"></label>
+          <label>Механіка як у<select data-k="classId">${Object.entries(CLASSES).map(([k, v]) => `<option value="${k}" ${k === s.classId ? 'selected' : ''}>${v.name}</option>`).join('')}</select></label></div>
+          <label>Свої особливості (кожна з нового рядка, «Назва: опис»)<textarea rows="3" data-k="custom.cls.notes" data-text="1" placeholder="Мітка жертви: бонусною дією позначаєш ворога…">${esc(s.custom.cls.notes || '')}</textarea></label>
+          <p class="note">Кубик хітів, навички, рятівні кидки й рівні беруться від обраної механіки — домовся з майстром про відмінності.</p></div>` : ''}
         <div class="row"><label>${d.multi ? `Рівень класу «${esc(C.name)}»` : 'Рівень'}<select data-k="__plevel" data-num="1">${Array.from({ length: 20 - (d.L - d.cls[0].level) }, (_, i) => `<option ${i + 1 === d.cls[0].level ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label>
         <label>Підклас (з 3 рівня)<input value="${esc(C.subclass.name)}" disabled></label></div>
         ${d.multi ? `<p class="note">🔀 Мультиклас: ${d.cls.map((c) => `${CLASSES[c.id].icon} ${CLASSES[c.id].name} ${c.level}`).join(' / ')} (разом ${d.L}). Додати чи підвищити інший клас — на кроці «⬆️ Рівні».</p>` : '<p class="note">🔀 Хочеш мультиклас? Додай другий клас на кроці «⬆️ Рівні» при підвищенні рівня.</p>'}
@@ -367,7 +406,13 @@ function renderStep() {
         ${d.lvOf('fighter') >= 7 ? `<label>Додатковий бойовий стиль (Чемпіон)<select data-k="style2"><option value="">— обери —</option>${Object.entries(FIGHTING_STYLES).filter(([k]) => k !== s.style).map(([k, v]) => `<option value="${k}" ${k === s.style2 ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></label>` : ''}`;
       break;
     case 'species':
-      h = cards(SPECIES, s.speciesId, 'speciesId') + `
+      h = cards(SPECIES, s.speciesId, 'speciesId', { on: s.speciesId === 'custom', attrs: 'data-set="speciesId" data-val="custom"', hint: 'розмір, швидкість, риси' }) + `
+        ${s.speciesId === 'custom' ? `<div class="cb-ownbox"><div class="row"><label>Назва виду<input data-k="custom.sp.name" data-text="1" value="${esc(s.custom?.sp?.name || '')}" placeholder="Напр. Лісовий кентавр"></label>
+          <label>Розмір<select data-k="custom.sp.size">${['Малий', 'Середній'].map((z) => `<option ${z === S.size ? 'selected' : ''}>${z}</option>`).join('')}</select></label>
+          <label>Швидкість, фт<select data-k="custom.sp.speed" data-num="1">${[25, 30, 35, 40].map((v) => `<option ${v === S.speed ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+          <label>Темнозір, фт<select data-k="custom.sp.darkvision" data-num="1">${[0, 60, 120].map((v) => `<option ${v === S.darkvision ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
+          <label class="check"><input type="checkbox" data-k="custom.sp.skill" ${s.custom?.sp?.skill ? 'checked' : ''}> Володіння однією навичкою на вибір</label>
+          <label>Риси виду (кожна з нового рядка, «Назва: опис»)<textarea rows="3" data-k="custom.sp.traits" data-text="1" placeholder="Копита: удар без зброї завдає 1к6 дробильної шкоди">${esc(s.custom?.sp?.traits || '')}</textarea></label></div>` : ''}
         ${S.lineages ? `<label>${s.speciesId === 'dragonborn' ? 'Драконячий предок' : s.speciesId === 'goliath' ? 'Велетенський родовід' : 'Родовід'}<select data-k="lineage"><option value="">— обери —</option>${Object.entries(S.lineages).map(([k, v]) => `<option value="${k}" ${k === s.lineage ? 'selected' : ''}>${v.name}</option>`).join('')}</select></label>` : ''}
         ${d.lineage?.note ? `<p class="note">${esc(d.lineage.note)}</p>` : ''}
         ${S.skillFrom ? `<p class="cb-sub">Гострі чуття — 1 навичка:</p>${checkList('speciesSkills', S.skillFrom.from, s.speciesSkills, 1)}` : ''}
@@ -378,7 +423,10 @@ function renderStep() {
       break;
     case 'bg': {
       const allowed = B.abilities || s.customAbilities;
-      h = cards(BACKGROUNDS, s.bgId, 'bgId') + `
+      h = cards(BACKGROUNDS, s.bgId, 'bgId', { on: s.bgId === 'custom', attrs: 'data-set="bgId" data-val="custom"', hint: 'характеристики й навички на вибір' }) + `
+        ${s.bgId === 'custom' ? `<div class="cb-ownbox"><div class="row"><label>Назва передісторії<input data-k="custom.bg.name" data-text="1" value="${esc(s.custom?.bg?.name || '')}" placeholder="Напр. Корабельний кок"></label>
+          <label>Риса походження<select data-k="custom.bg.feat"><option value="">— обери —</option>${FEATS.origin.map((f) => `<option ${f === s.custom?.bg?.feat ? 'selected' : ''}>${f}</option>`).join('')}</select></label>
+          <label>Інструмент<input data-k="custom.bg.tool" data-text="1" value="${esc(s.custom?.bg?.tool || '')}" placeholder="Напр. Кухарське начиння"></label></div></div>` : ''}
         ${!B.abilities ? `<p class="cb-sub">Три характеристики передісторії:</p><div class="row">${[0, 1, 2].map((i) => abSelect(`customAbilities.${i}`, s.customAbilities[i])).join('')}</div>` : ''}
         <p class="cb-sub">Підвищення характеристик (${allowed.map((a) => AB[a].name).join(', ')}):</p>
         <div class="row"><label class="check"><input type="radio" name="bgm" data-k="bgMode" value="21" ${s.bgMode !== '111' ? 'checked' : ''}> +2 і +1</label>
@@ -521,8 +569,8 @@ function renderSheet() {
   ui.sheetEl.innerHTML = `
     <div class="sh-head">${s.portrait ? `<img src="${s.portrait}" alt="">` : `<div class="sh-noimg">${d.C.icon}</div>`}
       <div><div class="sh-name">${esc(s.name || 'Безіменний герой')}</div>
-      <div class="sh-sub">${d.cls.map((c) => `${CLASSES[c.id].name} ${c.level}${c.level >= 3 ? ` (${CLASSES[c.id].subclass.name})` : ''}`).join(' / ')}${d.multi ? ` · рівень ${d.L}` : d.L < 3 ? ' (підклас з 3 рів.)' : ''} · ${esc(d.lineage?.name || d.S.name)} · ${d.B.name}${s.alignment ? ` · ${esc(s.alignment)}` : ''}</div></div></div>
-    ${d.warn.length ? `<div class="sh-warn">⚠️ ${d.warn.map(esc).join('<br>⚠️ ')}</div>` : ''}
+      <div class="sh-sub">${d.cls.map((c) => `${(c.primary ? d.C : CLASSES[c.id]).name} ${c.level}${c.level >= 3 ? ` (${CLASSES[c.id].subclass.name})` : ''}`).join(' / ')}${d.multi ? ` · рівень ${d.L}` : d.L < 3 ? ' (підклас з 3 рів.)' : ''} · ${esc(d.lineage?.name || d.S.name)} · ${d.B.name}${s.alignment ? ` · ${esc(s.alignment)}` : ''}</div></div></div>
+    ${d.warn.length ? `<div class="sh-warn">${d.warn.map((w) => `<button class="sh-warn-i" data-goto="${w.step}" data-f="${esc(w.f)}" ${w.sc != null ? `data-sc="${w.sc}"` : ''} title="Показати, що змінити">⚠️ ${esc(w.t)} <i>→</i></button>`).join('')}</div>` : ''}
     <div class="sh-stats">
       <div><b>${d.ac}</b><small>КЗ</small></div><div><b>${d.hp}</b><small>Хіти</small></div>
       <div class="rollable" ${roll(`1d20${sign(d.init)}`, 'Ініціатива')}><b>${sign(d.init)}</b><small>Ініціатива</small></div>
@@ -613,6 +661,7 @@ function onInput(e) {
   let v = el.type === 'checkbox' ? el.checked : el.value;
   if (el.dataset.num) v = parseInt(v, 10) || 0;
   if (k.startsWith('customAbilities.')) { s.customAbilities = [...s.customAbilities]; }
+  if (k === 'classId') { setClass(s, v); return changed(); }
   setPath(s, k, v);
   if (k === 'speciesId') { s.lineage = ''; s.speciesSkills = []; }
   if (k === 'bgId') { s.bgPlus2 = ''; s.bgPlus1 = ''; }
@@ -631,21 +680,40 @@ function levelNews(prev, s, classId) {
     ${after.spells && JSON.stringify([after.spells.slots, after.spells.pact]) !== JSON.stringify([before.spells?.slots, before.spells?.pact]) ? '<br>• Нові комірки заклинань' : ''}`;
 }
 
+function setClass(s, id) {
+  s.classId = id;
+  s.classSkills = []; s.expertise = []; s.style = ''; s.style2 = '';
+  const dup = (s.multi || []).find((m) => m.id === id);
+  if (dup) { s.level = Math.max(1, s.level - dup.level); s.multi = s.multi.filter((m) => m !== dup); }
+  ui.upTarget = '';
+}
+
+// Клік по зауваженню: відкрити потрібний крок і підсвітити поле
+function gotoWarn({ goto, f, sc }) {
+  ui.step = goto; ui.levelNews = '';
+  if (sc) ui.spellCls = +sc;
+  renderStep();
+  const el = f ? ui.body.querySelector(f) : null;
+  const box = el ? (el.closest('.cb-checks, .cb-asi, .cb-abil, label') || el) : ui.body;
+  box.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  box.classList.remove('cb-flash');
+  void box.offsetWidth;
+  box.classList.add('cb-flash');
+  setTimeout(() => box.classList.remove('cb-flash'), 2400);
+  if (el && el.tagName === 'SELECT') el.focus({ preventScroll: true });
+}
+
 async function onClick(e) {
   const s = ui.sheet;
   const set = e.target.closest('[data-set]');
   if (set) {
-    s[set.dataset.set] = set.dataset.val;
+    if (set.dataset.set === 'classId') { setClass(s, set.dataset.val); if (s.custom?.cls) s.custom.cls.on = false; } else s[set.dataset.set] = set.dataset.val;
     if (set.dataset.set === 'speciesId') { s.lineage = ''; s.speciesSkills = []; }
-    if (set.dataset.set === 'classId') {
-      s.classSkills = []; s.expertise = []; s.style = ''; s.style2 = '';
-      const dup = (s.multi || []).find((m) => m.id === set.dataset.val);
-      if (dup) { s.level = Math.max(1, s.level - dup.level); s.multi = s.multi.filter((m) => m !== dup); }
-      ui.upTarget = '';
-    }
     if (set.dataset.set === 'bgId') { s.bgPlus2 = ''; s.bgPlus1 = ''; s.bgSkills = []; }
     return changed();
   }
+  const go = e.target.closest('[data-goto]');
+  if (go) return gotoWarn(go.dataset);
   const r = e.target.closest('[data-roll]');
   if (r) return ui.opts.roll?.(r.dataset.roll, r.dataset.label, s.name);
   const st = e.target.closest('[data-step]');
@@ -686,13 +754,17 @@ async function onClick(e) {
     s.hp = null;
     return changed();
   }
+  if (act === 'own-cls') {
+    s.custom = { ...s.custom, cls: { ...(s.custom?.cls || {}), on: true } };
+    return changed();
+  }
   if (act === 'spcls') { ui.spellCls = +a.dataset.i; return renderStep(); }
   if (act === 'portrait-clear') { s.portrait = null; return changed(); }
   if (act === 'paint') {
     const status = (t) => { const el = document.getElementById('cb-paint-status'); if (el) el.textContent = t; };
     a.disabled = true;
     try {
-      s.portrait = await ui.opts.paint({ name: `${s.name} ${computeSheet(s).S.name} ${CLASSES[s.classId].name}`, desc: s.desc || `${SPECIES[s.speciesId].name} ${CLASSES[s.classId].name}`, kind: 'hero' }, status);
+      s.portrait = await ui.opts.paint({ name: `${s.name} ${computeSheet(s).S.name} ${computeSheet(s).C.name}`, desc: s.desc || `${computeSheet(s).S.name} ${computeSheet(s).C.name}`, kind: 'hero' }, status);
       status('Готово ✨');
       changed();
     } catch (err) {

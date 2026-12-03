@@ -555,12 +555,11 @@ function model(name, opts = {}) {
   grp.userData.d = sz * o.scale.z;
   return grp;
 }
-/* ⛺ Шатро: смугаста тканина (смуги йдуть по колу — на конусі й стінах виходять вертикальні), різні кольори,
-   вимпел на шпилі. Колір і візерунок — за координатами, тож при перебудові карти шатро те саме. */
+/* Смугаста тканина для навісів ринкових прилавків. Колір — за координатами, тож при перебудові карти прилавок той самий. */
 const TENT_PAL = [
-  ['#b8342c', '#f1e4c8'], ['#2f5f9e', '#efe6cf'], ['#3f7a3a', '#f0e8cc'], ['#d9a42e', '#7a3e1c'],
-  ['#6a3d8c', '#e8c873'], ['#e9e1cc', '#3b6aa0'], ['#a8452a', '#2f3a52'], ['#1f6f6a', '#f2e2b0'],
-];
+  ['#c8432f', '#f2e6cc'], ['#3f8a46', '#f0e8cc'], ['#2f6aa8', '#efe6cf'], ['#e07a2a', '#f4d36a'],
+  ['#b8344a', '#f2d9a8'], ['#1f7f86', '#f2e8c8'], ['#d9a42e', '#f6ecd0'], ['#7a3f8f', '#f0dca8'],
+]
 const tentTex = new Map();
 function stripeTexture(a, b, n) {
   const key = `${a}|${b}|${n}`;
@@ -595,36 +594,78 @@ function tentMat(a, b, n) {
   }
   return tentMats.get(key);
 }
-function pavilion(p) {
+// Рядок фестонів під навісом: зубці трикутниками
+const scallopGeo = (n) => geo(`scallop${n}`, () => {
+  const sh = new THREE.Shape();
+  sh.moveTo(-0.5, 0);
+  for (let i = 0; i < n; i++) { sh.lineTo(-0.5 + (i + 0.5) / n, -1); sh.lineTo(-0.5 + (i + 1) / n, 0); }
+  sh.lineTo(-0.5, 0);
+  return new THREE.ShapeGeometry(sh);
+});
+const GOODS = [['#d8452f', '#e8a23a'], ['#f0c24a', '#9ccf4a'], ['#c48a4a', '#e0b06a'], ['#7a3f8f', '#c84a5a'], ['#e8e0c8', '#d9b56a'], ['#4f8f3a', '#e86a3a']];
+// 🏪 Ринковий прилавок: дерев'яна стійка, кошики з крамом, смугастий навіс із фестонами, ліхтарики й вивіска.
+// Обличчям «на південь» (+z); у місті повернутий до середини площі через p.face.
+function marketStall(p) {
   const g = new THREE.Group();
   const [a, b] = TENT_PAL[Math.floor(hash(p.x, p.y, 61) * TENT_PAL.length) % TENT_PAL.length];
-  const W = (p.w || 2), D = (p.h || 2);
-  const r = Math.min(W, D) * 0.46, wallH = 0.75, roofH = 0.75 + hash(p.x, p.y, 62) * 0.25;
-  const seg = 12;
-  // Стіни (смуги частіші) і дах-конус (смуги ширші), трохи ширший за стіни
-  g.add(mesh(geo(`tentWall${seg}`, () => new THREE.CylinderGeometry(1, 1, 1, seg, 1, true)), tentMat(a, b, 12), 0, wallH / 2, 0));
-  g.children[0].scale.set(r, wallH, r);
-  const roof = mesh(geo(`tentRoof${seg}`, () => new THREE.ConeGeometry(1, 1, seg, 1, true)), tentMat(a, b, 12), 0, wallH + roofH / 2, 0);
-  roof.scale.set(r * 1.12, roofH, r * 1.12);
-  g.add(roof);
-  // Фестони по краю даху — кільце з темнішої тканини
-  const trim = mesh(geo(`tentTrim${seg}`, () => new THREE.CylinderGeometry(1, 1, 1, seg, 1, true)), tentMat(b, a, 24), 0, wallH - 0.04, 0);
-  trim.scale.set(r * 1.13, 0.12, r * 1.13);
-  g.add(trim);
-  // Вхід: темний проріз і відгорнуті поли
-  const door = mesh(box(0.34, 0.6, 0.02), mat('#2a1e14'), 0, 0.3, r - 0.005);
-  g.add(door);
-  for (const sx of [-1, 1]) g.add(mesh(box(0.14, 0.6, 0.03), mat(b), sx * 0.24, 0.32, r + 0.02, 0, sx * 0.5, 0));
-  // Шпиль із вимпелом
-  const top = wallH + roofH;
-  g.add(mesh(cyl(0.025, 0.025, 0.45, 6), mat(WOOD_DARK), 0, top + 0.18, 0));
-  const flag = mesh(geo('tentFlag', () => { const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.lineTo(0.32, -0.07); sh.lineTo(0, -0.15); return new THREE.ShapeGeometry(sh); }), mat(b, { side: THREE.DoubleSide }), 0.02, top + 0.4, 0);
-  flag.castShadow = false;
-  g.add(flag);
-  g.rotation.y = Math.floor(hash(p.x, p.y, 63) * 4) * Math.PI / 2;
+  const W = (p.w || 2) * 0.92, D = (p.h || 2) * 0.86;
+  const fz = D / 2, bz = -D / 2;
+  // Стійка-прилавок спереду і полиця ззаду
+  g.add(mesh(box(W * 0.94, 0.5, 0.42), mat(WOOD), 0, 0.25, fz - 0.3));
+  g.add(mesh(box(W * 0.98, 0.05, 0.5), mat(WOOD_LIGHT), 0, 0.52, fz - 0.3));
+  for (let i = -2; i <= 2; i++) g.add(mesh(box(0.02, 0.44, 0.01), mat(WOOD_DARK), i * W * 0.2, 0.24, fz - 0.085));
+  g.add(mesh(box(W * 0.9, 0.06, 0.32), mat(WOOD_LIGHT), 0, 0.62, bz + 0.25));
+  g.add(mesh(box(W * 0.9, 0.06, 0.32), mat(WOOD_LIGHT), 0, 0.98, bz + 0.25));
+  g.add(mesh(box(W * 0.94, 1.2, 0.05), mat(WOOD_DARK), 0, 0.6, bz + 0.08));
+  // Стовпи: передні нижчі — навіс схилом до покупця
+  const hf = 1.25, hb = 1.6;
+  for (const sx of [-1, 1]) {
+    g.add(mesh(box(0.07, hf, 0.07), mat(WOOD_DARK), sx * W * 0.47, hf / 2, fz - 0.06));
+    g.add(mesh(box(0.07, hb, 0.07), mat(WOOD_DARK), sx * W * 0.47, hb / 2, bz + 0.06));
+  }
+  // Навіс: смуги від задньої стіни до краю, трохи виступає вперед
+  const z0 = bz, z1 = fz + 0.22, y0 = hb + 0.02, y1 = hf - 0.04;
+  const len = Math.hypot(z1 - z0, y0 - y1), ang = Math.atan2(y0 - y1, z1 - z0);
+  const aw = mesh(box(W * 1.04, 0.025, len), tentMat(a, b, 10), 0, (y0 + y1) / 2, (z0 + z1) / 2, ang, 0, 0);
+  g.add(aw);
+  // Фестони по передньому краю
+  const sc = mesh(scallopGeo(10), tentMat(a, b, 10), 0, y1, z1, 0, 0, 0);
+  sc.scale.set(W * 1.04, 0.16, 1);
+  sc.castShadow = false;
+  g.add(sc);
+  // Кошики й ящики з крамом на прилавку (горбики з кульок)
+  const n = Math.max(2, Math.round(W / 0.45));
+  for (let i = 0; i < n; i++) {
+    const x = (i - (n - 1) / 2) * (W * 0.9 / n);
+    const [c1, c2] = GOODS[Math.floor(hash(p.x + i, p.y, 66) * GOODS.length) % GOODS.length];
+    g.add(mesh(box(W * 0.8 / n, 0.09, 0.3), mat(WOOD_DARK), x, 0.59, fz - 0.3));
+    for (let k = 0; k < 4; k++) {
+      const ball = mesh(geo('goodBall', () => new THREE.SphereGeometry(0.055, 6, 4)), mat(k % 2 ? c1 : c2), x + ((k % 2) - 0.5) * 0.1, 0.66 + (k > 1 ? 0.03 : 0), fz - 0.36 + (k > 1 ? 0.1 : 0));
+      ball.castShadow = false;
+      g.add(ball);
+    }
+  }
+  // Товар на задніх полицях
+  for (let i = 0; i < 5; i++) {
+    const [c1] = GOODS[Math.floor(hash(p.x, p.y + i, 67) * GOODS.length) % GOODS.length];
+    g.add(mesh(cyl(0.05, 0.06, 0.16, 6), mat(c1), (i - 2) * W * 0.17, 0.73, bz + 0.25));
+    g.add(mesh(box(0.14, 0.12, 0.14), mat(i % 2 ? '#c9a46a' : '#a87a48'), (i - 2) * W * 0.17 + 0.05, 1.07, bz + 0.25));
+  }
+  // Ліхтарики під навісом
+  for (const sx of [-0.3, 0.3]) {
+    const lx = sx * W;
+    g.add(mesh(cyl(0.006, 0.006, 0.12, 3), mat('#2a1e14'), lx, y1 - 0.05, z1 - 0.15));
+    const l = mesh(geo('stallLamp', () => new THREE.SphereGeometry(0.075, 8, 6)), glow(hash(p.x, p.y, 68) < 0.5 ? '#ff8a3a' : '#ffcf5a'), lx, y1 - 0.16, z1 - 0.15);
+    l.scale.y = 1.25; l.castShadow = false;
+    g.add(l);
+  }
+  // Вивіска над навісом
+  g.add(mesh(box(W * 0.45, 0.2, 0.04), mat(b), 0, hb + 0.17, bz + 0.05));
+  g.add(mesh(box(W * 0.49, 0.03, 0.05), mat(WOOD_DARK), 0, hb + 0.28, bz + 0.05));
+  if (!p.face) g.rotation.y = Math.floor(hash(p.x, p.y, 63) * 4) * Math.PI / 2;
   g.userData.noRandomTurn = true;
-  g.userData.h = top + 0.45;
-  g.userData.d = r * 2;
+  g.userData.h = hb + 0.3;
+  g.userData.d = D;
   return g;
 }
 // Лісові намети з моделей — приглушені відтінки тканини (полотно, хакі, сірий, вохра)
@@ -798,8 +839,8 @@ const MODEL_BUILD = {
     return model(pickBy(p, 22, ['kg_gravestone_round', 'kg_gravestone_cross', 'kg_gravestone_bevel', 'kg_gravestone_decorative', 'kg_grave_border', 'kg_cross_wood']), { w: 1, d: 1 });
   },
   tent(p, st, th) {
-    // У місті, таверні й на ринку — смугасті шатра; у лісі та пустелі — похідні намети
-    if (th !== 'forest' && st !== 'desert') return pavilion(p);
+    // У місті, таверні й на ринку — ринкові прилавки з навісом; у лісі та пустелі — похідні намети
+    if (th !== 'forest' && st !== 'desert') return marketStall(p);
     const list = st === 'desert' ? ['ks_tent_canvas', 'kn_tent_detailedopen'] : ['kn_tent_detailedopen', 'kn_tent_smallclosed', 'ks_tent'];
     return tintModel(model(pickBy(p, 23, list), { w: p.w || 2, d: p.h || 2, pad: 0.95, scale: 1.4 }), p);
   },

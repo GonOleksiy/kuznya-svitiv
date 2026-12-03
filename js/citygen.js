@@ -224,7 +224,9 @@ export function genCity(w, h, r, opts = {}) {
     let ok = true;
     for (let j = -1; j < 3 && ok; j++) for (let i = -1; i < 3; i++) if (O(x + i, y + j) !== 2) { ok = false; break; }
     if (!ok || Math.abs(x + 1 - cx) < 2 || Math.abs(y + 1 - cy) < 2) continue;
-    if (!pp.add('tent', x, y, { w: 2, h: 2 })) continue;
+    const ddx = cx - (x + 1), ddy = cy - (y + 1);
+    const face = Math.abs(ddx) > Math.abs(ddy) ? (ddx > 0 ? 'e' : 'w') : (ddy > 0 ? 's' : 'n');
+    if (!pp.add('tent', x, y, { w: 2, h: 2, face })) continue;
     placedStalls++;
     for (const [dx, dy] of [[2, 0], [2, 1], [-1, 0], [0, 2]]) if (r.chance(0.5)) pp.add(r.pick(['crate', 'barrel', 'sack', 'table']), x + dx, y + dy);
   }
