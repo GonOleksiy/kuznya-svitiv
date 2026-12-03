@@ -609,3 +609,62 @@ body.rev-mode #loc-pop img { filter: saturate(.87) hue-rotate(-245deg); }
 .loc-new .lm { margin-bottom: 4px; }
 .loc-view { margin-top: 8px; }
 .loc-view summary { cursor: pointer; opacity: .85; }
+
+/* 🔄 Реверс v2 — книга 2×2, компактні рядки, підказка при наведенні, характеристики, вантаж */
+#rv-panel { width: 640px; max-width: calc(100% - 24px); }
+.rk-tabs button { font-size: 12px; white-space: nowrap; }
+.rk-quad { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; }
+.rk-quad .rk-cat { margin: 0; min-width: 0; }
+.rk-cat-h { display: flex; align-items: center; justify-content: space-between; }
+.rk-cat-h button { margin: 0; padding: 0 7px; font-size: 13px; line-height: 18px; min-width: 0; }
+.rk-row { position: relative; display: flex; align-items: center; gap: 4px; padding: 3px 5px; margin-bottom: 3px; border: 1px solid var(--line); border-radius: 6px; background: rgba(255, 240, 200, .05); min-height: 26px; cursor: default; }
+.rk-row[draggable="true"] { cursor: grab; }
+.rk-row.locked { opacity: .6; border-style: dashed; }
+.rk-row.drag { opacity: .4; }
+.rk-row.over { border-color: var(--gold); box-shadow: 0 -2px 0 var(--gold); }
+.rk-row:hover { background: rgba(255, 240, 200, .1); }
+.rk-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.rk-vers { display: inline-flex; gap: 1px; }
+.rk-vers button { margin: 0; padding: 0 4px; font-size: 10px; line-height: 16px; min-width: 0; opacity: .6; }
+.rk-vers button.on { opacity: 1; background: linear-gradient(180deg, var(--g1, #f3d98a), var(--g2, #c9a24a)); color: #1b120a; }
+.rk-vers button.lock { border-style: dashed; opacity: .4; }
+.rk-row .rk-cost { font-size: 10px; padding: 0 5px; }
+.rk-pb { width: 34px; height: 5px; background: rgba(255, 255, 255, .12); border-radius: 3px; overflow: hidden; flex: none; }
+.rk-pb i { display: block; height: 100%; background: linear-gradient(90deg, var(--gold), #f3d98a); }
+.rk-row .rk-tools { display: none; position: absolute; right: 30px; top: 50%; transform: translateY(-50%); background: rgba(26, 18, 11, .96); border-radius: 6px; padding: 1px; box-shadow: 0 2px 8px #0008; }
+.rk-row:hover .rk-tools { display: inline-flex; }
+.rk-row .rk-use { width: auto; flex: none; margin: 0; padding: 0 7px; font-size: 11px; line-height: 18px; min-width: 0; }
+.rk-tip { position: absolute; z-index: 5; max-width: 340px; padding: 7px 9px; font-size: 12px; line-height: 1.35; background: #1a120b; border: 1px solid var(--gold); border-radius: 8px; box-shadow: 0 6px 18px #000a; pointer-events: none; white-space: pre-wrap; }
+.rk-tip hr { border: 0; border-top: 1px dashed var(--line); margin: 5px 0; }
+.rk-tip.hidden { display: none; }
+.rk-hint { margin-top: 6px; }
+.rk-vlist { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-size: 12px; }
+.rk-vlist button { margin: 0 0 0 2px; padding: 0 4px; font-size: 10px; min-width: 0; }
+.rk-fight { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 8px; }
+.rk-fight.hidden, .rk-sp.hidden { display: none; }
+.rk-sp { display: contents; }
+.rk-stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 8px; }
+.rk-stat { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 5px 3px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255, 240, 200, .05); font-size: 11px; text-align: center; }
+.rk-stat input { width: 52px; text-align: center; margin: 0; font-size: 15px; font-weight: 700; }
+.rk-stat b { font-size: 13px; color: var(--gold); }
+.rk-stat button { margin: 0; padding: 0 8px; font-size: 12px; min-width: 0; }
+.rk-derived { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.rk-derived > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; }
+.rk-derived > div > span { font-weight: 600; }
+.rk-derived > div > b { font-size: 15px; color: var(--gold); }
+.rk-derived > div > small { width: 100%; opacity: .7; font-size: 10px; }
+.rk-derived > div.over { border-color: #c0392b; }
+.rk-derived label { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; margin: 0; }
+.rk-derived label input { width: 52px; margin: 0; padding: 1px 3px; }
+.rk-derived button { margin: 0; padding: 1px 8px; font-size: 12px; }
+.rk-load { font-size: 12px; margin-bottom: 6px; display: flex; align-items: center; gap: 8px; }
+.rk-load span { flex: 1; height: 6px; background: rgba(255, 255, 255, .1); border-radius: 3px; overflow: hidden; }
+.rk-load i { display: block; height: 100%; background: linear-gradient(90deg, #6fae5a, #d6c35a); }
+.rk-load.over { color: #ff8b7a; }
+.rk-load.over i { background: #c0392b; }
+.rk-card.spoiled { opacity: .7; filter: sepia(.6) hue-rotate(40deg); }
+#init-list li { position: relative; }
+#init-list .init-mv { display: none; position: absolute; right: 4px; top: 50%; transform: translateY(-50%); gap: 2px; }
+#init-list li:hover .init-mv { display: inline-flex; }
+#init-list .init-mv button { margin: 0; padding: 0 5px; font-size: 10px; line-height: 16px; min-width: 0; }
+@media (max-width: 760px) { .rk-quad, .rk-derived { grid-template-columns: 1fr; } .rk-stats { grid-template-columns: repeat(3, 1fr); } .rk-row .rk-tools { display: inline-flex; position: static; transform: none; box-shadow: none; } }

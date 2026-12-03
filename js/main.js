@@ -20,7 +20,7 @@ import { SPELLS, SPELL, DMG_TYPES } from './spells.js';
 import { SpellFX, inShape } from './spellfx.js';
 import { sideOf, gap, bestAttack, critFormula, canSee, planMove, botPlan, aiPrompt, parsePlan } from './aiplayer.js';
 import { aiLangWord, tr } from './i18n.js';
-import { RULES, COST, revMax, revEnsure, revStartTurn, revRegen, revRest, spellCost, revBadge, rvOf, rvPanelHtml, rvSaveForm, useSkill, skillCost, sanitizeRv, STATE_PRESETS, rid } from './reverse.js';
+import { RULES, COST, revMax, revEnsure, revStartTurn, revRegen, revRest, spellCost, revBadge, rvOf, rvPanelHtml, rvSaveForm, useSkill, skillCost, sanitizeRv, STATE_PRESETS, rid, STATS, revMods, revInitStats, revAC, revTrain, revPassDays, grantTemp, learning } from './reverse.js';
 import { Net, hashStr } from './net.js';
 import { FogLayer, computeVisible, emptyExplored, mergeExplored, setExploredRect } from './fog.js';
 
@@ -1193,7 +1193,7 @@ function renderTokenList() {
       </div>
       <div class="ti-actions">
         <button class="focus" title="Показати на карті">🎯</button>
-        ${net.role !== 'client' || canMove(t) ? `<button class="cast" title="Заклинання">✨</button>` : ''}
+        ${(net.role !== 'client' || canMove(t)) && !isRev() ? `<button class="cast" title="Заклинання">✨</button>` : ''}
         ${isRev() ? `<button class="rv-open" title="Книга: уміння, стани, предмети (Реверс)">📖</button>` : ''}
         <button class="ai-tog host-only ${t.ai ? 'on' : ''}" title="${t.ai ? 'Грає ШІ — натисни, щоб забрати' : 'Віддати персонажа ШІ: сам ходить і б\'ється у свою чергу'}">🤖</button>
         <button class="paint host-only" title="Намалювати ШІ">🎨</button>
@@ -1455,7 +1455,7 @@ async function aiAttack(t, a, o) {
   if (r.nat === 1 || (!crit && r.total < ac)) return log(`${head}: промах`, '');
   const d = rollFormula(crit ? critFormula(a.dmg) : a.dmg);
   const dmg = Math.max(1, d.total);
-  o.hp = Math.max(0, o.hp - dmg);
+  hurt(o, dmg);
   refreshLabel(o);
   renderTokenList();
   log(`${head}: ${crit ? '<b>критичне влучання!</b>' : 'влучає'} ${describeRoll(d)} = <b>${dmg}</b> шкоди (${o.hp}/${o.maxHp})${o.hp === 0 ? ' — падає!' : ''}`, o.hp === 0 ? 'fail' : 'info');
@@ -1542,17 +1542,24 @@ async function aiTurn(t, auto) {
 
 /* ================= 🔄 Правила бою: класика або «Реверс» (ОД · ОР · мана) ================= */
 function isRev() { return state.rules === 'reverse'; }
+// Шкода: спершу знімає тимчасові хіти (стани Реверсу), потім звичайні
+function hurt(t, dmg) {
+  const temp = Math.min(+t.thp || 0, dmg);
+  if (temp) { t.thp -= temp; if (!t.thp) delete t.thp; }
+  t.hp = Math.max(0, t.hp - (dmg - temp));
+}
 // Герої, поставлені на карту раніше, ще не мають СПР/ІНТ — беремо з їхніх аркушів
 async function fillSheetMods() {
-  if (net.role === 'client' || !state.tokens.some((t) => t.sheetId && t.dexMod == null)) return;
+  const need = (t) => t.sheetId && (t.dexMod == null || (isRev() && !t.rv?.stats));
+  if (net.role === 'client' || !state.tokens.some(need)) return;
   try {
     const all = await sheetsAll();
-    for (const t of state.tokens.filter((o) => o.sheetId && o.dexMod == null)) {
+    for (const t of state.tokens.filter(need)) {
       const s = all.find((x) => x.id === t.sheetId);
       if (!s) continue;
       const d = computeSheet(s);
       t.dexMod = d.m.dex; t.intMod = d.m.int;
-      if (isRev()) revRest(t);
+      if (isRev()) { if (!t.rv?.stats) revInitStats(t, d.ab); revRest(t); }
     }
     renderInit();
     save();
@@ -1611,13 +1618,14 @@ function renderRev() {
     ${host ? `<div class="rv-pen"><span>Ефект на наступний хід:</span><input type="number" class="rv-n" min="1" max="30" value="4">
       <button data-rv="penod" title="Наступного ходу в нього буде менше ОД">−ОД</button><button data-rv="penor" title="Наступного ходу в нього буде менше ОР">−ОР</button>
       ${t.odPen || t.orPen ? `<small>чекає: ${t.odPen ? `−${t.odPen} ОД ` : ''}${t.orPen ? `−${t.orPen} ОР` : ''}</small>` : ''}</div>
-    <details class="rv-more"><summary>⚙️ Характеристики й спорядження</summary>
-      <div class="rv-grid">${t.sheetId ? '' : num('dexMod', t.dexMod, 'СПР', 'rf') + num('intMod', t.intMod, 'ІНТ', 'rf')}
-        ${num('od', t.rb?.od, 'ОД ±')}${num('or', t.rb?.or, 'ОР ±')}${num('mana', t.rb?.mana, 'Мана ±')}${num('regen', t.rb?.regen, 'Відн. ±')}</div>
-      <p class="note">${t.sheetId ? 'СПР та ІНТ беруться з аркуша героя.' : 'СПР та ІНТ — модифікатори характеристик.'} Бонуси — від спорядження чи ефектів. Разом: ОД ${m.od}, ОР ${m.or}, мана ${m.mana} (+${m.regen} за раунд).</p>
+    <details class="rv-more" ${revMoreOpen ? 'open' : ''}><summary>⚙️ Бонуси спорядження й ефектів</summary>
+      <div class="rv-grid">${num('od', t.rb?.od, 'ОД ±')}${num('or', t.rb?.or, 'ОР ±')}${num('mana', t.rb?.mana, 'Мана ±')}${num('regen', t.rb?.regen, 'Відн. ±')}</div>
+      <p class="note">Характеристики (Статура, Спритність, Інтелект…) — у 📖 Книзі, вкладка «🧍 Характеристики». Разом: ОД ${m.od}, ОР ${m.or}, мана ${m.mana} (+${m.regen} за раунд), КЗ ${revAC(t)}.</p>
       <button data-rv="rest">🌙 Відпочинок: усе повне</button>
     </details>` : ''}`;
 }
+var revMoreOpen = false;
+$('#rev-box').addEventListener('toggle', (e) => { if (e.target.matches('.rv-more')) revMoreOpen = e.target.open; }, true);
 const revSpend = { act: ['od', COST.action, 'дія'], bonus: ['od', COST.bonus, 'швидка дія'], react: ['or', COST.reaction, 'реакція'], 'od-1': ['od', 1, ''], 'od+1': ['od', -1, ''] };
 $('#rev-box').addEventListener('click', (e) => {
   const b = e.target.closest('[data-rv]');
@@ -1689,6 +1697,7 @@ async function saveRvToSheet(t) {
 function commitRv(t, extra = {}) {
   if (net.role === 'client') { net.send({ t: 'tpatch', id: t.id, patch: { rv: t.rv, ...extra } }); renderRvPanel(); return; }
   if (extra.rvLog) log(`🔄 ${esc(t.name)}: ${esc(extra.rvLog)}`, 'info');
+  if (t.rv?.stats) t.ac = revAC(t); // броня, щит, Статура й Спритність → КЗ (для атак ШІ)
   saveRvToSheet(t);
   renderInit();
   renderRvPanel();
@@ -1703,7 +1712,53 @@ rvPanel.addEventListener('click', (e) => {
   const sk = rvp.view === 'skills' && cid ? rv.skills.find((s) => s.id === cid) : null;
   if (k === 'tab') { rvp.view = b.dataset.v; rvp.edit = null; return renderRvPanel(); }
   if (!(net.role !== 'client' || canMove(t))) return;
-  if (k === 'new') { rvp.edit = {}; return renderRvPanel(); }
+  if (k === 'new') { rvp.edit = b.dataset.cat ? { cat: b.dataset.cat } : {}; return renderRvPanel(); }
+  // Версії прийому (Ⅰ Ⅱ Ⅲ): перемикач; повтор у цей хід рахується спільно
+  if (k === 'ver' && sk) {
+    const up = b.dataset.up ? sk.ups.find((u) => u.id === b.dataset.up) : null;
+    if (up && !up.learned) return toast(`«${up.name}» ще вивчається${up.prog ? ` (${up.prog.cur}/${up.prog.target} ${up.prog.unit})` : ''}`, true);
+    sk.upId = up ? up.id : null;
+    return commitRv(t);
+  }
+  // Порядок у розділі
+  if ((k === 'mvup' || k === 'mvdn') && sk) {
+    const same = rv.skills.filter((s) => s.cat === sk.cat);
+    const j = same.indexOf(sk) + (k === 'mvup' ? -1 : 1);
+    if (j < 0 || j >= same.length) return;
+    moveSkill(rv, sk, same[j], k === 'mvdn');
+    return commitRv(t);
+  }
+  if (k === 'prog1' && sk) {
+    const x = learning(sk);
+    if (!x) return;
+    x.prog.cur = clamp((x.prog.cur || 0) + 1, 0, x.prog.target);
+    let extra = {};
+    if (x.prog.cur >= x.prog.target) { x.learned = true; extra = { rvLog: `🎓 вивчено «${x.name}»` }; toast(`🎓 ${t.name} опанував «${x.name}»`); }
+    return commitRv(t, extra);
+  }
+  if (k === 'vedit' && rvp.edit?.id) { rvp.edit = { parent: rvp.edit.id, id: b.dataset.up }; return renderRvPanel(); }
+  if (k === 'vdel' && rvp.edit?.id) {
+    const p = rv.skills.find((s) => s.id === rvp.edit.id), u = p?.ups.find((x) => x.id === b.dataset.up);
+    if (!u || !confirm(`Видалити версію «${u.name}»?`)) return;
+    p.ups = p.ups.filter((x) => x !== u);
+    if (p.upId === u.id) p.upId = null;
+    return commitRv(t);
+  }
+  // 🎲 Перевірка характеристики: к20 + модифікатор
+  if (k === 'check') {
+    const key = b.dataset.s, md = revMods(t)[key];
+    const r = rollFormula(`1d20${fmtMod(md)}`);
+    showRoll(r);
+    log(`🎲 ${esc(t.name)}: перевірка ${esc(tr(STATS[key]))} — ${describeRoll(r)} = <b>${r.total}</b>`, r.nat === 20 ? 'crit' : r.nat === 1 ? 'fail' : '');
+    if (net.role === 'client') net.send({ t: 'roll', html: `🎲 ${esc(t.name)}: перевірка ${esc(tr(STATS[key]))} = <b>${r.total}</b>` });
+    return;
+  }
+  if (k === 'train') {
+    if (net.role === 'client') { net.send({ t: 'tpatch', id: t.id, patch: { train: 1 } }); return; }
+    const g = revTrain(t);
+    refreshLabel(t);
+    return commitRv(t, { rvLog: `🏋️ тренується: +${g} до найбільших хітів (${t.maxHp})` });
+  }
   if (k === 'cancel') { rvp.edit = null; return renderRvPanel(); }
   if (k === 'save') {
     const err = rvSaveForm(t, rvp.view, rvp.edit, rvPanel);
@@ -1740,12 +1795,13 @@ rvPanel.addEventListener('click', (e) => {
   }
   if (k === 'preset') {
     const p = STATE_PRESETS[+b.dataset.i];
-    rv.states.push({ id: rid(), active: true, od: 0, or: 0, hp: 0, mana: 0, ...structuredClone(p) });
+    rv.states.push({ id: rid(), active: true, od: 0, or: 0, hp: 0, mana: 0, thp: 0, ...structuredClone(p) });
+    if (p.thp) grantTemp(t, p.thp);
     return commitRv(t, { rvLog: `отримує стан «${p.name}»` });
   }
   if (k === 'stog') {
     const s = rv.states.find((x) => x.id === cid);
-    if (s) { s.active = !s.active; if (s.active && s.rounds === 0) s.rounds = 1; }
+    if (s) { s.active = !s.active; if (s.active && s.rounds === 0) s.rounds = 1; if (s.active && s.thp) grantTemp(t, s.thp); }
     return commitRv(t);
   }
   if (k === 'itog') {
@@ -1759,12 +1815,77 @@ rvPanel.addEventListener('click', (e) => {
     const it = rv.items.find((x) => x.id === cid);
     if (!it) return;
     if (it.max && !it.charges) return toast(`«${it.name}»: зарядів немає`, true);
+    if (it.cls === 'food' && it.spoiled && !confirm(`«${it.name}» зіпсувалося. Все одно з'їсти?`)) return;
     if (it.max) it.charges -= 1;
     const m = revEnsure(t), before = t.mana;
     if (it.restore) t.mana = Math.min(m.mana, Math.round((t.mana + it.restore) * 10) / 10);
-    return commitRv(t, { mana: t.mana, rvLog: `використовує «${it.name}»${it.restore ? ` (+${Math.round((t.mana - before) * 10) / 10} мани)` : ''}${it.max ? ` · зарядів ${it.charges}/${it.max}` : ''}` });
+    // Їжа й зілля без зарядів — витрачаються поштучно
+    const eat = !it.max && (it.cls === 'food' || it.cls === 'potion');
+    if (eat) { it.qty = (it.qty || 1) - 1; if (it.qty <= 0) rv.items = rv.items.filter((x) => x !== it); }
+    const verb = it.cls === 'food' ? 'їсть' : it.cls === 'potion' ? "п'є" : 'використовує';
+    return commitRv(t, { mana: t.mana, rvLog: `${verb} «${it.name}»${it.spoiled ? ' (зіпсоване!)' : ''}${it.restore ? ` (+${Math.round((t.mana - before) * 10) / 10} мани)` : ''}${it.max ? ` · зарядів ${it.charges}/${it.max}` : ''}${eat && it.qty > 0 ? ` · лишилось ${it.qty}` : ''}` });
   }
 });
+// Переставити вміння: before=false — поставити перед target, true — після
+function moveSkill(rv, sk, target, after) {
+  rv.skills.splice(rv.skills.indexOf(sk), 1);
+  rv.skills.splice(rv.skills.indexOf(target) + (after ? 1 : 0), 0, sk);
+}
+// Характеристики, броня, вантаж — зміна в полях вкладки «🧍»
+rvPanel.addEventListener('change', (e) => {
+  const t = getToken(rvp.id), el = e.target;
+  if (!t) return;
+  if (el.matches('[data-f="cat"]')) { rvPanel.querySelector('.rk-fight')?.classList.toggle('hidden', !['mv', 'sp'].includes(el.value)); rvPanel.querySelector('.rk-sp')?.classList.toggle('hidden', el.value !== 'sp'); return; }
+  if (!el.dataset.st && !el.dataset.sx) return;
+  if (!(net.role !== 'client' || canMove(t))) return;
+  const rv = rvOf(t);
+  revInitStats(t);
+  const v = parseFloat(el.value) || 0;
+  if (el.dataset.st) rv.stats[el.dataset.st] = clamp(Math.round(v), 1, 40);
+  else if (el.dataset.sx === 'armor') rv.armor = clamp(Math.round(v), -10, 30);
+  else if (el.dataset.sx === 'lbonus') rv.load = { ...(rv.load || { mult: 1 }), bonus: clamp(Math.round(v), -500, 2000) };
+  else if (el.dataset.sx === 'lmult') rv.load = { ...(rv.load || { bonus: 0 }), mult: clamp(v, 0, 10) || 1 };
+  t.ac = revAC(t);
+  const m = revMax(t);
+  t.od = Math.min(t.od, m.od); t.or = Math.min(t.or, m.or); t.mana = Math.min(t.mana, m.mana);
+  commitRv(t);
+});
+// Перетягування рядків книги в межах розділу
+let rkDrag = null;
+rvPanel.addEventListener('dragstart', (e) => { const row = e.target.closest?.('.rk-row'); if (!row) return; rkDrag = row.dataset.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', rkDrag); row.classList.add('drag'); });
+rvPanel.addEventListener('dragend', () => { rkDrag = null; rvPanel.querySelectorAll('.rk-row.drag, .rk-row.over').forEach((r) => r.classList.remove('drag', 'over')); });
+rvPanel.addEventListener('dragover', (e) => {
+  const row = e.target.closest?.('.rk-row');
+  if (!rkDrag || !row || row.dataset.id === rkDrag) return;
+  if (row.closest('.rk-cat') !== rvPanel.querySelector(`.rk-row[data-id="${rkDrag}"]`)?.closest('.rk-cat')) return;
+  e.preventDefault();
+  rvPanel.querySelectorAll('.rk-row.over').forEach((r) => r.classList.remove('over'));
+  row.classList.add('over');
+});
+rvPanel.addEventListener('drop', (e) => {
+  const row = e.target.closest?.('.rk-row'), t = getToken(rvp.id);
+  if (!rkDrag || !row || !t) return;
+  e.preventDefault();
+  const rv = rvOf(t), sk = rv.skills.find((s) => s.id === rkDrag), tg = rv.skills.find((s) => s.id === row.dataset.id);
+  if (!sk || !tg || sk === tg || sk.cat !== tg.cat) return;
+  const r = row.getBoundingClientRect();
+  moveSkill(rv, sk, tg, e.clientY > r.top + r.height / 2);
+  rkDrag = null;
+  commitRv(t);
+});
+// Підказка з описом при наведенні
+rvPanel.addEventListener('mouseover', (e) => {
+  const tip = rvPanel.querySelector('.rk-tip'), row = e.target.closest?.('[data-tip]');
+  if (!tip) return;
+  if (!row || e.target.closest('.rk-tools, .rk-use, .rk-vers')) { tip.classList.add('hidden'); return; }
+  tip.innerHTML = row.dataset.tip;
+  tip.classList.remove('hidden');
+  const pr = rvPanel.getBoundingClientRect(), rr = row.getBoundingClientRect();
+  const below = rr.bottom - pr.top + 4, h = tip.offsetHeight;
+  tip.style.top = `${below + h > pr.height - 6 ? Math.max(4, rr.top - pr.top - h - 4) : below}px`;
+  tip.style.left = `${Math.max(6, Math.min(rr.left - pr.left, pr.width - tip.offsetWidth - 6))}px`;
+});
+rvPanel.addEventListener('mouseleave', () => rvPanel.querySelector('.rk-tip')?.classList.add('hidden'));
 rvPanel.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { rvp.edit ? (rvp.edit = null) : (rvp.id = null); renderRvPanel(); } });
 rvPanel.addEventListener('pointerdown', (e) => e.stopPropagation());
 
@@ -1775,8 +1896,9 @@ function renderInit() {
   $('#init-list').innerHTML = order.map((id, i) => {
     const t = getToken(id);
     if (!t) return '';
-    return `<li data-id="${id}" class="${i === turn && round ? 'active' : ''}"><span class="score">${t.initRoll ?? '–'}</span> ${esc(t.name)}${isRev() ? revBadge(t) : ''}</li>`;
+    return `<li data-id="${id}" class="${i === turn && round ? 'active' : ''}"><span class="score">${t.initRoll ?? '–'}</span> ${esc(t.name)}${isRev() ? revBadge(t) : ''}${net.role !== 'client' ? `<span class="init-mv"><button data-im="-1" title="Раніше">▲</button><button data-im="1" title="Пізніше">▼</button></span>` : ''}</li>`;
   }).join('');
+  $('#init-manual').classList.toggle('hidden', !isRev() || net.role === 'client');
   renderTokenList();
   renderRev();
   renderRvPanel();
@@ -1832,7 +1954,29 @@ $('#init-clear').addEventListener('click', () => {
   renderInit();
   save();
 });
+// ✋ Порядок ходів без кидка (Реверс: черговість визначає майстер)
+$('#init-manual').addEventListener('click', () => {
+  if (!state.tokens.length) return toast('Спершу додай персонажів на карту');
+  const list = [...state.tokens].sort((a, b) => (isHero(b) - isHero(a)));
+  state.tokens.forEach((t) => delete t.initRoll);
+  state.init = { order: list.map((t) => t.id), turn: 0, round: 1 };
+  if (isRev()) state.tokens.forEach(revRest);
+  log('⚔️ Бій почався — черговість визначає майстер (▲▼ у списку)', 'info');
+  renderInit();
+  save();
+});
 $('#init-list').addEventListener('click', (e) => {
+  const mv = e.target.closest('[data-im]');
+  if (mv && net.role !== 'client') {
+    const id = mv.closest('li').dataset.id, o = state.init.order, i = o.indexOf(id), j = i + +mv.dataset.im;
+    if (i < 0 || j < 0 || j >= o.length) return;
+    const cur = o[state.init.turn];
+    [o[i], o[j]] = [o[j], o[i]];
+    state.init.turn = Math.max(0, o.indexOf(cur));
+    renderInit();
+    save();
+    return;
+  }
   const li = e.target.closest('li');
   if (li) { selectToken(li.dataset.id); focusToken(li.dataset.id); }
 });
@@ -3460,7 +3604,15 @@ function applyTokenPatch(t, patch, dropZones) {
     t.alt = clamp(Math.round((+patch.alt || 0) / 5) * 5, 0, 500);
     if (t.alt !== before) { log(`🪽 ${esc(t.name)} ${t.alt ? `${t.alt > before ? 'злітає' : 'знижується'} на висоту ${t.alt} фт` : 'приземляється'}`, 'info'); upsertTokenView(t); }
   }
-  if ('rv' in patch) { t.rv = sanitizeRv(patch.rv); saveRvToSheet(t); }
+  if ('rv' in patch) {
+    const states0 = new Set((t.rv?.states || []).filter((s) => s.active).map((s) => s.id));
+    t.rv = sanitizeRv(patch.rv);
+    // Новий чи знову ввімкнений стан гравця з тимчасовими хітами
+    for (const s of t.rv.states) if (s.active && s.thp && !states0.has(s.id)) grantTemp(t, s.thp);
+    if (t.rv.stats) t.ac = revAC(t);
+    saveRvToSheet(t);
+  }
+  if (patch.train && isRev()) { const g = revTrain(t); refreshLabel(t); log(`🏋️ ${esc(t.name)} тренується: +${g} до найбільших хітів (${t.maxHp})`, 'info'); }
   for (const k of ['od', 'or', 'mana']) if (k in patch) t[k] = Math.round(clamp(+patch[k] || 0, 0, revMax(t)[k]) * 10) / 10;
   if (patch.rvLog) log(`🔄 ${esc(t.name)}: ${esc(String(patch.rvLog).slice(0, 200))}`, 'info');
   renderRvPanel();
@@ -3682,8 +3834,8 @@ $('#dice-log').addEventListener('click', (e) => {
   const t = getToken(row.dataset.id);
   if (!t) return;
   const amt = +b.dataset.amt;
-  t.hp = clamp(t.hp + amt, 0, Math.max(t.maxHp, t.hp + Math.max(0, amt)));
-  if (amt > 0) t.hp = Math.min(t.hp, t.maxHp);
+  if (amt < 0) hurt(t, -amt);
+  else t.hp = Math.min(t.maxHp, t.hp + amt);
   refreshLabel(t);
   renderTokenList();
   if (amt) log(`${amt < 0 ? '💥' : '💚'} ${esc(t.name)}: ${amt < 0 ? `−${-amt}` : `+${amt}`} хітів (${t.hp}/${t.maxHp})${t.hp === 0 ? ' — падає!' : ''}`, amt < 0 && t.hp === 0 ? 'fail' : 'info');
@@ -4561,6 +4713,15 @@ travel = createTravel({
     renderInit();
   },
   onMode() { syncMusic(); },
+  // Минає час (дорога, ночівля): у Реверсі їжа в книгах героїв псується
+  onHours(h) {
+    if (!isRev()) return;
+    for (const t of state.tokens.filter(isHero)) {
+      const bad = revPassDays(t, h / 24);
+      if (bad.length) log(`🤢 ${esc(t.name)}: зіпсувалось — ${bad.map(esc).join(', ')}`, 'info');
+    }
+    renderRvPanel();
+  },
   // 🚪 Увійти в місце з мапи світу: генеруємо його на сцені (те саме місце — те саме зерно)
   async enterPlace(m, bk) {
     if (!confirm(tr(`Згенерувати «${m.name}» на сцені? Поточна карта цього поверху зміниться (збережи її в бібліотеку, якщо потрібна).`))) return;

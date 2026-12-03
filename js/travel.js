@@ -414,6 +414,7 @@ export function createTravel(api) {
   /* ----- Час і потреби ----- */
   function passHours(hours, opts = {}) {
     const t = T(), hs = heroes(), ev = { ate: 0, drank: 0, outFood: false, outWater: false };
+    api.onHours?.(hours);
     let left = hours;
     while (left > 1e-6) {
       const dt = Math.min(1, left);

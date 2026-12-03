@@ -1,26 +1,36 @@
 // 🔄 «Реверс» — альтернативні правила бою (система друга автора): замість основної/додаткової дії —
 // очки дії (ОД), замість реакції — очки реакції (ОР), замість комірок заклинань — мана, що відновлюється щораунду.
+// Рівнів, класів і бонусу майстерності немає: персонаж росте тренуваннями й боями.
+//   Характеристики: Статура (сила + витривалість), Спритність, Інтелект, Мудрість, Харизма (модифікатор = ⌊(x−10)/2⌋)
 //   ОД   = 12 + 2×СПР + ІНТ            (8 ОД ≈ основна дія, 4 ОД ≈ додаткова)
 //   ОР   = 2 + ⌈(СПР + 2×ІНТ) / 3⌉      (кожна дія в чужий хід — 1 ОР)
 //   Мана = 120 + 10×ІНТ, відновлення 6 + ІНТ за раунд
-// СПР та ІНТ — модифікатори характеристик. Спорядження й ефекти дають бонуси (t.rb), а штрафи на наступний хід
-// ворога — t.odPen / t.orPen. Ціна заклинань SRD у мані — наше припущення: 5 + 10 × рівень.
+//   КЗ   = 10 + СТА + СПР + броня;  тренування: +5 + 2×СТА хітів;  вантаж = (40 + 10×СТА ± бонус) × множник, кг
+//   Сила прийомів — модифікатор Статури. Ціна заклинань у мані: 5 + 10 × круг.
 //
-// Книга персонажа t.rv (як у таблиці кампанії друга, але з автоматикою):
-//   skills — уміння, прийоми, заклинання й пасивки зі своєю ціною (ОД або ОР + мана). Повтор у той самий хід
-//            дорожчий на +1 (скидається на початку ходу). Прогрес вивчення (раз / годин), покращення.
-//   states — тимчасові стани на N раундів: щоходу змінюють ОД/ОР, хіти й ману, самі минають.
-//   items  — предмети: активні тратять (або дають) ману щораунду й додають бонуси, заряди, відновлення мани.
+// Книга персонажа t.rv:
+//   stats  — характеристики й налаштування (броня, бонус і множник вантажу, тренування)
+//   skills — прийоми, заклинання (у бою: ціна в ОД або ОР + мана), уміння й пасивки (поза боєм, без ціни).
+//            Повтор прийому в той самий хід дорожчий на +1 — лічильник спільний для всіх версій (покращень).
+//            Прогрес вивчення — довільна умова («10 разів побачити заклинання», «5 годин тренувань»).
+//   states — тимчасові стани на N раундів: щоходу змінюють ОД/ОР, хіти й ману; можуть дати тимчасові хіти.
+//   items  — предмети з класом, вагою й кількістю; їжа псується з днями; активні дають бонуси.
 
 export const RULES = { srd: 'Класика 5e', reverse: 'Реверс: ОД · ОР · мана' };
 export const COST = { action: 8, bonus: 4, reaction: 1 };
 export const MANA = { base: 5, perLevel: 10 };
-export const CATS = { ab: 'Уміння', mv: 'Прийоми', sp: 'Заклинання', ps: 'Пасивні' };
+export const CATS = { mv: 'Прийоми', sp: 'Заклинання', ab: 'Уміння', ps: 'Пасивні' };
+export const STATS = { body: 'Статура', dex: 'Спритність', int: 'Інтелект', wis: 'Мудрість', cha: 'Харизма' };
+export const STAT_SHORT = { body: 'СТА', dex: 'СПР', int: 'ІНТ', wis: 'МДР', cha: 'ХАР' };
+export const ITEM_CLS = { misc: '📦 Різне', food: '🍞 Їжа', potion: '🧪 Зілля', weapon: '⚔️ Зброя', armor: '🛡️ Броня', tool: '🔧 Знаряддя', magic: '✨ Магічне' };
+const inFight = (cat) => cat === 'mv' || cat === 'sp';
 
 const n = (v) => (Number.isFinite(+v) ? +v : 0);
 const r1 = (v) => Math.round(v * 10) / 10;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const rid = () => Math.random().toString(36).slice(2, 9);
+export const smod = (v) => Math.floor((n(v) - 10) / 2);
+const sgn = (v) => (n(v) >= 0 ? `+${n(v)}` : `${n(v)}`);
 
 // Книга персонажа (створюється за потреби)
 export function rvOf(t) {
@@ -32,9 +42,33 @@ export function rvOf(t) {
 }
 const activeItems = (t) => (t.rv?.items || []).filter((i) => i.active);
 
+// Характеристики: із книги, а якщо їх ще немає — зі старих модифікаторів СПР/ІНТ (аркуш героя)
+export function revStats(t) {
+  const s = t.rv?.stats;
+  if (s) return s;
+  return { body: 10, dex: 10 + 2 * n(t.dexMod), int: 10 + 2 * n(t.intMod), wis: 10, cha: 10 };
+}
+export function revMods(t) {
+  const s = revStats(t);
+  return Object.fromEntries(Object.keys(STATS).map((k) => [k, smod(s[k])]));
+}
+// Створити характеристики в книзі (з аркуша героя — Статура = більша з Сили й Статури)
+export function revInitStats(t, sheetScores = null) {
+  const rv = rvOf(t);
+  if (rv.stats) return rv.stats;
+  const a = sheetScores;
+  rv.stats = a
+    ? { body: Math.max(n(a.str) || 10, n(a.con) || 10), dex: n(a.dex) || 10, int: n(a.int) || 10, wis: n(a.wis) || 10, cha: n(a.cha) || 10 }
+    : { ...revStats(t) };
+  rv.armor ??= 0;
+  rv.load ??= { bonus: 0, mult: 1 };
+  rv.trains ??= 0;
+  return rv.stats;
+}
+
 // Найбільші значення для фігурки (з бонусами спорядження й активних предметів)
 export function revMax(t) {
-  const dex = n(t.dexMod), int = n(t.intMod), b = { ...(t.rb || {}) };
+  const { dex, int } = revMods(t), b = { ...(t.rb || {}) };
   for (const it of activeItems(t)) for (const k of ['od', 'or', 'mana', 'regen']) b[k] = n(b[k]) + n(it[`b_${k}`]);
   return {
     od: Math.max(0, 12 + 2 * dex + int + n(b.od)),
@@ -42,6 +76,34 @@ export function revMax(t) {
     mana: Math.max(0, 120 + 10 * int + n(b.mana)),
     regen: Math.max(0, 6 + int + n(b.regen)),
   };
+}
+export function revAC(t) {
+  const { body, dex } = revMods(t);
+  return 10 + body + dex + n(t.rv?.armor) + activeItems(t).reduce((a, i) => a + n(i.b_ac), 0);
+}
+export function revLoad(t) {
+  const { body } = revMods(t), L = t.rv?.load || {};
+  const cap = Math.max(0, Math.round((40 + 10 * body + n(L.bonus)) * (n(L.mult) || 1)));
+  const used = r1((t.rv?.items || []).reduce((a, i) => a + n(i.kg) * Math.max(1, n(i.qty) || 1), 0));
+  return { cap, used, over: used > cap };
+}
+// 🏋️ Тренування: +5 + 2×СТА до найбільших хітів (щонайменше +1)
+export function revTrain(t) {
+  const gain = Math.max(1, 5 + 2 * revMods(t).body);
+  t.maxHp = n(t.maxHp) + gain;
+  t.hp = n(t.hp) + gain;
+  rvOf(t).trains = n(t.rv.trains) + 1;
+  return gain;
+}
+// Час минає (подорож, відпочинок): їжа псується. Повертає назви зіпсованого
+export function revPassDays(t, days) {
+  const out = [];
+  for (const i of t.rv?.items || []) {
+    if (i.cls !== 'food' || i.spoil == null || i.spoiled) continue;
+    i.spoil = r1(Math.max(0, n(i.spoil) - days));
+    if (i.spoil <= 0) { i.spoiled = true; out.push(i.name); }
+  }
+  return out;
 }
 // Витрата/вироблення мани активними предметами за раунд (додатне — витрата)
 export const itemDrain = (t) => r1(activeItems(t).reduce((a, i) => a + n(i.drain), 0));
@@ -53,6 +115,10 @@ export function revEnsure(t) {
   if (!Number.isFinite(t.mana)) t.mana = m.mana;
   return m;
 }
+// Тимчасові хіти не складаються: лишається більше
+export function grantTemp(t, v) {
+  if (n(v) > n(t.thp)) t.thp = n(v);
+}
 
 // Початок ходу: ОД і ОР відновлюються (± штрафи й стани), ціни прийомів скидаються, стани тікають.
 // Повертає рядки для журналу.
@@ -63,11 +129,11 @@ export function revStartTurn(t) {
   delete t.orPen;
   const rv = t.rv;
   if (rv) {
-    for (const s of rv.skills) { s.used = 0; for (const u of s.ups || []) u.used = 0; }
+    for (const s of rv.skills) s.used = 0;
     for (const st of rv.states) {
       if (!st.active) continue;
       od += n(st.od); or += n(st.or); hp += n(st.hp); mana += n(st.mana);
-      const fx = [st.od && `${st.od > 0 ? '+' : ''}${st.od} ОД`, st.or && `${st.or > 0 ? '+' : ''}${st.or} ОР`, st.hp && `${st.hp > 0 ? '+' : ''}${st.hp} HP`, st.mana && `${st.mana > 0 ? '+' : ''}${st.mana} мани`].filter(Boolean);
+      const fx = [st.od && `${sgn(st.od)} ОД`, st.or && `${sgn(st.or)} ОР`, st.hp && `${sgn(st.hp)} HP`, st.mana && `${sgn(st.mana)} мани`].filter(Boolean);
       if (fx.length) out.push(`«${esc(st.name)}»: ${fx.join(', ')}`);
       if (st.rounds != null) {
         st.rounds -= 1;
@@ -94,7 +160,7 @@ export function revRest(t) {
   Object.assign(t, { od: m.od, or: m.or, mana: m.mana });
   delete t.odPen;
   delete t.orPen;
-  for (const s of t.rv?.skills || []) { s.used = 0; for (const u of s.ups || []) u.used = 0; }
+  for (const s of t.rv?.skills || []) s.used = 0;
 }
 // Ціна заклинання SRD: мана за рівень, ОД за час творіння, ОР — для реакцій
 export function spellCost(sp, slot) {
@@ -102,21 +168,25 @@ export function spellCost(sp, slot) {
   const react = /реакц/i.test(sp.time || ''), bonus = /бонус/i.test(sp.time || '');
   return { mana: lv ? MANA.base + MANA.perLevel * lv : 0, od: react ? 0 : bonus ? COST.bonus : COST.action, or: react ? COST.reaction : 0, level: lv };
 }
+const circleMana = (c) => (n(c) > 0 ? MANA.base + MANA.perLevel * n(c) : 0);
 
-/* ---------- Уміння й прийоми ---------- */
+/* ---------- Прийоми, заклинання, уміння ---------- */
 export const activeUp = (s) => (s.ups || []).find((u) => u.id === s.upId && u.learned) || null;
-// Поточна ціна (з подорожчанням за повтори в цей хід)
+// Поточна ціна. Повтор у цей хід дорожчий на +1 — лічильник спільний для основної версії й покращень
 export function skillCost(s) {
   const u = activeUp(s), src = u || s;
-  const extra = n(src.used);
-  const base = n(src.cost);
-  return { type: src.type === 'or' ? 'or' : 'od', pts: s.cat === 'ps' ? 0 : base + extra, mana: n(src.mana), name: src.name, desc: src.desc, extra };
+  const fight = inFight(s.cat);
+  const extra = fight ? n(s.used) : 0;
+  const mana = n(src.mana) || (s.cat === 'sp' ? circleMana(src.circle) : 0);
+  return { type: src.type === 'or' ? 'or' : 'od', pts: fight ? n(src.cost) + extra : 0, mana: fight ? mana : 0, name: src.name, desc: src.desc, extra, fight };
 }
 const isUses = (p) => p && /раз|исп|вжив|застос|use/i.test(p.unit || '');
+// Що зараз вивчається: саме вміння або перше невивчене покращення
+export const learning = (s) => (s.prog && !s.learned ? s : (s.ups || []).find((u) => u.prog && !u.learned) || null);
 // Застосувати: перевірка, списання, подорожчання, прогрес вивчення за успішні застосування
 export function useSkill(t, s) {
   revEnsure(t);
-  if (s.cat === 'ps') return { ok: false, msg: 'Пасивне вміння діє завжди' };
+  if (!inFight(s.cat)) return { ok: false, msg: 'Уміння й пасивки в бою не застосовуються' };
   if (s.prog && !s.learned && !isUses(s.prog)) return { ok: false, msg: `«${s.name}» ще вивчається (${s.prog.cur}/${s.prog.target} ${s.prog.unit})` };
   const c = skillCost(s);
   const have = c.type === 'or' ? t.or : t.od;
@@ -124,13 +194,11 @@ export function useSkill(t, s) {
   if (t.mana < c.mana) return { ok: false, msg: `Не вистачає мани для «${c.name}»: треба ${c.mana}, є ${t.mana}` };
   if (c.type === 'or') t.or -= c.pts; else t.od -= c.pts;
   t.mana = r1(t.mana - c.mana);
-  const u = activeUp(s);
-  (u || s).used = n((u || s).used) + 1;
+  s.used = n(s.used) + 1;
   let learned = '';
   // Прогрес «за застосування»: кожне успішне вживання наближає до вивчення
-  // Вивчене вміння тренує перше невивчене покращення «за застосування»
-  const x = (s.prog && !s.learned) ? s : (u && u.prog && !u.learned) ? u : (s.ups || []).find((v) => v.prog && !v.learned && isUses(v.prog));
-  if (x?.prog && !x.learned && isUses(x.prog)) {
+  const x = learning(s);
+  if (x?.prog && isUses(x.prog)) {
     x.prog.cur = Math.min(x.prog.target, n(x.prog.cur) + 1);
     if (x.prog.cur >= x.prog.target) { x.learned = true; learned = x.name; }
   }
@@ -146,32 +214,39 @@ export const STATE_PRESETS = [
   { name: 'Регенерація', desc: 'Рани затягуються самі.', rounds: 5, hp: 4 },
   { name: 'Магічне виснаження', desc: 'Сили мани покидають тіло.', rounds: 3, mana: -10 },
   { name: 'Натхнення', desc: 'Пісня барда додає сил.', rounds: 3, od: 1, or: 1 },
+  { name: 'Кам\'яна шкіра', desc: 'Тимчасові хіти, що першими беруть на себе удари.', rounds: 10, thp: 15 },
   { name: 'Благословення', desc: 'Світло береже від зла.', rounds: null },
 ];
 
 /* ---------- Перевірка даних від гравця (мережа) ---------- */
 const str = (v, m) => String(v ?? '').replace(/[<>]/g, '').slice(0, m);
 const num = (v, lo, hi) => Math.max(lo, Math.min(hi, n(v)));
-const prog = (p) => (p && typeof p === 'object' ? { cur: num(p.cur, 0, 100000), target: num(p.target, 1, 100000), unit: str(p.unit, 30) || 'раз' } : null);
+const prog = (p) => (p && typeof p === 'object' ? { cur: num(p.cur, 0, 100000), target: num(p.target, 1, 100000), unit: str(p.unit, 80) || 'раз' } : null);
 const skillClean = (s, up = false) => ({
-  id: str(s.id, 12) || rid(), name: str(s.name, 60) || 'Уміння', desc: str(s.desc, 400),
+  id: str(s.id, 12) || rid(), name: str(s.name, 60) || 'Уміння', desc: str(s.desc, 600),
   ...(up ? {} : { cat: CATS[s.cat] ? s.cat : 'ab' }),
-  cost: num(s.cost, 0, 99), type: s.type === 'or' ? 'or' : 'od', mana: num(s.mana, 0, 9999), used: num(s.used, 0, 99),
+  cost: num(s.cost, 0, 99), type: s.type === 'or' ? 'or' : 'od', mana: num(s.mana, 0, 9999), circle: num(s.circle, 0, 9), used: num(s.used, 0, 99),
   prog: prog(s.prog), learned: s.prog ? !!s.learned : true,
   ...(up ? {} : { ups: (Array.isArray(s.ups) ? s.ups : []).slice(0, 8).map((u) => skillClean(u, true)), upId: str(s.upId, 12) || null }),
 });
 export function sanitizeRv(v) {
   if (!v || typeof v !== 'object') return { skills: [], states: [], items: [] };
+  const st = v.stats && typeof v.stats === 'object' ? Object.fromEntries(Object.keys(STATS).map((k) => [k, num(v.stats[k], 1, 40) || 10])) : undefined;
   return {
-    skills: (Array.isArray(v.skills) ? v.skills : []).slice(0, 60).map((s) => skillClean(s)),
+    ...(st ? { stats: st } : {}),
+    armor: num(v.armor, -10, 30), trains: num(v.trains, 0, 9999),
+    load: { bonus: num(v.load?.bonus, -500, 2000), mult: num(v.load?.mult, 0, 10) || 1 },
+    skills: (Array.isArray(v.skills) ? v.skills : []).slice(0, 80).map((s) => skillClean(s)),
     states: (Array.isArray(v.states) ? v.states : []).slice(0, 30).map((s) => ({
       id: str(s.id, 12) || rid(), name: str(s.name, 60) || 'Стан', desc: str(s.desc, 300), active: !!s.active,
-      rounds: s.rounds == null ? null : num(s.rounds, 0, 999), od: num(s.od, -50, 50), or: num(s.or, -20, 20), hp: num(s.hp, -500, 500), mana: num(s.mana, -500, 500),
+      rounds: s.rounds == null ? null : num(s.rounds, 0, 999), od: num(s.od, -50, 50), or: num(s.or, -20, 20), hp: num(s.hp, -500, 500), mana: num(s.mana, -500, 500), thp: num(s.thp, 0, 999),
     })),
-    items: (Array.isArray(v.items) ? v.items : []).slice(0, 60).map((i) => ({
+    items: (Array.isArray(v.items) ? v.items : []).slice(0, 80).map((i) => ({
       id: str(i.id, 12) || rid(), name: str(i.name, 60) || 'Предмет', desc: str(i.desc, 300), active: !!i.active,
+      cls: ITEM_CLS[i.cls] ? i.cls : 'misc', kg: num(i.kg, 0, 9999), qty: num(i.qty, 0, 9999) || 1,
+      spoil: i.spoil == null ? null : num(i.spoil, 0, 9999), spoiled: !!i.spoiled,
       drain: r1(num(i.drain, -100, 100)), restore: num(i.restore, 0, 9999), charges: i.max ? num(i.charges, 0, 999) : null, max: i.max ? num(i.max, 1, 999) : null,
-      b_od: num(i.b_od, -20, 20), b_or: num(i.b_or, -10, 10), b_mana: num(i.b_mana, -500, 500), b_regen: num(i.b_regen, -50, 50),
+      b_od: num(i.b_od, -20, 20), b_or: num(i.b_or, -10, 10), b_mana: num(i.b_mana, -500, 500), b_regen: num(i.b_regen, -50, 50), b_ac: num(i.b_ac, -10, 20),
     })),
   };
 }
@@ -187,61 +262,99 @@ export function revBadge(t) {
   return `<span class="rv" title="ОД ${t.od}/${m.od} · ОР ${t.or}/${m.or} · мана ${t.mana}/${m.mana} (+${m.regen}/раунд)">`
     + `<span class="rv-od">ОД <b>${t.od}</b>/${m.od}</span><span class="rv-or">ОР <b>${t.or}</b>/${m.or}</span>`
     + `<span class="rv-mana"><i style="width:${pct}%"></i><em>${t.mana}</em></span>`
+    + `${n(t.thp) ? `<span class="rv-st good" title="Тимчасові хіти">🛡 ${n(t.thp)}</span>` : ''}`
     + `${st.map((s) => `<span class="rv-st ${n(s.od) + n(s.hp) + n(s.or) + n(s.mana) < 0 ? 'bad' : 'good'}" title="${esc(s.desc)}">${esc(s.name)}${s.rounds != null ? ` ${s.rounds}` : ''}</span>`).join('')}</span>`;
 }
 
-const pm = (v) => (n(v) > 0 ? `+${n(v)}` : `${n(v)}`);
-const progBar = (p, owner, uid) => (p ? `<div class="rk-prog"><span><i style="width:${Math.round((n(p.cur) / Math.max(1, n(p.target))) * 100)}%"></i></span><small>${n(p.cur)}/${n(p.target)} ${esc(p.unit)}</small>
-  ${owner ? `<button data-rk="prog" data-u="${uid}" data-d="-1" title="−1">−</button><button data-rk="prog" data-u="${uid}" data-d="1" title="+1">+</button><button data-rk="prog" data-u="${uid}" data-d="10" title="+10">+10</button><button data-rk="learn" data-u="${uid}" title="Позначити вивченим">✔</button>` : ''}</div>` : '');
+const pm = sgn;
+const pbar = (p) => `<span class="rk-pb" title="${n(p.cur)}/${n(p.target)} ${esc(p.unit)}"><i style="width:${Math.round((n(p.cur) / Math.max(1, n(p.target))) * 100)}%"></i></span>`;
+// Підказка при наведенні: опис, ціни версій, прогрес
+function skillTip(s) {
+  const lines = [];
+  const v = (x, label) => {
+    const fight = inFight(s.cat);
+    const mana = n(x.mana) || (s.cat === 'sp' ? circleMana(x.circle) : 0);
+    const cost = fight ? ` · ${n(x.cost)} ${x.type === 'or' ? 'ОР' : 'ОД'}${mana ? `, ${mana} мани` : ''}${s.cat === 'sp' && n(x.circle) ? ` (${n(x.circle)} круг)` : ''}` : '';
+    lines.push(`<b>${esc(label)}${esc(x.name)}</b>${cost}${x.prog && !x.learned ? ` · вивчається ${n(x.prog.cur)}/${n(x.prog.target)} ${esc(x.prog.unit)}` : ''}${x.desc ? `<br>${esc(x.desc)}` : ''}`);
+  };
+  v(s, '');
+  (s.ups || []).forEach((u, i) => v(u, `${'Ⅱ Ⅲ Ⅳ Ⅴ Ⅵ Ⅶ Ⅷ Ⅸ'.split(' ')[i] || '+'} · `));
+  if (n(s.used)) lines.push(`<small>Повторів цього ходу: ${n(s.used)} (+${n(s.used)} до ціни)</small>`);
+  return lines.join('<hr>');
+}
+const ROMAN = ['Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ', 'Ⅴ', 'Ⅵ', 'Ⅶ', 'Ⅷ', 'Ⅸ'];
 
-// Вміст панелі «Книга» для фігурки. view: 'skills' | 'states' | 'items'; edit: {kind, id, parent} — відкрита форма
+function skillRow(s, owner, cat) {
+  const c = skillCost(s), u = activeUp(s), L = learning(s);
+  const blocked = s.prog && !s.learned && !isUses(s.prog);
+  const vers = (s.ups || []).length ? `<span class="rk-vers">${[{ id: '', learned: true }, ...s.ups].map((x, i) => `<button data-rk="ver" data-up="${x.id}" class="${(s.upId || '') === x.id || (!x.id && !u) ? 'on' : ''} ${x.learned ? '' : 'lock'}" title="${x.id ? esc(x.name) : esc(s.name)}${x.learned ? '' : ' — ще вивчається'}">${ROMAN[i]}</button>`).join('')}</span>` : '';
+  return `<div class="rk-row ${blocked ? 'locked' : ''}" data-id="${s.id}" ${owner ? 'draggable="true"' : ''} data-tip="${esc(skillTip(s))}">
+    <span class="rk-name">${esc(c.name)}</span>${vers}
+    ${c.fight ? `<span class="rk-cost ${c.type}">${c.pts}${c.type === 'or' ? 'ОР' : 'ОД'}${c.extra ? '↑' : ''}</span>${c.mana ? `<span class="rk-cost mana">${c.mana}</span>` : ''}` : ''}
+    ${L ? pbar(L.prog) : ''}
+    ${owner ? `<span class="rk-tools"><button data-rk="mvup" title="Вище">▲</button><button data-rk="mvdn" title="Нижче">▼</button>${L ? `<button data-rk="prog1" title="Прогрес +1 (${esc(L.name)})">+1</button>` : ''}<button data-rk="edit" title="Змінити">✏️</button><button data-rk="up" title="Додати покращену версію">⬆</button><button data-rk="del" title="Видалити">✖</button></span>
+      ${c.fight ? `<button class="primary rk-use" data-rk="use" title="Застосувати">▶</button>` : ''}` : ''}
+  </div>`;
+}
+
+// Вміст панелі «Книга» для фігурки. view: 'skills' | 'stats' | 'states' | 'items'; edit: {kind, id, parent} — відкрита форма
 export function rvPanelHtml(t, view, edit, owner) {
   const rv = rvOf(t), m = revEnsure(t);
-  const tabs = [['skills', '📖 Уміння'], ['states', '⏳ Стани'], ['items', '🎒 Предмети']];
+  const tabs = [['skills', '📖 Книга'], ['stats', '🧍 Характеристики'], ['states', '⏳ Стани'], ['items', '🎒 Предмети']];
   let body = '';
   if (view === 'skills') {
-    body = Object.entries(CATS).map(([cat, title]) => {
+    body = `<div class="rk-quad">${Object.entries(CATS).map(([cat, title]) => {
       const list = rv.skills.filter((s) => s.cat === cat);
-      if (!list.length && !owner) return '';
-      return `<div class="rk-cat"><div class="rk-cat-h">${title}</div>${list.map((s) => {
-        const c = skillCost(s), u = activeUp(s);
-        const blocked = s.prog && !s.learned && !isUses(s.prog);
-        return `<div class="rk-card ${blocked ? 'locked' : ''}" data-id="${s.id}">
-          <div class="rk-top"><b>${esc(c.name)}</b>${u ? ' <small class="rk-up">покращене</small>' : ''}
-            ${cat !== 'ps' ? `<span class="rk-cost ${c.type}">${c.pts} ${c.type === 'or' ? 'ОР' : 'ОД'}${c.extra ? ` <small>(+${c.extra})</small>` : ''}</span>${c.mana ? `<span class="rk-cost mana">${c.mana} мани</span>` : ''}` : ''}
-            ${owner ? `<span class="rk-tools">${cat !== 'ps' ? `<button class="primary rk-use" data-rk="use" title="Застосувати">▶</button>` : ''}<button data-rk="edit" title="Змінити">✏️</button><button data-rk="up" title="Додати покращення">⬆</button><button data-rk="del" title="Видалити">✖</button></span>` : ''}</div>
-          ${c.desc ? `<div class="rk-desc">${esc(c.desc)}</div>` : ''}
-          ${progBar(s.prog && !s.learned ? s.prog : null, owner, s.id)}
-          ${(s.ups || []).length ? `<div class="rk-ups">${s.ups.map((x) => `<div class="rk-upc ${x.learned ? 'ok' : ''} ${s.upId === x.id ? 'on' : ''}" data-up="${x.id}">
-            <div class="rk-top"><span>${x.learned ? '✔' : '⏳'} ${esc(x.name)}</span><span class="rk-cost ${x.type}">${x.cost} ${x.type === 'or' ? 'ОР' : 'ОД'}</span>${x.mana ? `<span class="rk-cost mana">${x.mana}</span>` : ''}
-              ${owner ? `<span class="rk-tools">${x.learned ? `<button data-rk="upact" title="${s.upId === x.id ? 'Повернути основне' : 'Зробити активним (замінює основне)'}">${s.upId === x.id ? '↩' : '⭐'}</button>` : ''}<button data-rk="upedit" title="Змінити">✏️</button><button data-rk="updel" title="Видалити">✖</button></span>` : ''}</div>
-            ${x.desc ? `<div class="rk-desc">${esc(x.desc)}</div>` : ''}${progBar(x.prog && !x.learned ? x.prog : null, owner, x.id)}</div>`).join('')}</div>` : ''}
-        </div>`;
-      }).join('') || '<p class="note">Порожньо</p>'}</div>`;
-    }).join('') || '<p class="note">У персонажа ще немає вмінь.</p>';
+      return `<div class="rk-cat" data-cat="${cat}"><div class="rk-cat-h">${title}${owner ? `<button data-rk="new" data-cat="${cat}" title="Додати">＋</button>` : ''}</div>
+        ${list.map((s) => skillRow(s, owner, cat)).join('') || '<p class="note">Порожньо</p>'}</div>`;
+    }).join('')}</div>
+      <p class="note rk-hint">Наведи на рядок — опис. Ⅰ Ⅱ Ⅲ — версії прийому (покращення): повтор у той самий хід дорожчий на +1 для всіх версій разом.${owner ? ' Рядки можна перетягувати або ▲▼.' : ''}</p>`;
+  } else if (view === 'stats') {
+    const s = revStats(t), md = revMods(t), ld = revLoad(t), L = rv.load || { bonus: 0, mult: 1 };
+    const ro = owner ? '' : 'disabled';
+    body = `<div class="rk-stats">${Object.entries(STATS).map(([k, name]) => `<div class="rk-stat"><span>${name}</span>
+        <input type="number" data-st="${k}" value="${n(s[k])}" min="1" max="40" ${ro}><b>${pm(md[k])}</b>
+        <button data-rk="check" data-s="${k}" title="Перевірка: к20 ${pm(md[k])}">🎲</button></div>`).join('')}</div>
+      <div class="rk-derived">
+        <div><span>🛡 КЗ</span><b>${revAC(t)}</b><small>10 + СТА ${pm(md.body)} + СПР ${pm(md.dex)} + броня</small>
+          <label>броня <input type="number" data-sx="armor" value="${n(rv.armor)}" ${ro}></label></div>
+        <div><span>❤️ Хіти</span><b>${n(t.hp)}/${n(t.maxHp)}</b>${n(t.thp) ? `<small>+${n(t.thp)} тимчасових</small>` : ''}
+          ${owner ? `<button data-rk="train" title="Тренування: +${Math.max(1, 5 + 2 * md.body)} до найбільших хітів">🏋️ Тренування +${Math.max(1, 5 + 2 * md.body)}</button>` : ''}<small>тренувань: ${n(rv.trains)}</small></div>
+        <div><span>💪 Сила прийомів</span><b>${pm(md.body)}</b><small>модифікатор Статури</small></div>
+        <div><span>⚡ ОД · ОР · мана</span><b>${m.od} · ${m.or} · ${m.mana}</b><small>ОД 12+2×СПР+ІНТ · ОР 2+⌈(СПР+2×ІНТ)/3⌉ · мана 120+10×ІНТ (+${m.regen}/р.)</small></div>
+        <div class="${ld.over ? 'over' : ''}"><span>🎒 Вантаж</span><b>${ld.used}/${ld.cap} кг</b><small>(40 + 10×СТА ± бонус) × множник</small>
+          <label>бонус <input type="number" data-sx="lbonus" value="${n(L.bonus)}" ${ro}></label><label>× <input type="number" step="0.25" min="0" data-sx="lmult" value="${n(L.mult) || 1}" ${ro}></label></div>
+      </div>
+      <p class="note">Рівнів і класів немає: персонаж росте тренуваннями й боями. Перевірки — к20 + модифікатор (🎲).</p>`;
   } else if (view === 'states') {
     body = `${rv.states.map((s) => `<div class="rk-card ${s.active ? '' : 'off'}" data-id="${s.id}"><div class="rk-top"><b>${esc(s.name)}</b>
-        <span class="rk-cost">${s.rounds == null ? '∞' : `${s.rounds} р.`}</span>${['od', 'or', 'hp', 'mana'].filter((k) => n(s[k])).map((k) => `<span class="rk-cost ${n(s[k]) < 0 ? 'neg' : 'pos'}">${pm(s[k])} ${{ od: 'ОД', or: 'ОР', hp: 'HP', mana: 'мани' }[k]}</span>`).join('')}
+        <span class="rk-cost">${s.rounds == null ? '∞' : `${s.rounds} р.`}</span>${['od', 'or', 'hp', 'mana'].filter((k) => n(s[k])).map((k) => `<span class="rk-cost ${n(s[k]) < 0 ? 'neg' : 'pos'}">${pm(s[k])} ${{ od: 'ОД', or: 'ОР', hp: 'HP', mana: 'мани' }[k]}</span>`).join('')}${n(s.thp) ? `<span class="rk-cost pos">🛡 ${n(s.thp)} тимч. HP</span>` : ''}
         ${owner ? `<span class="rk-tools"><button data-rk="stog" title="${s.active ? 'Вимкнути' : 'Увімкнути знову'}">${s.active ? '⏸' : '▶'}</button><button data-rk="edit" title="Змінити">✏️</button><button data-rk="del" title="Видалити">✖</button></span>` : ''}</div>
         ${s.desc ? `<div class="rk-desc">${esc(s.desc)}</div>` : ''}</div>`).join('') || '<p class="note">Станів немає.</p>'}
       ${owner ? `<div class="rk-presets"><small>Швидко додати:</small>${STATE_PRESETS.map((p, i) => `<button data-rk="preset" data-i="${i}" title="${esc(p.desc)}">${esc(p.name)}</button>`).join('')}</div>` : ''}
-      <p class="note">Стан діє на початку ходу персонажа: змінює ОД, ОР, хіти й ману, потім лічильник раундів зменшується.</p>`;
+      <p class="note">Стан діє на початку ходу персонажа: змінює ОД, ОР, хіти й ману, потім лічильник раундів зменшується. Тимчасові хіти даються одразу й першими беруть шкоду.</p>`;
   } else {
-    const drain = itemDrain(t);
-    body = `${drain ? `<div class="rk-drain">Активні предмети: ${drain > 0 ? `−${drain}` : `+${-drain}`} мани за раунд</div>` : ''}
-      ${rv.items.map((i) => `<div class="rk-card ${i.active ? 'act' : ''}" data-id="${i.id}"><div class="rk-top"><b>${esc(i.name)}</b>
+    const drain = itemDrain(t), ld = revLoad(t);
+    body = `<div class="rk-load ${ld.over ? 'over' : ''}">🎒 ${ld.used}/${ld.cap} кг${ld.over ? ' — перевантаження!' : ''}<span><i style="width:${Math.min(100, Math.round((ld.used / Math.max(1, ld.cap)) * 100))}%"></i></span></div>
+      ${drain ? `<div class="rk-drain">Активні предмети: ${drain > 0 ? `−${drain}` : `+${-drain}`} мани за раунд</div>` : ''}
+      ${rv.items.map((i) => `<div class="rk-card ${i.active ? 'act' : ''} ${i.spoiled ? 'spoiled' : ''}" data-id="${i.id}"><div class="rk-top"><b title="${esc(i.desc)}">${(ITEM_CLS[i.cls] || '📦').split(' ')[0]} ${esc(i.name)}${n(i.qty) > 1 ? ` ×${n(i.qty)}` : ''}</b>
+        ${n(i.kg) ? `<span class="rk-cost">${r1(n(i.kg) * Math.max(1, n(i.qty)))} кг</span>` : ''}
+        ${i.cls === 'food' && i.spoil != null ? `<span class="rk-cost ${i.spoiled ? 'neg' : n(i.spoil) <= 1 ? 'neg' : ''}">${i.spoiled ? 'зіпсоване' : `свіже ще ${n(i.spoil)} дн.`}</span>` : ''}
         ${i.drain ? `<span class="rk-cost mana">${i.drain > 0 ? `−${i.drain}` : `+${-i.drain}`}/р.</span>` : ''}${i.restore ? `<span class="rk-cost pos">+${i.restore} мани</span>` : ''}
-        ${i.max ? `<span class="rk-cost">${i.charges}/${i.max} зар.</span>` : ''}${['od', 'or', 'mana', 'regen'].filter((k) => n(i[`b_${k}`])).map((k) => `<span class="rk-cost pos">${pm(i[`b_${k}`])} ${{ od: 'ОД', or: 'ОР', mana: 'мана', regen: 'відн.' }[k]}</span>`).join('')}
-        ${owner ? `<span class="rk-tools">${i.drain || ['od', 'or', 'mana', 'regen'].some((k) => n(i[`b_${k}`])) ? `<button data-rk="itog" title="${i.active ? 'Вимкнути / зняти' : 'Активувати / надіти'}">${i.active ? '⏸' : '⚡'}</button>` : ''}${i.restore || i.max ? `<button class="primary" data-rk="iuse" title="Використати (заряд / випити)">▶</button>` : ''}<button data-rk="edit" title="Змінити">✏️</button><button data-rk="del" title="Видалити">✖</button></span>` : ''}</div>
+        ${i.max ? `<span class="rk-cost">${i.charges}/${i.max} зар.</span>` : ''}${['od', 'or', 'mana', 'regen', 'ac'].filter((k) => n(i[`b_${k}`])).map((k) => `<span class="rk-cost pos">${pm(i[`b_${k}`])} ${{ od: 'ОД', or: 'ОР', mana: 'мана', regen: 'відн.', ac: 'КЗ' }[k]}</span>`).join('')}
+        ${owner ? `<span class="rk-tools">${i.drain || ['od', 'or', 'mana', 'regen', 'ac'].some((k) => n(i[`b_${k}`])) ? `<button data-rk="itog" title="${i.active ? 'Вимкнути / зняти' : 'Активувати / надіти'}">${i.active ? '⏸' : '⚡'}</button>` : ''}${i.restore || i.max || i.cls === 'food' || i.cls === 'potion' ? `<button class="primary" data-rk="iuse" title="Використати (заряд / з'їсти / випити)">▶</button>` : ''}<button data-rk="edit" title="Змінити">✏️</button><button data-rk="del" title="Видалити">✖</button></span>` : ''}</div>
         ${i.desc ? `<div class="rk-desc">${esc(i.desc)}</div>` : ''}</div>`).join('') || '<p class="note">Предметів немає.</p>'}`;
   }
+  const addBtn = view === 'stats' || view === 'skills' ? '' : `<button data-rk="new" class="rk-add">➕ ${{ states: 'Новий стан', items: 'Новий предмет' }[view]}</button>`;
   return `<div class="sp-head"><b>🔄 ${esc(t.name)}</b><button class="rk-close" title="Закрити (Esc)">✖</button></div>
-    <div class="rk-bar">${revBadge(t)}<small>+${m.regen}/раунд${itemDrain(t) ? `, предмети ${itemDrain(t) > 0 ? '−' : '+'}${Math.abs(itemDrain(t))}` : ''}</small></div>
+    <div class="rk-bar">${revBadge(t)}<small>КЗ ${revAC(t)} · +${m.regen}/раунд${itemDrain(t) ? `, предмети ${itemDrain(t) > 0 ? '−' : '+'}${Math.abs(itemDrain(t))}` : ''}</small></div>
     <div class="rk-tabs">${tabs.map(([k, l]) => `<button data-rk="tab" data-v="${k}" class="${view === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="rk-body">${body}</div>
-    ${owner ? `<div class="rk-form">${edit ? formHtml(t, view, edit) : `<button data-rk="new" class="rk-add">➕ ${{ skills: 'Нове вміння', states: 'Новий стан', items: 'Новий предмет' }[view]}</button>`}</div>` : ''}`;
+    ${owner && (edit || addBtn) ? `<div class="rk-form">${edit ? formHtml(t, view, edit) : addBtn}</div>` : ''}
+    <div class="rk-tip hidden"></div>`;
 }
 
+const UNITS = ['разів успішного застосування', 'годин тренувань', 'годин медитацій', 'днів', 'разів побачити це в бою', 'перемог над ворогом'];
 function formHtml(t, view, edit) {
   const rv = rvOf(t);
   const f = (k, label, v, type = 'number', extra = '') => `<label>${label}<input data-f="${k}" type="${type}" value="${esc(v ?? '')}" ${extra}></label>`;
@@ -250,27 +363,38 @@ function formHtml(t, view, edit) {
   if (view === 'skills') {
     const parent = edit.parent && rv.skills.find((s) => s.id === edit.parent);
     x = edit.id ? (parent ? parent.ups.find((u) => u.id === edit.id) : rv.skills.find((s) => s.id === edit.id)) : null;
-    x ||= { name: '', desc: '', cat: 'ab', cost: 2, type: 'od', mana: 0 };
-    html = `<div class="rk-fh">${parent ? `Покращення для «${esc(parent.name)}»` : x.id ? 'Змінити вміння' : 'Нове вміння'}</div>
+    x ||= { name: '', desc: '', cat: edit.cat || 'mv', cost: 4, type: 'od', mana: 0 };
+    const cat = parent ? parent.cat : x.cat || 'mv';
+    html = `<div class="rk-fh">${parent ? `Покращена версія «${esc(parent.name)}»` : x.id ? 'Змінити' : `Нове: ${CATS[cat]}`}</div>
       ${f('name', 'Назва', x.name, 'text', 'maxlength="60"')}
-      ${parent ? '' : `<label>Розділ<select data-f="cat">${Object.entries(CATS).map(([k, v]) => `<option value="${k}" ${x.cat === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`}
-      ${f('cost', 'Ціна', x.cost, 'number', 'min="0" max="99"')}
-      <label>Чим платити<select data-f="type"><option value="od">ОД (свій хід)</option><option value="or" ${x.type === 'or' ? 'selected' : ''}>ОР (реакція)</option></select></label>
-      ${f('mana', 'Мана', x.mana, 'number', 'min="0"')}
+      ${parent ? '' : `<label>Розділ<select data-f="cat">${Object.entries(CATS).map(([k, v]) => `<option value="${k}" ${cat === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`}
+      <div class="rk-fight wide ${inFight(cat) ? '' : 'hidden'}">
+        ${f('cost', 'Ціна', x.cost, 'number', 'min="0" max="99"')}
+        <label>Чим платити<select data-f="type"><option value="od">ОД (свій хід)</option><option value="or" ${x.type === 'or' ? 'selected' : ''}>ОР (реакція)</option></select></label>
+        <span class="rk-sp ${cat === 'sp' ? '' : 'hidden'}">${f('circle', 'Круг заклинання', x.circle || '', 'number', 'min="0" max="9" placeholder="—"')}</span>
+        ${f('mana', 'Мана (порожньо — за кругом)', x.mana || '', 'number', 'min="0"')}
+      </div>
       ${area('desc', 'Опис / ефект', x.desc)}
-      <label class="check wide"><input type="checkbox" data-f="hasProg" ${x.prog ? 'checked' : ''}> Ще вивчається (прогрес)</label>
-      ${f('pcur', 'Прогрес', x.prog?.cur ?? 0, 'number', 'min="0"')}${f('ptarget', 'Мета', x.prog?.target ?? 10, 'number', 'min="1"')}
-      <label>Одиниця<select data-f="punit">${['раз успішного застосування', 'годин тренувань', 'годин медитацій', 'днів'].map((u) => `<option value="${u}" ${x.prog?.unit === u ? 'selected' : ''}>${u}</option>`).join('')}</select></label>`;
+      ${!parent && x.id && (x.ups || []).length ? `<div class="wide rk-vlist"><small>Покращені версії:</small>${x.ups.map((u, i) => `<span>${ROMAN[i + 1]} ${esc(u.name)}${u.learned ? '' : ' ⏳'}<button data-rk="vedit" data-up="${u.id}" title="Змінити">✏️</button><button data-rk="vdel" data-up="${u.id}" title="Видалити">✖</button></span>`).join('')}</div>` : ''}
+      <label class="check wide"><input type="checkbox" data-f="hasProg" ${x.prog ? 'checked' : ''}> Ще вивчається</label>
+      ${f('pcur', 'Зроблено', x.prog?.cur ?? 0, 'number', 'min="0"')}${f('ptarget', 'Треба', x.prog?.target ?? 10, 'number', 'min="1"')}
+      <label class="wide">Умова (що рахуємо)<input data-f="punit" type="text" maxlength="80" list="rk-units" value="${esc(x.prog?.unit || UNITS[0])}"></label>
+      <datalist id="rk-units">${UNITS.map((u) => `<option value="${u}">`).join('')}</datalist>`;
   } else if (view === 'states') {
     x = (edit.id && rv.states.find((s) => s.id === edit.id)) || { name: '', desc: '', rounds: 3 };
     html = `<div class="rk-fh">${x.id ? 'Змінити стан' : 'Новий стан'}</div>
       ${f('name', 'Назва', x.name, 'text', 'maxlength="60"')}${f('rounds', 'Раундів (порожньо — безстроково)', x.rounds ?? '', 'number', 'min="1"')}
       ${f('od', 'ОД щоходу ±', x.od || 0)}${f('or', 'ОР щоходу ±', x.or || 0)}${f('hp', 'Хіти щоходу ±', x.hp || 0)}${f('mana', 'Мана щоходу ±', x.mana || 0)}
+      ${f('thp', 'Тимчасові хіти (одразу)', x.thp || 0, 'number', 'min="0"')}
       ${area('desc', 'Опис', x.desc)}`;
   } else {
-    x = (edit.id && rv.items.find((i) => i.id === edit.id)) || { name: '', desc: '' };
+    x = (edit.id && rv.items.find((i) => i.id === edit.id)) || { name: '', desc: '', cls: 'misc', qty: 1 };
     html = `<div class="rk-fh">${x.id ? 'Змінити предмет' : 'Новий предмет'}</div>
       ${f('name', 'Назва', x.name, 'text', 'maxlength="60"')}
+      <label>Клас<select data-f="cls">${Object.entries(ITEM_CLS).map(([k, v]) => `<option value="${k}" ${x.cls === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      ${f('kg', 'Вага однієї, кг', x.kg || 0, 'number', 'min="0" step="0.1"')}${f('qty', 'Кількість', x.qty || 1, 'number', 'min="1"')}
+      ${f('spoil', 'Зіпсується через, днів (їжа)', x.spoil ?? '', 'number', 'min="0" step="0.5" placeholder="не псується"')}
+      ${f('b_ac', 'КЗ ± (броня, щит)', x.b_ac || 0)}
       ${f('drain', 'Мана за раунд, коли активний (− дає)', x.drain || 0, 'number', 'step="0.5"')}${f('restore', 'Відновлює мани (зілля)', x.restore || 0, 'number', 'min="0"')}
       ${f('max', 'Зарядів (0 — без)', x.max || 0, 'number', 'min="0"')}
       ${f('b_od', 'ОД ±', x.b_od || 0)}${f('b_or', 'ОР ±', x.b_or || 0)}${f('b_mana', 'Макс. мана ±', x.b_mana || 0)}${f('b_regen', 'Відновлення ±', x.b_regen || 0)}
@@ -289,27 +413,33 @@ export function rvSaveForm(t, view, edit, root) {
   if (!name) return 'Вкажи назву';
   if (view === 'skills') {
     const parent = edit.parent && rv.skills.find((s) => s.id === edit.parent);
-    const prog = v('hasProg')?.checked ? { cur: Math.max(0, numv('pcur')), target: Math.max(1, numv('ptarget')), unit: val('punit') } : null;
-    const data = { name, desc: val('desc').trim(), cost: Math.max(0, numv('cost')), type: val('type') === 'or' ? 'or' : 'od', mana: Math.max(0, numv('mana')), prog, learned: !prog || (prog.cur >= prog.target) };
+    const prog = v('hasProg')?.checked ? { cur: Math.max(0, numv('pcur')), target: Math.max(1, numv('ptarget')), unit: val('punit').trim().slice(0, 80) || UNITS[0] } : null;
+    const data = { name, desc: val('desc').trim(), cost: Math.max(0, numv('cost')), type: val('type') === 'or' ? 'or' : 'od', mana: Math.max(0, numv('mana')), circle: Math.max(0, Math.min(9, numv('circle'))), prog, learned: !prog || (prog.cur >= prog.target) };
     if (parent) {
       parent.ups ||= [];
       const old = edit.id && parent.ups.find((u) => u.id === edit.id);
-      if (old) Object.assign(old, data); else parent.ups.push({ id: rid(), used: 0, ...data });
+      if (old) Object.assign(old, data); else parent.ups.push({ id: rid(), ...data });
     } else {
       const old = edit.id && rv.skills.find((s) => s.id === edit.id);
-      if (old) Object.assign(old, data, { cat: val('cat') }); else rv.skills.push({ id: rid(), used: 0, ups: [], upId: null, cat: val('cat') || 'ab', ...data });
+      const cat = CATS[val('cat')] ? val('cat') : 'mv';
+      if (old) Object.assign(old, data, { cat }); else rv.skills.push({ id: rid(), used: 0, ups: [], upId: null, cat, ...data });
     }
   } else if (view === 'states') {
     const rounds = val('rounds') === '' ? null : Math.max(1, numv('rounds'));
-    const data = { name, desc: val('desc').trim(), rounds, od: numv('od'), or: numv('or'), hp: numv('hp'), mana: numv('mana') };
+    const data = { name, desc: val('desc').trim(), rounds, od: numv('od'), or: numv('or'), hp: numv('hp'), mana: numv('mana'), thp: Math.max(0, numv('thp')) };
     const old = edit.id && rv.states.find((s) => s.id === edit.id);
-    if (old) Object.assign(old, data); else rv.states.push({ id: rid(), active: true, ...data });
+    if (old) Object.assign(old, data); else { rv.states.push({ id: rid(), active: true, ...data }); grantTemp(t, data.thp); }
   } else {
     const max = Math.max(0, numv('max'));
-    const data = { name, desc: val('desc').trim(), drain: r1(numv('drain')), restore: Math.max(0, numv('restore')), max: max || null, b_od: numv('b_od'), b_or: numv('b_or'), b_mana: numv('b_mana'), b_regen: numv('b_regen') };
+    const cls = ITEM_CLS[val('cls')] ? val('cls') : 'misc';
+    const spoil = val('spoil') === '' ? null : Math.max(0, numv('spoil'));
+    const data = {
+      name, desc: val('desc').trim(), cls, kg: Math.max(0, numv('kg')), qty: Math.max(1, numv('qty') || 1), spoil, drain: r1(numv('drain')), restore: Math.max(0, numv('restore')), max: max || null,
+      b_od: numv('b_od'), b_or: numv('b_or'), b_mana: numv('b_mana'), b_regen: numv('b_regen'), b_ac: numv('b_ac'),
+    };
     const old = edit.id && rv.items.find((i) => i.id === edit.id);
-    if (old) Object.assign(old, data, { charges: max ? Math.min(old.charges ?? max, max) : null });
-    else rv.items.push({ id: rid(), active: false, charges: max || null, ...data });
+    if (old) Object.assign(old, data, { charges: max ? Math.min(old.charges ?? max, max) : null, spoiled: spoil == null ? false : old.spoiled && spoil <= 0 });
+    else rv.items.push({ id: rid(), active: false, charges: max || null, spoiled: false, ...data });
   }
   return '';
 }
