@@ -1576,7 +1576,15 @@ async function walkToken(t, path) {
   await place();
   if (path.length) checkKeys(t);
 }
+// 3D-фігурка розвертається до цілі й б'є (або чаклує)
+function figAct(t, anim, target) {
+  const v = t && views.get(t.id);
+  if (!v?.fig?.play) return;
+  if (target && target.id !== t.id) { const a = tokenWorld(t), b = tokenWorld(target); if (Math.hypot(b.x - a.x, b.z - a.z) > 0.05) v.yaw = Math.atan2(b.x - a.x, b.z - a.z); }
+  v.fig.play(anim, true);
+}
 async function aiAttack(t, a, o) {
+  figAct(t, 'attack', o);
   const r = rollFormula(`1d20${fmtMod(a.hit)}`);
   const ac = (await aiProfile(o)).ac;
   const crit = r.nat === 20;
@@ -4088,6 +4096,7 @@ function performCast(req, fromName) {
   if (area) targets = tokensInShape(sh, level, ['cone', 'line'].includes(f.shape) || (f.shape === 'cube' && f.self) || (f.shape === 'aura' && f.dmg) ? t.id : null);
   else if (f.shape === 'self') targets = [t];
   else targets = [getToken(req.targetId)].filter(Boolean);
+  figAct(t, 'cast', targets.find((o) => o.id !== t.id));
 
   // Кидки
   const ss = spellStats(t, sp.id);

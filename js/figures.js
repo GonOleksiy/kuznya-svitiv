@@ -113,12 +113,20 @@ export function figureSpec(t, cartoon = false) {
 
 /* ---------- 3D-моделі ---------- */
 const loader = new GLTFLoader();
+const BASE_H = 0.07;
+const BASE_MAT = new THREE.MeshStandardMaterial({ color: 0x24222a, roughness: 0.55, metalness: 0.1 });
+const BASE_TOP = new THREE.MeshStandardMaterial({ color: 0x4a5a34, roughness: 0.9 }); // «трава» зверху, як фарбують мініатюри
 const cache = new Map();
 function loadModel(key) {
   if (!cache.has(key)) {
     cache.set(key, loader.loadAsync(figUrl(key)).then((g) => {
       g.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
-      const box = new THREE.Box3().setFromObject(g.scene);
+      // Розмір міряємо в позі «стоїть» і по вершинах із кістками — звичайний bbox скелетних мешів бреше (поза прив'язки, масштаб ×100 у Quaternius)
+      const idle = g.animations.find((c) => c.name === 'idle');
+      if (idle) { const mx = new THREE.AnimationMixer(g.scene); mx.clipAction(idle).play(); mx.update(0); }
+      g.scene.updateMatrixWorld(true);
+      g.scene.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.update(); });
+      const box = new THREE.Box3().setFromObject(g.scene, true);
       return { scene: g.scene, clips: g.animations, h: Math.max(0.01, box.max.y - box.min.y), minY: box.min.y };
     }).catch((e) => { cache.delete(key); throw e; }));
   }
@@ -134,12 +142,20 @@ export async function makeModelFigure(key, scale = 1, ghost = false) {
   obj.position.y = -m.minY * k;
   if (ghost) obj.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.45; } });
   const holder = new THREE.Group();
-  holder.add(obj);
+  // Як справжня мініатюра: стоїть на круглій підставці з фаскою
+  const r = 0.34 * Math.max(0.75, Math.min(scale, 3.4));
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.94, r, BASE_H, 32), BASE_MAT);
+  base.position.y = BASE_H / 2;
+  base.castShadow = base.receiveShadow = true;
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.9, r * 0.9, 0.004, 32), BASE_TOP);
+  top.position.y = BASE_H + 0.002;
+  obj.position.y += BASE_H;
+  holder.add(base, top, obj);
   const mixer = new THREE.AnimationMixer(obj);
   const acts = Object.fromEntries(m.clips.map((c) => [c.name, mixer.clipAction(c)]));
   let cur = null;
   const play = (name, once = false) => {
-    const a = acts[name] || acts.idle;
+    const a = acts[name] || (name === 'cast' && acts.attack) || acts.idle;
     if (!a) return;
     if (once) { a.reset(); a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = name === 'death'; } else a.setLoop(THREE.LoopRepeat, Infinity);
     if (cur && cur !== a) cur.crossFadeTo(a.reset().play(), 0.2, false); else a.play();
@@ -148,7 +164,7 @@ export async function makeModelFigure(key, scale = 1, ghost = false) {
   mixer.addEventListener('finished', (e) => { if (e.action !== acts.death) play('idle'); });
   if (acts.idle) acts.idle.time = Math.random() * acts.idle.getClip().duration; // щоб не дихали в унісон
   play('idle');
-  return { obj: holder, height: (MODELS[key]?.[1] || 1.1) * scale, update: (dt) => mixer.update(dt), play, dispose: () => mixer.stopAllAction() };
+  return { obj: holder, height: (MODELS[key]?.[1] || 1.1) * scale + BASE_H, update: (dt) => mixer.update(dt), play, dispose: () => mixer.stopAllAction() };
 }
 
 /* ---------- Плитки Dungeon Crawl ---------- */
