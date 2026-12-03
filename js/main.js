@@ -2433,6 +2433,7 @@ function materializeLevel(i) {
     tone: b.tone ? [...b.tone] : null, win: b.win ? [...b.win] : null, city: m.city,
     layout: m.layout, prompt: m.prompt, locks: { ...(b.locks || {}) }, doors: m.doors, taken: m.taken,
   };
+  for (const p of mm.props) p.sd ||= [p.x, p.y]; // «зерно» вигляду: предмет лишається тим самим після правок
   lv.map = mm;
   if (i === viewLevel) state.map = mm;
   return mm;
@@ -2888,6 +2889,11 @@ function showMoveInfo() {
 }
 // Знайти той самий предмет у даних карти (після перетворення згенерованої карти на свою об'єкти нові)
 function findProp(m, ref) {
+  const p = findPropRaw(m, ref);
+  if (p && !p.sd && ref.sd) p.sd = [...ref.sd];
+  return p;
+}
+function findPropRaw(m, ref) {
   return m.props.find((p) => p === ref) || m.props.find((p) => p.type === ref.type && p.x === ref.x && p.y === ref.y && (p.m || '') === (ref.m || '') && (p.fx ?? null) === (ref.fx ?? null) && (p.fz ?? null) === (ref.fz ?? null));
 }
 function pushUndo(before) {

@@ -892,14 +892,18 @@ export function buildProps3D(map, parent, { maxLights = 10 } = {}) {
     const make = BUILD[p.type];
     if (!make) continue;
     const wall = WALL_HUG.has(p.type) ? (FACE_WALL[p.face] || wallDir(p)) : null;
-    const o = (models && MODEL_BUILD[p.type]?.(p, map.style || 'classic', map.theme, wall)) || make(p, wall);
+    // Вигляд предмета (модель, колір) обирається за «зерном» — першими координатами. Запам'ятовуємо їх у p.sd,
+    // щоб після переміщення, зміни розміру чи копії (Ctrl+D) предмет лишався тим самим
+    if (!p.sd) p.sd = [p.x, p.y];
+    const q = p.sd[0] === p.x && p.sd[1] === p.y ? p : { ...p, x: p.sd[0], y: p.sd[1] };
+    const o = (models && MODEL_BUILD[p.type]?.(q, map.style || 'classic', map.theme, wall)) || make(q, wall);
     const kk = propK(p); // збільшення по клітинках (2×2, 3×3…)
     const w = (p.w || 1) * kk, h = (p.h || 1) * kk;
     o.position.set(p.x + w / 2 - map.width / 2, 0, p.y + h / 2 - map.height / 2);
     o.userData.cell = { x: p.x, y: p.y, w, h }; // для туману війни
     // Легкий випадковий поворот, щоб усе не стояло "по лінійці" (крім довгих меблів)
     if (!wall && !o.userData.noRandomTurn && (!['table', 'counter', 'altar', 'bed', 'chair', 'log', 'fireplace', 'stove', 'tent', 'cart', 'coffin', 'grave'].includes(p.type) || (p.type === 'table' && w === 1 && h === 1))) {
-      o.rotation.y += hash(p.x, p.y, 42) * Math.PI * 2;
+      o.rotation.y += hash(q.x, q.y, 42) * Math.PI * 2;
     }
     // Камін, піч, смолоскип, стяг, полиця біля стіни: обличчям до кімнати, спиною до стіни
     if (wall) {

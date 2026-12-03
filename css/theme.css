@@ -536,6 +536,7 @@ body.travel-on #cam-bar [data-view], body.travel-on #cam-bar [data-rot] { displa
 .cb-card .gi[data-e^="🗿"] path, .cb-card .gi[data-e^="🗿"] g { fill: url(#gi-stone); }
 .cb-card .gi[data-e^="👹"] path, .cb-card .gi[data-e^="👹"] g { fill: url(#gi-forest); }
 .cb-card .gi[data-e^="😈"] path, .cb-card .gi[data-e^="😈"] g { fill: url(#gi-crimson); }
+.cb-card .gi[data-e^="🐇"] path, .cb-card .gi[data-e^="🐇"] g { fill: url(#gi-silver); }
 .cb-card.on .gi path, .cb-card.on .gi g { filter: drop-shadow(0 0 4px rgba(255, 230, 160, .5)); }
 
 .tv-wx { margin-left: auto; padding-left: 10px; white-space: nowrap; display: inline-flex; align-items: center; gap: 3px; font-size: 13px; }
