@@ -10,7 +10,7 @@ import { Music, MOODS, FLAVORS } from './music.js';
 import { createTravel } from './travel.js';
 import { MAP_STYLES, STYLE_LIGHT } from './maprender.js';
 import { ICONS, SIZES, KINDS, drawFigure, drawFromImage, drawLabel } from './tokens.js';
-import { MODELS, FIG_CREDIT, isCartoonModel, figureSpec, makeModelFigure, makeWoodenFigure, drawTile, artUrl, woodTexture } from './figures.js';
+import { MODELS, FIG_CREDIT, isCartoonModel, figureSpec, USE_3D, makeModelFigure, makeWoodenFigure, drawTile, artUrl, woodTexture } from './figures.js';
 import { rollFormula, describeRoll } from './dice.js';
 import * as store from './storage.js';
 import { ART_AIS, ART_STYLES, getArtStyle, setArtStyle, paintCharacter, smartCutout, recutDataURL } from './art.js';
@@ -891,7 +891,7 @@ fillSelect($('#map-theme'), themeOpts());
 fillSelect($('#tok-kind'), Object.entries(KINDS).map(([k, v]) => [k, v.label]));
 fillSelect($('#tok-icon'), ICONS.map((i) => [i.id, `${i.emoji} ${i.label}`]));
 fillSelect($('#tok-size'), Object.entries(SIZES).map(([k, v]) => [k, v.label]));
-fillSelect($('#tok-fig'), [['', '✨ Авто'], ['flat', '🪵 Плоска з малюнком'], ...Object.entries(MODELS).map(([k, v]) => [k, `🧊 ${v[0]}${isCartoonModel(k) ? ' (мульт.)' : ''}`])]);
+fillSelect($('#tok-fig'), [['', '✨ Авто'], ['flat', '🪵 Плоска з малюнком'], ...Object.entries(USE_3D ? MODELS : {}).map(([k, v]) => [k, `🧊 ${v[0]}${isCartoonModel(k) ? ' (мульт.)' : ''}`])]);
 $('#tok-size').value = 'medium';
 
 $('#tok-kind').addEventListener('change', () => {

@@ -86,17 +86,17 @@ const BEST_TILE = [
 ];
 
 // Монстри → мальована ШІ фігурка (FLUX.1 schnell) — для суворих карт це перший вибір
-const ART = new Set(['bandit', 'bear', 'bugbear', 'cultist', 'demon', 'devil', 'dragon', 'gargoyle', 'gelatinous', 'ghoul', 'gnoll', 'goblin', 'harpy', 'hill_giant', 'hobgoblin', 'kobold', 'lich', 'minotaur', 'mummy', 'ogre', 'orc', 'owlbear', 'rat', 'skeleton', 'spider', 'troll', 'vampire', 'werewolf', 'wight', 'wolf', 'wraith', 'zombie']);
+const ART = new Set(['bandit', 'brown_bear', 'bugbear', 'cultist', 'dragon_red', 'gargoyle', 'gelatinous_cube', 'ghoul', 'giant_rat', 'giant_spider', 'gnoll', 'goblin', 'harpy', 'hill_giant', 'hobgoblin', 'horned_devil', 'kobold', 'lich', 'minotaur', 'mummy', 'ogre', 'orc', 'owlbear', 'skeleton', 'troll', 'vampire', 'vrock', 'werewolf', 'wight', 'wolf', 'wraith', 'zombie']);
 const BEST_ART = [
   [/^Orc|Half-Orc|^Orog/, 'orc'], [/^Goblin/, 'goblin'], [/Hobgoblin/, 'hobgoblin'], [/Bugbear/, 'bugbear'], [/Kobold/, 'kobold'], [/Gnoll/, 'gnoll'],
   [/Skeleton/, 'skeleton'], [/Zombie/, 'zombie'], [/^(Ghoul|Ghast)$/, 'ghoul'], [/^Wight$/, 'wight'], [/^(Wraith|Specter)$/, 'wraith'], [/Mummy/, 'mummy'],
   [/^Vampire(?!, Bat)/, 'vampire'], [/^Lich$/, 'lich'], [/^Ogre/, 'ogre'], [/^Troll/, 'troll'], [/Hill Giant/, 'hill_giant'],
-  [/^(Wolf|Dire Wolf|Worg|Winter Wolf)$/, 'wolf'], [/Giant Spider|Phase Spider|Giant Wolf Spider/, 'spider'], [/Owlbear/, 'owlbear'], [/Minotaur/, 'minotaur'],
-  [/Red Dragon/, 'dragon'], [/Horned Devil|Barbed Devil|Bearded Devil|Chain Devil|Pit Fiend|Erinyes/, 'devil'], [/Vrock|Glabrezu|Hezrou|Nalfeshnee|Balor|Marilith/, 'demon'],
+  [/^(Wolf|Dire Wolf|Worg|Winter Wolf)$/, 'wolf'], [/Giant Spider|Phase Spider|Giant Wolf Spider/, 'giant_spider'], [/Owlbear/, 'owlbear'], [/Minotaur/, 'minotaur'],
+  [/Red Dragon/, 'dragon_red'], [/Horned Devil|Barbed Devil|Bearded Devil|Chain Devil|Pit Fiend|Erinyes/, 'horned_devil'], [/Vrock|Glabrezu|Hezrou|Nalfeshnee|Balor|Marilith/, 'vrock'],
   [/Werewolf/, 'werewolf'], [/Harpy/, 'harpy'], [/Gargoyle/, 'gargoyle'], [/^(Cultist|Cult Fanatic)$/, 'cultist'], [/^(Bandit|Bandit Captain|Thug)$/, 'bandit'],
-  [/^(Giant Rat|Rat|Swarm of Rats)$/, 'rat'], [/^(Brown Bear|Black Bear|Werebear, Bear Form)$/, 'bear'], [/Gelatinous Cube/, 'gelatinous'],
+  [/^(Giant Rat|Rat|Swarm of Rats)$/, 'giant_rat'], [/^(Brown Bear|Black Bear|Werebear, Bear Form)$/, 'brown_bear'], [/Gelatinous Cube/, 'gelatinous_cube'],
 ];
-const ICON_ART = { skeleton: 'skeleton', goblin: 'goblin', ogre: 'ogre', troll: 'troll', ghost: 'wraith', dragon: 'dragon', zombie: 'zombie', vampire: 'vampire', wolf: 'wolf', spider: 'spider', bear: 'bear' };
+const ICON_ART = { skeleton: 'skeleton', goblin: 'goblin', ogre: 'ogre', troll: 'troll', ghost: 'wraith', dragon: 'dragon_red', zombie: 'zombie', vampire: 'vampire', wolf: 'wolf', spider: 'giant_spider', bear: 'brown_bear' };
 const bestArt = (en) => { const k = (BEST_ART.find(([re]) => re.test(en)) || [])[1]; return ART.has(k) ? k : null; };
 
 // Звичайні «вигляди» (іконки форми) → модель або плитка
@@ -115,10 +115,12 @@ export const bestFig = (en) => (BEST_MODEL.find(([re]) => re.test(en)) || [])[1]
 const bestTile = (en) => (BEST_TILE.find(([re]) => re.test(en)) || [])[1] || null;
 
 // Що ставити на стіл: { model } або { tile } або { flat } (свій малюнок / емодзі). cartoon — карта в мультяшному стилі
+// 3D-моделі поки вимкнено (користувач попросив прибрати їх із сайту) — усі фігурки плоскі
+export const USE_3D = false;
 export function figureSpec(t, cartoon = false) {
   if (t.fig === 'flat') return { flat: true };
-  if (t.fig && MODELS[t.fig]) return { model: t.fig };
-  let model = t.en ? bestFig(t.en) : t.cls ? classFig(t.cls) : ICON_FIG[t.icon];
+  if (USE_3D && t.fig && MODELS[t.fig]) return { model: t.fig };
+  let model = !USE_3D ? null : t.en ? bestFig(t.en) : t.cls ? classFig(t.cls) : ICON_FIG[t.icon];
   if (model && isCartoonModel(model) && !cartoon) model = null;
   if (t.img && !(t.kind === 'hero' && model)) return { flat: true };
   // Монстрам на суворій карті — мальована фігурка замість іграшкової 3D-моделі; героям лишаємо модель
