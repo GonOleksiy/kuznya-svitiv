@@ -1351,8 +1351,10 @@ $('#best-list').addEventListener('click', async (ev) => {
   }
   if (ev.target.closest('.best-head')) { bestOpen = bestOpen === m.id ? '' : m.id; renderBestiary(); }
 });
-$('#best-open').addEventListener('click', () => { showTab('lib'); $('#best-panel').scrollIntoView({ block: 'start' }); $('#best-search').focus(); });
+$('#best-open').addEventListener('click', () => { showTab('lib'); renderBestiary(); $('#best-panel').scrollIntoView({ block: 'start' }); $('#best-search').focus(); });
 document.querySelector('#tabs button[data-tab="lib"]')?.addEventListener('click', () => { if (!BEST) renderBestiary(); });
+// Якщо сайт відкрився одразу на «Бібліотеці» — підвантажити бестіарій
+setTimeout(() => { if (document.body.dataset.tab === 'lib' && !BEST) renderBestiary(); }, 0);
 
 /* ---------- 📚 Бібліотека ---------- */
 let library = [];
