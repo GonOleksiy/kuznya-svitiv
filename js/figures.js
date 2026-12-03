@@ -196,13 +196,14 @@ export function makeWoodenFigure(canvas, hgt, s = 1, ghost = false, pixel = fals
   tex.anisotropy = 8;
   const face = new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, side: THREE.FrontSide, transparent: ghost, opacity: ghost ? 0.45 : 1 });
   const back = face.clone();
+  back.side = THREE.BackSide; // ззаду той самий силует, малюнок — дзеркально (як крізь дощечку), тож торець не вилазить
   const edgeMat = new THREE.MeshLambertMaterial({ map: edgeTexture(canvas), alphaTest: 0.5, side: THREE.DoubleSide, transparent: ghost, opacity: ghost ? 0.45 : 1 });
   const geo = new THREE.PlaneGeometry(w, hgt);
   geo.translate(0, hgt / 2 + 0.05, 0);
   const g = new THREE.Group();
   const T = 0.045; // товщина дощечки
   const front = new THREE.Mesh(geo, face); front.position.z = T / 2;
-  const rear = new THREE.Mesh(geo, back); rear.position.z = -T / 2; rear.rotation.y = Math.PI; // малюнок і ззаду (дзеркально, як наклейка)
+  const rear = new THREE.Mesh(geo, back); rear.position.z = -T / 2;
   front.castShadow = true;
   g.add(front, rear);
   for (let i = 1; i < 6; i++) { const e = new THREE.Mesh(geo, edgeMat); e.position.z = -T / 2 + (T * i) / 6; g.add(e); }
