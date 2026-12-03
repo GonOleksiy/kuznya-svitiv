@@ -23,3 +23,5 @@
 ## Подяки
 
 3D-моделі меблів і декору — з безкоштовних паків під ліцензією CC0: [Kenney](https://kenney.nl), [KayKit Dungeon Pack](https://kaylousberg.itch.io/kaykit-dungeon-pack) (Kay Lousberg) і [Fantasy Props MegaKit](https://quaternius.com) (Quaternius). Їх перетворює для сайту скрипт `tools/import_packs.py`.
+
+Фігурки персонажів: анімовані 3D-моделі [KayKit Adventurers і Skeletons](https://kaylousberg.itch.io) (Kay Lousberg) і [Ultimate Monsters](https://quaternius.com) (Quaternius, лише для мультяшного стилю карти), плоскі дерев'яні фігурки — плитки [Dungeon Crawl Stone Soup](https://github.com/crawl/tiles). Усе під ліцензією CC0. Лежать у `assets/figures/`.

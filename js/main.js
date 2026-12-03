@@ -10,6 +10,7 @@ import { Music, MOODS, FLAVORS } from './music.js';
 import { createTravel } from './travel.js';
 import { MAP_STYLES, STYLE_LIGHT } from './maprender.js';
 import { ICONS, SIZES, KINDS, drawFigure, drawFromImage, drawLabel } from './tokens.js';
+import { MODELS, FIG_CREDIT, isCartoonModel, figureSpec, makeModelFigure, makeWoodenFigure, drawTile } from './figures.js';
 import { rollFormula, describeRoll } from './dice.js';
 import * as store from './storage.js';
 import { ART_AIS, ART_STYLES, getArtStyle, setArtStyle, paintCharacter, smartCutout, recutDataURL } from './art.js';
@@ -229,6 +230,9 @@ async function buildMap(resetCamera) {
     const v = views.get(t.id);
     if (v) v.target.copy(tokenWorld(t));
   }
+  // мультяшні 3D-монстри є лише на «Мультяшній» карті — після зміни стилю переставляємо фігурки
+  const cartoon = state.map?.style === 'cartoon';
+  if (cartoon !== figCartoon) { figCartoon = cartoon; for (const t of state.tokens) if ((t.level ?? 0) === viewLevel) upsertTokenView(t); }
   controls.maxDistance = fitDistance() * 2.5;
   if (resetCamera) setView('reset', true);
   renderLore();
@@ -538,6 +542,7 @@ async function applyLayout(layout, { description, width, height }, info) {
 const tokenGroup = new THREE.Group();
 scene.add(tokenGroup);
 const views = new Map();
+let figCartoon = false; // чи стоять зараз мультяшні фігурки
 const buildSeq = new Map();
 
 const occ = (t) => SIZES[t.size]?.occ ?? 1;
@@ -581,13 +586,22 @@ function labelTexture(t) {
 async function upsertTokenView(t) {
   const seq = (buildSeq.get(t.id) || 0) + 1;
   buildSeq.set(t.id, seq);
-  let canvas;
+  // 🧙 Фігурка: 3D-модель, плитка Dungeon Crawl або свій малюнок — на дерев'яній плоскій підставці
+  const spec = figureSpec(t, state.map?.style === 'cartoon');
+  const scale0 = SIZES[t.size]?.scale ?? 1;
+  const ghost0 = net.role !== 'client' ? (t.illusion || t.invis) : t.invis && canMove(t);
+  let canvas, fig = null, pixel = false;
   try {
-    canvas = t.img ? drawFromImage(await loadImage(t.img), t.color) : drawFigure(t);
+    if (t.img && spec.flat) canvas = drawFromImage(await loadImage(t.img), t.color);
+    else if (spec.tile) { canvas = await drawTile(spec.tile); pixel = true; }
+    else canvas = drawFigure(t);
   } catch {
     canvas = drawFigure(t);
   }
-  if (buildSeq.get(t.id) !== seq || !getToken(t.id)) return;
+  if (spec.model) {
+    try { fig = await makeModelFigure(spec.model, scale0, !!ghost0); } catch (e) { console.warn('figure', spec.model, e); }
+  }
+  if (buildSeq.get(t.id) !== seq || !getToken(t.id)) { fig?.dispose(); return; }
   removeTokenView(t.id);
   if ((t.level ?? 0) !== viewLevel) { renderTokenList(); return; } // фігурка на іншому поверсі
 
@@ -595,15 +609,17 @@ async function upsertTokenView(t) {
   const scale = SIZES[t.size]?.scale ?? 1;
   const group = new THREE.Group();
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  const ghost = net.role !== 'client' ? (t.illusion || t.invis) : t.invis && canMove(t);
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, alphaTest: 0.5, transparent: !!ghost, opacity: ghost ? 0.45 : 1 }));
-  sprite.center.set(0.5, 0.03);
-  const hgt = (t.img ? 1.8 : 1.45) * scale; // намальовані ШІ фігурки вищі й тонші — робимо їх більшими
-  sprite.scale.set((hgt * canvas.width) / canvas.height, hgt, 1);
+  const ghost = ghost0;
+  // body — те, що рухається й нахиляється; pick — невидима «колба» для кліків мишкою
+  let hgt = (t.img && spec.flat ? 1.8 : 1.45) * scale; // намальовані ШІ фігурки вищі й тонші — робимо їх більшими
+  if (!fig) fig = makeWoodenFigure(canvas, hgt, s, !!ghost, pixel);
+  hgt = fig.height;
+  const body = new THREE.Group();
+  body.add(fig.obj);
+  const sprite = new THREE.Mesh(new THREE.CylinderGeometry(0.36 * s, 0.36 * s, hgt, 12), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false }));
+  sprite.position.y = hgt / 2;
   sprite.userData.tokenId = t.id;
+  body.add(sprite);
 
   const base = new THREE.Mesh(
     new THREE.CircleGeometry(0.42 * s, 40),
@@ -637,12 +653,13 @@ async function upsertTokenView(t) {
   shadow.position.y = -a + 0.02;
   stem.scale.y = Math.max(0.01, a);
   stem.position.y = -a / 2;
-  group.add(base, ring, sprite, label, fly);
+  group.add(base, ring, body, label, fly);
   if (net.role === 'client' && t.invis && !canMove(t)) group.visible = false; // невидимого гравці не бачать
   const target = tokenWorld(t);
   group.position.copy(target);
   tokenGroup.add(group);
-  views.set(t.id, { group, sprite, base, ring, label, target, thumb: canvas.toDataURL() });
+  views.set(t.id, { group, sprite, body, fig, base, ring, label, target, thumb: canvas.toDataURL(), hp: t.hp, yaw: null });
+  if (fig.play && t.maxHp && t.hp <= 0) fig.play('death', true);
   fogRev++;
   renderTokenList();
 }
@@ -654,6 +671,7 @@ function removeTokenView(id) {
     if (o.geometry) o.geometry.dispose();
     if (o.material) { o.material.map?.dispose(); o.material.dispose(); }
   });
+  v.fig?.dispose?.();
   tokenGroup.remove(v.group);
   if (v.shadow) { v.shadow.material.dispose(); tokenGroup.remove(v.shadow); }
   views.delete(id);
@@ -664,6 +682,13 @@ function refreshLabel(t) {
   if (!v) return;
   v.label.material.map.dispose();
   v.label.material.map = labelTexture(t);
+  // 3D-фігурка здригається від удару й падає, коли хіти скінчились
+  if (v.fig?.play && t.hp != null && v.hp != null && t.hp !== v.hp) {
+    if (t.hp <= 0 && t.maxHp) v.fig.play('death', true);
+    else if (t.hp < v.hp) v.fig.play('hit', true);
+    else if (v.hp <= 0) v.fig.play('idle');
+  }
+  v.hp = t.hp;
 }
 
 function pickToken(raycaster) {
@@ -865,6 +890,7 @@ fillSelect($('#map-theme'), themeOpts());
 fillSelect($('#tok-kind'), Object.entries(KINDS).map(([k, v]) => [k, v.label]));
 fillSelect($('#tok-icon'), ICONS.map((i) => [i.id, `${i.emoji} ${i.label}`]));
 fillSelect($('#tok-size'), Object.entries(SIZES).map(([k, v]) => [k, v.label]));
+fillSelect($('#tok-fig'), [['', '✨ Авто'], ['flat', '🪵 Плоска з малюнком'], ...Object.entries(MODELS).map(([k, v]) => [k, `🧊 ${v[0]}${isCartoonModel(k) ? ' (мульт.)' : ''}`])]);
 $('#tok-size').value = 'medium';
 
 $('#tok-kind').addEventListener('change', () => {
@@ -950,6 +976,7 @@ function readForm() {
     initBonus: parseInt($('#tok-init').value, 10) || 0,
     desc: $('#art-desc').value.trim(),
     img: pendingImg,
+    fig: $('#tok-fig').value || null,
   };
 }
 function fillForm(e) {
@@ -962,6 +989,7 @@ function fillForm(e) {
   $('#tok-init').value = e.initBonus || 0;
   $('#art-desc').value = e.desc || '';
   setPendingImg(e.img || null);
+  $('#tok-fig').value = e.fig || '';
 }
 function resetForm() {
   editingLibId = null;
@@ -992,7 +1020,7 @@ function placeToken(src, at) {
     level: viewLevel,
     x: 0, y: 0,
   };
-  for (const k of ['spells', 'spellDC', 'spellAtk', 'castMod', 'charLevel', 'slotsMax', 'pact', 'spellSrc', 'dexMod', 'intMod', 'rv', 'ac', 'speed', 'atk']) if (src[k] != null) t[k] = structuredClone(src[k]);
+  for (const k of ['fig', 'en', 'cls', 'spells', 'spellDC', 'spellAtk', 'castMod', 'charLevel', 'slotsMax', 'pact', 'spellSrc', 'dexMod', 'intMod', 'rv', 'ac', 'speed', 'atk']) if (src[k] != null) t[k] = structuredClone(src[k]);
   const p = findFreeCell(occ(t), at === 'spawn' ? null : at || viewCell());
   t.x = p.x; t.y = p.y;
   state.tokens.push(t);
@@ -1230,7 +1258,7 @@ $('#token-list').addEventListener('click', async (e) => {
   if (e.target.closest('.paint')) return paintToken(t);
   if (e.target.closest('.recut')) return recutToken(t);
   if (e.target.closest('.to-lib')) {
-    await libPut({ id: uid(), name: t.name, kind: t.kind, icon: t.icon, color: t.color, size: t.size, maxHp: t.maxHp, initBonus: t.initBonus || 0, desc: t.desc || '', img: t.img || null, ...(t.rv ? { rv: structuredClone(t.rv), dexMod: t.dexMod, intMod: t.intMod } : {}) });
+    await libPut({ id: uid(), name: t.name, kind: t.kind, icon: t.icon, fig: t.fig || null, en: t.en || null, color: t.color, size: t.size, maxHp: t.maxHp, initBonus: t.initBonus || 0, desc: t.desc || '', img: t.img || null, ...(t.rv ? { rv: structuredClone(t.rv), dexMod: t.dexMod, intMod: t.intMod } : {}) });
     toast(`${t.name} — збережено в бібліотеку 📚`);
     return reloadLibrary();
   }
@@ -1285,13 +1313,13 @@ async function loadBestiary() {
   if (BEST) return BEST;
   BEST = await import('./bestiary.js');
   $('#best-type').innerHTML = '<option value="">Усі типи</option>' + Object.entries(BEST.TYPES).sort((a, b) => a[1].localeCompare(b[1])).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
-  $('#best-credit').textContent = BEST.BESTIARY_CREDIT;
+  $('#best-credit').textContent = `${BEST.BESTIARY_CREDIT} ${FIG_CREDIT}`;
   return BEST;
 }
 function monsterToken(m) {
   const a = (m.at || []).find((x) => x.hit != null);
   return {
-    name: m.n, kind: 'monster', icon: bestIcon(m), color: KINDS.monster.color, size: m.s, maxHp: m.hp, initBonus: bestMod(m.ab[1]),
+    name: m.n, en: m.en, kind: 'monster', icon: bestIcon(m), color: KINDS.monster.color, size: m.s, maxHp: m.hp, initBonus: bestMod(m.ab[1]),
     desc: `${BEST.TYPES[m.t] || ''}, НС ${BEST.crText(m.cr)}. ${(m.tr || []).map((k) => BEST.TRAITS[k]?.[0] || k).join(', ')}`.trim(),
     ac: m.ac, speed: parseInt(m.sp[0], 10) || 30,
     ...(a ? { atk: { name: a.n.slice(0, 30), hit: a.hit, dmg: (a.dmg || '1').replace(/\+(\d+d)/g, '+$1'), ranged: !!a.r } } : {}),
@@ -3440,6 +3468,7 @@ const GOLD = new THREE.Color(0xffd54a), CYAN = new THREE.Color(0x5fd0ff), WHITE 
 const smooth = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
 const easeIO = (u) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
 const _camRight = new THREE.Vector3();
+const _camFwd = new THREE.Vector3();
 let hopShadowGeo = null;
 function hopShadow(v) {
   if (v.shadow) return v.shadow;
@@ -3494,7 +3523,20 @@ function stepHop(v, dt, k, held) {
   }
   const air = Math.max(y, liftY);
   v.group.position.set(v.pos.x, v.pos.y + air + bump, v.pos.z);
-  v.sprite.material.rotation = tilt;
+  // нахил у бік руху — навколо осі погляду камери
+  _camFwd.setFromMatrixColumn(camera.matrixWorld, 2).setY(0).normalize();
+  v.body.quaternion.setFromAxisAngle(_camFwd, -tilt);
+  // напрям: плоска фігурка дивиться на камеру, 3D — туди, куди йде (а стоячи — теж до камери)
+  // напрям: плоска дерев'яна фігурка стоїть нерухомо (лицем на південь), 3D-модель повертається туди, куди йде
+  const f = v.fig?.obj;
+  if (f && !v.fig.fixed) {
+    v.yaw ??= 0;
+    if (hp && !hp.glide && Math.abs(hp.to.x - hp.from.x) + Math.abs(hp.to.z - hp.from.z) > 0.05) {
+      let d = Math.atan2(hp.to.x - hp.from.x, hp.to.z - hp.from.z) - v.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+      v.yaw += d * Math.min(1, dt * 9);
+    }
+    f.rotation.y = v.yaw;
+  }
   const sh = air > 0.01 || v.shadow?.visible ? hopShadow(v) : null;
   if (sh) {
     sh.visible = air > 0.01 && v.group.visible;
@@ -3518,7 +3560,8 @@ renderer.setAnimationLoop(() => {
     const pulse = act ? 1 + Math.sin(time * 5) * 0.08 : 1;
     v.ring.scale.setScalar(pulse);
     // Вибрана фігурка злегка "підстрибує"
-    if (!v.hop && !v.lift) v.sprite.position.y = sel ? Math.abs(Math.sin(time * 4)) * 0.08 : 0;
+    if (!v.hop && !v.lift) v.body.position.y = sel ? Math.abs(Math.sin(time * 4)) * 0.08 : 0;
+    v.fig?.update?.(dt);
   });
   spellFx.update(dt);
   if (zonesFrameSig() !== zonesSig) renderZones();

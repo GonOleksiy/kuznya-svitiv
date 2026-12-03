@@ -355,7 +355,7 @@ export function sheetToToken(s) {
   }
   return {
     name: s.name || `${d.C.name}`, kind: 'hero', icon: CLASS_ICON[s.classId] || 'warrior', color: s.color || '#3d7bd9',
-    size: d.size === 'Малий' ? 'small' : 'medium', maxHp: d.hp, initBonus: d.init, desc: s.desc || '', img: s.portrait || null, sheetId: s.id,
+    size: d.size === 'Малий' ? 'small' : 'medium', maxHp: d.hp, initBonus: d.init, desc: s.desc || '', img: s.portrait || null, sheetId: s.id, cls: s.classId,
     ...revFromSheet(d),
     ...(s.rev ? { rv: structuredClone(s.rev) } : {}),
     ...(d.spells ? {
