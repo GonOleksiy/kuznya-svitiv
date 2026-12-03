@@ -9,8 +9,9 @@ const Q = new URL(import.meta.url).search;
 const figUrl = (k) => new URL(`../assets/figures/fig_${k}.glb${Q}`, import.meta.url).href;
 const ATLAS_PNG = new URL(`../assets/figures/tiles.png${Q}`, import.meta.url).href;
 const ATLAS_JSON = new URL(`../assets/figures/tiles.json${Q}`, import.meta.url).href;
+export const artUrl = (k) => new URL(`../assets/figures/art/${k}.webp${Q}`, import.meta.url).href;
 
-export const FIG_CREDIT = '3D-фігурки — KayKit (Kay Lousberg) і Quaternius, плоскі — плитки Dungeon Crawl Stone Soup; усе CC0.';
+export const FIG_CREDIT = '3D-фігурки — KayKit (Kay Lousberg) і Quaternius, плоскі — плитки Dungeon Crawl Stone Soup; усе CC0. Мальовані монстри — згенеровано FLUX.1 [schnell] (Apache 2.0).';
 
 // Моделі: назва для меню й висота відносно клітинки (1 = 5 футів)
 export const MODELS = {
@@ -84,6 +85,20 @@ const BEST_TILE = [
   [/Commoner|Werewolf, Human|Wererat, Human|Wereboar, Human|Weretiger, Human|Werebear, Human/, 'human'],
 ];
 
+// Монстри → мальована ШІ фігурка (FLUX.1 schnell) — для суворих карт це перший вибір
+const ART = new Set(['bandit', 'bear', 'bugbear', 'cultist', 'demon', 'devil', 'dragon', 'gargoyle', 'gelatinous', 'ghoul', 'gnoll', 'goblin', 'harpy', 'hill_giant', 'hobgoblin', 'kobold', 'lich', 'minotaur', 'mummy', 'ogre', 'orc', 'owlbear', 'rat', 'skeleton', 'spider', 'troll', 'vampire', 'werewolf', 'wight', 'wolf', 'wraith', 'zombie']);
+const BEST_ART = [
+  [/^Orc|Half-Orc|^Orog/, 'orc'], [/^Goblin/, 'goblin'], [/Hobgoblin/, 'hobgoblin'], [/Bugbear/, 'bugbear'], [/Kobold/, 'kobold'], [/Gnoll/, 'gnoll'],
+  [/Skeleton/, 'skeleton'], [/Zombie/, 'zombie'], [/^(Ghoul|Ghast)$/, 'ghoul'], [/^Wight$/, 'wight'], [/^(Wraith|Specter)$/, 'wraith'], [/Mummy/, 'mummy'],
+  [/^Vampire(?!, Bat)/, 'vampire'], [/^Lich$/, 'lich'], [/^Ogre/, 'ogre'], [/^Troll/, 'troll'], [/Hill Giant/, 'hill_giant'],
+  [/^(Wolf|Dire Wolf|Worg|Winter Wolf)$/, 'wolf'], [/Giant Spider|Phase Spider|Giant Wolf Spider/, 'spider'], [/Owlbear/, 'owlbear'], [/Minotaur/, 'minotaur'],
+  [/Red Dragon/, 'dragon'], [/Horned Devil|Barbed Devil|Bearded Devil|Chain Devil|Pit Fiend|Erinyes/, 'devil'], [/Vrock|Glabrezu|Hezrou|Nalfeshnee|Balor|Marilith/, 'demon'],
+  [/Werewolf/, 'werewolf'], [/Harpy/, 'harpy'], [/Gargoyle/, 'gargoyle'], [/^(Cultist|Cult Fanatic)$/, 'cultist'], [/^(Bandit|Bandit Captain|Thug)$/, 'bandit'],
+  [/^(Giant Rat|Rat|Swarm of Rats)$/, 'rat'], [/^(Brown Bear|Black Bear|Werebear, Bear Form)$/, 'bear'], [/Gelatinous Cube/, 'gelatinous'],
+];
+const ICON_ART = { skeleton: 'skeleton', goblin: 'goblin', ogre: 'ogre', troll: 'troll', ghost: 'wraith', dragon: 'dragon', zombie: 'zombie', vampire: 'vampire', wolf: 'wolf', spider: 'spider', bear: 'bear' };
+const bestArt = (en) => { const k = (BEST_ART.find(([re]) => re.test(en)) || [])[1]; return ART.has(k) ? k : null; };
+
 // Звичайні «вигляди» (іконки форми) → модель або плитка
 const ICON_FIG = {
   warrior: 'knight', wizard: 'mage', elf: 'ranger', rogue: 'rogue', cleric: 'knight', bard: 'rogue', noble: 'knight',
@@ -106,6 +121,9 @@ export function figureSpec(t, cartoon = false) {
   let model = t.en ? bestFig(t.en) : t.cls ? classFig(t.cls) : ICON_FIG[t.icon];
   if (model && isCartoonModel(model) && !cartoon) model = null;
   if (t.img && !(t.kind === 'hero' && model)) return { flat: true };
+  // Монстрам на суворій карті — мальована фігурка замість іграшкової 3D-моделі; героям лишаємо модель
+  const art = t.cls ? null : t.en ? bestArt(t.en) : ART.has(ICON_ART[t.icon]) ? ICON_ART[t.icon] : null;
+  if (art && !(cartoon && model)) return { art };
   if (model) return { model };
   const tile = t.en ? bestTile(t.en) : ICON_TILE[t.icon];
   return tile ? { tile } : { flat: true };
@@ -190,6 +208,25 @@ export async function drawTile(name) {
 }
 
 /* ---------- Плоска дерев'яна фігурка ---------- */
+// Текстура дерева для обводки мальованих фігурок: теплі волокна з легкими хвилями
+let woodRim = null;
+export function woodTexture() {
+  if (woodRim) return woodRim;
+  const c = makeCanvas(96, 96), g = c.getContext('2d');
+  g.fillStyle = '#a0703f'; g.fillRect(0, 0, 96, 96);
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 26; i++) {
+    const x0 = rnd() * 96, amp = 1 + rnd() * 3, ph = rnd() * 6.28, l = rnd();
+    g.strokeStyle = l < 0.55 ? `rgba(92,58,28,${0.25 + rnd() * 0.35})` : `rgba(214,166,110,${0.2 + rnd() * 0.3})`;
+    g.lineWidth = 0.6 + rnd() * 1.6;
+    for (const dx of [-96, 0, 96]) {
+      g.beginPath();
+      for (let y = -4; y <= 100; y += 4) { const x = x0 + dx + Math.sin((y / 96) * 6.283 * 2 + ph) * amp; y === -4 ? g.moveTo(x, y) : g.lineTo(x, y); }
+      g.stroke();
+    }
+  }
+  return (woodRim = c);
+}
 const WOOD = new THREE.MeshLambertMaterial({ color: 0x9a6b3f });
 const WOOD_DARK = new THREE.MeshLambertMaterial({ color: 0x6e4a2a });
 // Силует картинки → маска для торця (той самий контур, залитий деревом)

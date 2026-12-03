@@ -82,7 +82,7 @@ export function outlineCanvas(src, thick, color) {
     o.drawImage(src, Math.cos(rad) * thick, Math.sin(rad) * thick);
   }
   o.globalCompositeOperation = 'source-in';
-  o.fillStyle = color;
+  o.fillStyle = color instanceof HTMLCanvasElement ? o.createPattern(color, 'repeat') : color; // колір або текстура (дерево)
   o.fillRect(0, 0, out.width, out.height);
   o.globalCompositeOperation = 'source-over';
   o.drawImage(src, 0, 0);

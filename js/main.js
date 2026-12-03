@@ -10,7 +10,7 @@ import { Music, MOODS, FLAVORS } from './music.js';
 import { createTravel } from './travel.js';
 import { MAP_STYLES, STYLE_LIGHT } from './maprender.js';
 import { ICONS, SIZES, KINDS, drawFigure, drawFromImage, drawLabel } from './tokens.js';
-import { MODELS, FIG_CREDIT, isCartoonModel, figureSpec, makeModelFigure, makeWoodenFigure, drawTile } from './figures.js';
+import { MODELS, FIG_CREDIT, isCartoonModel, figureSpec, makeModelFigure, makeWoodenFigure, drawTile, artUrl, woodTexture } from './figures.js';
 import { rollFormula, describeRoll } from './dice.js';
 import * as store from './storage.js';
 import { ART_AIS, ART_STYLES, getArtStyle, setArtStyle, paintCharacter, smartCutout, recutDataURL } from './art.js';
@@ -593,6 +593,7 @@ async function upsertTokenView(t) {
   let canvas, fig = null, pixel = false;
   try {
     if (t.img && spec.flat) canvas = drawFromImage(await loadImage(t.img), t.color);
+    else if (spec.art) canvas = drawFromImage(await loadImage(artUrl(spec.art)), t.color, woodTexture());
     else if (spec.tile) { canvas = await drawTile(spec.tile); pixel = true; }
     else canvas = drawFigure(t);
   } catch {
@@ -611,7 +612,7 @@ async function upsertTokenView(t) {
 
   const ghost = ghost0;
   // body — те, що рухається й нахиляється; pick — невидима «колба» для кліків мишкою
-  let hgt = (t.img && spec.flat ? 1.8 : 1.45) * scale; // намальовані ШІ фігурки вищі й тонші — робимо їх більшими
+  let hgt = ((t.img && spec.flat) || spec.art ? 1.8 : 1.45) * scale; // намальовані ШІ фігурки вищі й тонші — робимо їх більшими
   if (!fig) fig = makeWoodenFigure(canvas, hgt, s, !!ghost, pixel);
   hgt = fig.height;
   const body = new THREE.Group();

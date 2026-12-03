@@ -86,7 +86,7 @@ export function drawFigure(t) {
   return outlineCanvas(off, 7, '#ffffff');
 }
 
-export function drawFromImage(img, color = '#3d7bd9') {
+export function drawFromImage(img, color = '#3d7bd9', rim = null) {
   const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
   // Чи має картинка прозорий фон? Дивимось на кути.
   const probe = makeCanvas(32, 32), pc = probe.getContext('2d', { willReadFrequently: true });
@@ -100,6 +100,7 @@ export function drawFromImage(img, color = '#3d7bd9') {
     const sc = Math.min((FW - 2 * pad) / iw, (FH - 2 * pad) / ih);
     const dw = iw * sc, dh = ih * sc;
     c.drawImage(img, (FW - dw) / 2, FH - pad - dh, dw, dh);
+    if (rim) return outlineCanvas(outlineCanvas(off, 6, rim), 1.5, '#3b2412'); // вирізано з дошки: дерев'яний край і темний зріз
     return outlineCanvas(off, 7, '#ffffff');
   }
   // Звичайне фото/арт → картка-портрет на підставці
