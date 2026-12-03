@@ -643,8 +643,11 @@ body.rev-mode #loc-pop img { filter: saturate(.87) hue-rotate(-245deg); }
 .rk-row .rk-cost { font-size: 10px; padding: 0 5px; }
 .rk-pb { width: 34px; height: 5px; background: rgba(255, 255, 255, .12); border-radius: 3px; overflow: hidden; flex: none; }
 .rk-pb i { display: block; height: 100%; background: linear-gradient(90deg, var(--gold), #f3d98a); }
-.rk-row .rk-tools { display: none; position: absolute; right: 30px; top: 50%; transform: translateY(-50%); background: rgba(26, 18, 11, .96); border-radius: 6px; padding: 1px; box-shadow: 0 2px 8px #0008; }
-.rk-row:hover .rk-tools { display: inline-flex; }
+/* Кнопки рядка завжди на своєму місці (не перекривають версії Ⅰ Ⅱ): бліді, яскравіші при наведенні */
+.rk-row { flex-wrap: wrap; }
+.rk-row .rk-tools { display: inline-flex; opacity: .35; transition: opacity .15s; }
+.rk-row:hover .rk-tools, .rk-row .rk-tools:focus-within { opacity: 1; }
+.rk-name[data-tip] { cursor: help; }
 .rk-row .rk-use { width: auto; flex: none; margin: 0; padding: 0 7px; font-size: 11px; line-height: 18px; min-width: 0; }
 .rk-tip { position: absolute; z-index: 5; max-width: 340px; padding: 7px 9px; font-size: 12px; line-height: 1.35; background: #1a120b; border: 1px solid var(--gold); border-radius: 8px; box-shadow: 0 6px 18px #000a; pointer-events: none; white-space: pre-wrap; }
 .rk-tip hr { border: 0; border-top: 1px dashed var(--line); margin: 5px 0; }
@@ -831,3 +834,23 @@ body.rev-mode .isel-label svg.gi[data-e="⬛"], body.rev-mode .isel-opt svg.gi[d
 #lore-rooms .gi-greek-temple path { fill: url(#gi-blood); }
 #lore-rooms .gi-bookshelf path { fill: url(#gi-shadow); }
 #lore-rooms .gi-house path { fill: url(#gi-silver); }
+
+/* 🌀 Реверс у «Бою»: поточні ХП, ОД, ОР, мана */
+.rv-vit { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.rv-v { display: inline-flex; align-items: center; gap: 3px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 7px; background: rgba(255, 240, 200, .05); font-size: 12px; color: var(--muted); }
+.rv-v span { font-weight: 600; color: var(--text, #f3e6c8); margin-right: 2px; }
+.rv-v input { width: 52px; padding: 2px 4px; margin: 0; }
+.rv-v small { color: var(--muted); }
+.rv-v.hp span { color: #f08a7a; }
+.rv-v.dmg { border-color: #a8382a; }
+.rv-v.dmg span { color: #ff9a7a; }
+.rv-dmg { padding: 4px 8px; border: 1px solid #a8382a; border-radius: 7px; background: rgba(120, 25, 15, .25); }
+.ti-dmg { color: #ff9a7a; font-weight: 700; margin-right: 6px; }
+.rk-vx { display: inline-flex; align-items: center; gap: 3px; }
+.rk-vx input { width: 60px; padding: 2px 4px; margin: 0; }
+.rev-box .rv-vit label.rv-v { flex-direction: row; align-items: center; flex-wrap: nowrap; }
+.rev-box .rv-vit .rv-v input { width: 50px; flex: none; }
+.rev-box .rv-vit .rv-v.hp { flex-basis: 100%; }
+.rk-derived .rk-vx input { width: 64px; flex: none; }
+.rk-row .rk-name { flex: 1 1 90px; min-width: 90px; }
+.rk-row .rk-tools { margin-left: auto; }

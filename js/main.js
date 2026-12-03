@@ -573,7 +573,7 @@ function labelTexture(t) {
   // 🎭 Маскування: гравці бачать вигадане ім'я, майстер — обидва; ✨ ілюзію майстер бачить позначеною
   const host = net.role !== 'client';
   const shownName = t.disguise ? (host ? `${t.name} 🎭 ${t.disguise}` : t.disguise) : t.illusion && host ? `✨ ${t.name}` : t.name;
-  const tex = new THREE.CanvasTexture(drawLabel({ ...t, shownName }));
+  const tex = new THREE.CanvasTexture(drawLabel({ ...t, shownName, dmgOnly: hideHp(t) }));
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -1176,10 +1176,10 @@ function renderTokenList() {
       <img class="thumb" src="${views.get(t.id)?.thumb || ''}" alt="">
       <div class="ti-main">
         <div class="ti-name">${esc(t.name)}${t.conc ? ' <span title="Концентрація">🔁</span>' : ''}${(t.keys || []).map((c) => ` <span class="ti-key" style="color:${KEY_HEX[c] || '#d9783a'}" title="${esc(KEY_COLORS[c] || '')} ключ">🗝</span>`).join('')}<span class="kind">${esc(KINDS[t.kind]?.label || '')}${t.initBonus ? ` · ініц. ${fmtMod(t.initBonus)}` : ''}</span></div>
-        <div class="ti-hp">❤
+        <div class="ti-hp">${hideHp(t) ? `<span class="ti-dmg" title="Завдано шкоди">💥 ${Math.max(0, (+t.maxHp || 0) - (+t.hp || 0))}</span><span class="hidden">` : ''}❤
           <input class="hp" type="number" value="${t.hp}" title="Поточні HP" ${net.role === 'client' ? 'disabled' : ''}>/
           <input class="maxhp" type="number" min="0" value="${t.maxHp}" title="Макс. HP" ${net.role === 'client' ? 'disabled' : ''}>
-          <span class="host-only"><button class="hp-btn" data-d="-1" title="−1 HP">−</button><button class="hp-btn" data-d="1" title="+1 HP">+</button></span>
+          <span class="host-only"><button class="hp-btn" data-d="-1" title="−1 HP">−</button><button class="hp-btn" data-d="1" title="+1 HP">+</button></span>${hideHp(t) ? '</span>' : ''}
           <label class="ti-alt" title="Висота над поверхнею, фт — політ, левітація (PageUp / PageDown для вибраної фігурки)">🪽<input class="alt" type="number" step="5" min="0" max="500" value="${+t.alt || 0}" ${net.role === 'client' && !canMove(t) ? 'disabled' : ''}></label>
         </div>
         ${isRev() ? `<div class="ti-rev">${revBadge(t)}</div>` : ''}
@@ -1694,6 +1694,22 @@ $('#rules-btn').addEventListener('click', () => {
   if (to === 'reverse') document.querySelector('nav [data-tab="fight"], [data-tab="fight"]:not(section)')?.click();
 });
 
+// ❤ ХП, ОД, ОР, мана у вкладці «Бій»: поточні значення можна змінити. Монстрам і NPC майстер ставить завдану шкоду,
+// а гравці бачать лише її (без хітів)
+const isFoe = (t) => t.kind === 'monster' || t.kind === 'npc';
+function hideHp(t) { return isRev() && net.role === 'client' && isFoe(t) && !canMove(t); }
+function revVitals(t, m, host, mine) {
+  const dmg = Math.max(0, (+t.maxHp || 0) - (+t.hp || 0));
+  if (hideHp(t)) return `<div class="rv-vit"><span class="rv-dmg">💥 Завдано шкоди: <b>${dmg}</b></span></div>`;
+  const ro = mine ? '' : 'disabled';
+  const f = (k, v, lbl, max) => `<label class="rv-v"><span>${lbl}</span><input type="number" min="0" data-rc="${k}" value="${v ?? 0}" ${ro}>${max != null ? `<small>/ ${max}</small>` : ''}</label>`;
+  return `<div class="rv-vit">
+    <label class="rv-v hp"><span>❤ ХП</span><input type="number" data-rc="hp" value="${+t.hp || 0}" ${ro}><small>/</small><input type="number" min="0" data-rc="maxHp" value="${+t.maxHp || 0}" title="Найбільше" ${ro}></label>
+    ${isFoe(t) && host ? `<label class="rv-v dmg" title="Скільки шкоди вже завдали. Гравці бачать лише це число"><span>💥 Завдана шкода</span><input type="number" min="0" data-rc="dmg" value="${dmg}"></label>` : ''}
+    ${f('od', t.od, 'ОД', m.od)}${f('or', t.or, 'ОР', m.or)}${f('mana', t.mana, 'Мана', m.mana)}
+  </div>`;
+}
+
 function renderRev() {
   const box = $('#rev-box'), on = isRev(), sel = $('#rules-select');
   if (sel.value !== (state.rules || 'srd')) sel.value = state.rules || 'srd';
@@ -1716,12 +1732,7 @@ function renderRev() {
   box.innerHTML = `
     <div class="rv-head"><b>${esc(t.name)}</b>${t === cur ? ' <small>— його хід</small>' : ''}${revBadge(t)}</div>
     <button class="rv-book" data-rv="book" title="Уміння, прийоми, стани й предмети персонажа">📖 Книга: уміння, стани, предмети${(t.rv?.skills?.length || 0) + (t.rv?.states?.filter((s) => s.active).length || 0) ? ` <small>(${t.rv.skills.length} · ${t.rv.states.filter((s) => s.active).length})</small>` : ''}</button>
-    ${mine ? `<div class="rv-btns">
-      <button data-rv="act" title="Атака, заклинання, ривок, допомога, пошук…">⚔️ Дія −${COST.action} ОД</button>
-      <button data-rv="bonus" title="Швидка дія: удар другою рукою, зілля, бонусне заклинання">✨ Швидка −${COST.bonus} ОД</button>
-      <button data-rv="react" title="Дія в чужий хід: атака навздогін, «Щит»…">🛡️ Реакція −${COST.reaction} ОР</button>
-      <button data-rv="od-1" class="shrink" title="−1 ОД">−1</button><button data-rv="od+1" class="shrink" title="+1 ОД">+1</button>
-    </div>` : ''}
+    ${revVitals(t, m, host, mine)}
     ${host ? `<div class="rv-pen"><span>Ефект на наступний хід:</span><input type="number" class="rv-n" min="1" max="30" value="4">
       <button data-rv="penod" title="Наступного ходу в нього буде менше ОД">−ОД</button><button data-rv="penor" title="Наступного ходу в нього буде менше ОР">−ОР</button>
       ${t.odPen || t.orPen ? `<small>чекає: ${t.odPen ? `−${t.odPen} ОД ` : ''}${t.orPen ? `−${t.orPen} ОР` : ''}</small>` : ''}</div>
@@ -1733,7 +1744,7 @@ function renderRev() {
 }
 var revMoreOpen = false;
 $('#rev-box').addEventListener('toggle', (e) => { if (e.target.matches('.rv-more')) revMoreOpen = e.target.open; }, true);
-const revSpend = { act: ['od', COST.action, 'дія'], bonus: ['od', COST.bonus, 'швидка дія'], react: ['or', COST.reaction, 'реакція'], 'od-1': ['od', 1, ''], 'od+1': ['od', -1, ''] };
+const revSpend = {};
 $('#rev-box').addEventListener('click', (e) => {
   const b = e.target.closest('[data-rv]');
   const t = getToken(selectedId) || (state.init.round ? getToken(state.init.order[state.init.turn]) : null);
@@ -1760,7 +1771,9 @@ $('#rev-box').addEventListener('click', (e) => {
 });
 $('#rev-box').addEventListener('change', (e) => {
   const t = getToken(selectedId) || (state.init.round ? getToken(state.init.order[state.init.turn]) : null);
-  if (!t || net.role === 'client') return;
+  if (!t) return;
+  if (e.target.dataset.rc) return setVital(t, e.target.dataset.rc, e.target.value);
+  if (net.role === 'client') return;
   const el = e.target, v = clamp(parseInt(el.value, 10) || 0, -50, 200);
   if (el.dataset.rf) t[el.dataset.rf] = clamp(v, -5, 10);
   else if (el.dataset.rb) t.rb = { ...(t.rb || {}), [el.dataset.rb]: v };
@@ -1770,6 +1783,17 @@ $('#rev-box').addEventListener('change', (e) => {
   renderInit();
   save();
 });
+
+// Змінити поточне / найбільше значення (ХП, ОД, ОР, мана) або завдану шкоду монстру
+function setVital(t, k, raw) {
+  if (!(net.role !== 'client' || canMove(t))) return;
+  const v = Math.round(+raw || 0);
+  if (k === 'dmg') {
+    if (net.role === 'client') return;
+    return requestTokenPatch(t, { hp: Math.max(0, (+t.maxHp || 0) - Math.max(0, v)) });
+  }
+  requestTokenPatch(t, { [k]: v });
+}
 
 /* ----- 📖 Книга персонажа (Реверс): уміння, стани, предмети ----- */
 const rvPanel = document.createElement('div');
@@ -1943,6 +1967,7 @@ rvPanel.addEventListener('change', (e) => {
   const t = getToken(rvp.id), el = e.target;
   if (!t) return;
   if (el.matches('[data-f="cat"]')) { rvPanel.querySelector('.rk-fight')?.classList.toggle('hidden', !['mv', 'sp'].includes(el.value)); rvPanel.querySelector('.rk-sp')?.classList.toggle('hidden', el.value !== 'sp'); return; }
+  if (el.dataset.vx) return setVital(t, el.dataset.vx, el.value);
   if (!el.dataset.st && !el.dataset.sx) return;
   if (!(net.role !== 'client' || canMove(t))) return;
   const rv = rvOf(t);
@@ -1984,8 +2009,8 @@ rvPanel.addEventListener('drop', (e) => {
 rvPanel.addEventListener('mouseover', (e) => {
   const tip = rvPanel.querySelector('.rk-tip'), row = e.target.closest?.('[data-tip]');
   if (!tip) return;
-  if (!row || e.target.closest('.rk-tools, .rk-use, .rk-vers')) { tip.classList.add('hidden'); return; }
-  tip.innerHTML = row.dataset.tip;
+  if (!row || !row.classList.contains('rk-name')) { tip.classList.add('hidden'); return; }
+  tip.innerHTML = tr(row.dataset.tip);
   tip.classList.remove('hidden');
   const pr = rvPanel.getBoundingClientRect(), rr = row.getBoundingClientRect();
   const below = rr.bottom - pr.top + 4, h = tip.offsetHeight;
@@ -3843,6 +3868,16 @@ function applyTokenPatch(t, patch, dropZones) {
     saveRvToSheet(t);
   }
   if (patch.train && isRev()) { const g = revTrain(t); refreshLabel(t); log(`🏋️ ${esc(t.name)} тренується: +${g} до найбільших хітів (${t.maxHp})`, 'info'); }
+  if ('manaMax' in patch && isRev()) {
+    const base = revMax({ ...t, rb: { ...(t.rb || {}), mana: 0 } }).mana;
+    t.rb = { ...(t.rb || {}), mana: clamp(Math.round(+patch.manaMax || 0), 0, 99999) - base };
+    t.mana = Math.min(+t.mana || 0, revMax(t).mana);
+  }
+  if ('maxHp' in patch || 'hp' in patch) {
+    if ('maxHp' in patch) t.maxHp = clamp(Math.round(+patch.maxHp || 0), 0, 99999);
+    if ('hp' in patch) t.hp = clamp(Math.round(+patch.hp || 0), -999, 99999);
+    refreshLabel(t);
+  }
   for (const k of ['od', 'or', 'mana']) if (k in patch) t[k] = Math.round(clamp(+patch[k] || 0, 0, revMax(t)[k]) * 10) / 10;
   if (patch.rvLog) log(`🔄 ${esc(t.name)}: ${esc(String(patch.rvLog).slice(0, 200))}`, 'info');
   renderRvPanel();

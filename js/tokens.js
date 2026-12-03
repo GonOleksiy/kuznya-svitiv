@@ -126,7 +126,17 @@ export function drawLabel(t) {
   x.beginPath(); x.roundRect(160 - tw / 2, 4, tw, 46, 14); x.fill();
   x.fillStyle = '#ffffff';
   x.fillText(name, 160, 28, 290);
-  if (t.maxHp > 0) {
+  if (t.dmgOnly) {
+    const d = Math.max(0, (+t.maxHp || 0) - (+t.hp || 0));
+    if (d > 0) {
+      x.font = 'bold 18px "Segoe UI", system-ui, sans-serif';
+      const s = `💥 ${d}`, w = x.measureText(s).width + 24;
+      x.fillStyle = 'rgba(110,20,14,0.85)';
+      x.beginPath(); x.roundRect(160 - w / 2, 58, w, 24, 8); x.fill();
+      x.fillStyle = '#ffffff';
+      x.fillText(s, 160, 71);
+    }
+  } else if (t.maxHp > 0) {
     const f = Math.max(0, Math.min(1, t.hp / t.maxHp));
     x.fillStyle = 'rgba(0,0,0,0.75)';
     x.beginPath(); x.roundRect(60, 58, 200, 24, 8); x.fill();
