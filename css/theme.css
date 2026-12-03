@@ -748,8 +748,6 @@ body.rev-mode #loc-pop img { filter: saturate(.87) hue-rotate(-245deg); }
 .isel-label svg.gi.gi-hanging-spider path, .isel-label svg.gi.gi-hanging-spider g, .isel-opt svg.gi.gi-hanging-spider path, .isel-opt svg.gi.gi-hanging-spider g { fill: url(#gi-shadow); }
 .isel-label svg.gi[data-e="🟫"] path, .isel-opt svg.gi[data-e="🟫"] path { fill: url(#gi-bronze); }
 .isel-label svg.gi[data-e="⬛"] path, .isel-opt svg.gi[data-e="⬛"] path { fill: url(#gi-shadow); }
-/* Туман війни в заголовку — білий */
-.panel > h2 svg.gi.gi-fog path, .panel > h2 svg.gi.gi-fog g { fill: url(#gi-silver); }
 /* У Реверсі ці кольори не крутяться у фіолет */
 body.rev-mode .isel-label svg.gi-waves, body.rev-mode .isel-opt svg.gi-waves,
 body.rev-mode .isel-label svg.gi-water-drop, body.rev-mode .isel-opt svg.gi-water-drop,
@@ -817,5 +815,4 @@ body.rev-mode .isel-label svg.gi-hole, body.rev-mode .isel-opt svg.gi-hole,
 body.rev-mode .isel-label svg.gi-bat, body.rev-mode .isel-opt svg.gi-bat,
 body.rev-mode .isel-label svg.gi-hanging-spider, body.rev-mode .isel-opt svg.gi-hanging-spider,
 body.rev-mode .isel-label svg.gi[data-e="🟫"], body.rev-mode .isel-opt svg.gi[data-e="🟫"],
-body.rev-mode .isel-label svg.gi[data-e="⬛"], body.rev-mode .isel-opt svg.gi[data-e="⬛"],
-body.rev-mode .panel > h2 svg.gi-fog { filter: saturate(.87) hue-rotate(-245deg); }
+body.rev-mode .isel-label svg.gi[data-e="⬛"], body.rev-mode .isel-opt svg.gi[data-e="⬛"] { filter: saturate(.87) hue-rotate(-245deg); }

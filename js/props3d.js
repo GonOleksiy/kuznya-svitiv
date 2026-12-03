@@ -555,6 +555,91 @@ function model(name, opts = {}) {
   grp.userData.d = sz * o.scale.z;
   return grp;
 }
+/* ⛺ Шатро: смугаста тканина (смуги йдуть по колу — на конусі й стінах виходять вертикальні), різні кольори,
+   вимпел на шпилі. Колір і візерунок — за координатами, тож при перебудові карти шатро те саме. */
+const TENT_PAL = [
+  ['#b8342c', '#f1e4c8'], ['#2f5f9e', '#efe6cf'], ['#3f7a3a', '#f0e8cc'], ['#d9a42e', '#7a3e1c'],
+  ['#6a3d8c', '#e8c873'], ['#e9e1cc', '#3b6aa0'], ['#a8452a', '#2f3a52'], ['#1f6f6a', '#f2e2b0'],
+];
+const tentTex = new Map();
+function stripeTexture(a, b, n) {
+  const key = `${a}|${b}|${n}`;
+  if (tentTex.has(key)) return tentTex.get(key);
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 64;
+  const x = c.getContext('2d');
+  const w = c.width / n;
+  for (let i = 0; i < n; i++) { x.fillStyle = i % 2 ? b : a; x.fillRect(i * w, 0, w + 1, c.height); }
+  // Тканина: легкі нитки й тінь у складках
+  for (let i = 0; i < n; i++) {
+    const g = x.createLinearGradient(i * w, 0, (i + 1) * w, 0);
+    g.addColorStop(0, 'rgba(0,0,0,.16)'); g.addColorStop(.5, 'rgba(255,255,255,.06)'); g.addColorStop(1, 'rgba(0,0,0,.12)');
+    x.fillStyle = g; x.fillRect(i * w, 0, w, c.height);
+  }
+  x.globalAlpha = 0.08; x.fillStyle = '#000';
+  for (let y = 0; y < c.height; y += 3) x.fillRect(0, y, c.width, 1);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.userData.shared = true;
+  tentTex.set(key, t);
+  return t;
+}
+const tentMats = new Map();
+function tentMat(a, b, n) {
+  const key = `${a}|${b}|${n}`;
+  if (!tentMats.has(key)) {
+    const m = new THREE.MeshLambertMaterial({ map: stripeTexture(a, b, n), side: THREE.DoubleSide });
+    m.userData.shared = true;
+    tentMats.set(key, m);
+  }
+  return tentMats.get(key);
+}
+function pavilion(p) {
+  const g = new THREE.Group();
+  const [a, b] = TENT_PAL[Math.floor(hash(p.x, p.y, 61) * TENT_PAL.length) % TENT_PAL.length];
+  const W = (p.w || 2), D = (p.h || 2);
+  const r = Math.min(W, D) * 0.46, wallH = 0.75, roofH = 0.75 + hash(p.x, p.y, 62) * 0.25;
+  const seg = 12;
+  // Стіни (смуги частіші) і дах-конус (смуги ширші), трохи ширший за стіни
+  g.add(mesh(geo(`tentWall${seg}`, () => new THREE.CylinderGeometry(1, 1, 1, seg, 1, true)), tentMat(a, b, 12), 0, wallH / 2, 0));
+  g.children[0].scale.set(r, wallH, r);
+  const roof = mesh(geo(`tentRoof${seg}`, () => new THREE.ConeGeometry(1, 1, seg, 1, true)), tentMat(a, b, 12), 0, wallH + roofH / 2, 0);
+  roof.scale.set(r * 1.12, roofH, r * 1.12);
+  g.add(roof);
+  // Фестони по краю даху — кільце з темнішої тканини
+  const trim = mesh(geo(`tentTrim${seg}`, () => new THREE.CylinderGeometry(1, 1, 1, seg, 1, true)), tentMat(b, a, 24), 0, wallH - 0.04, 0);
+  trim.scale.set(r * 1.13, 0.12, r * 1.13);
+  g.add(trim);
+  // Вхід: темний проріз і відгорнуті поли
+  const door = mesh(box(0.34, 0.6, 0.02), mat('#2a1e14'), 0, 0.3, r - 0.005);
+  g.add(door);
+  for (const sx of [-1, 1]) g.add(mesh(box(0.14, 0.6, 0.03), mat(b), sx * 0.24, 0.32, r + 0.02, 0, sx * 0.5, 0));
+  // Шпиль із вимпелом
+  const top = wallH + roofH;
+  g.add(mesh(cyl(0.025, 0.025, 0.45, 6), mat(WOOD_DARK), 0, top + 0.18, 0));
+  const flag = mesh(geo('tentFlag', () => { const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.lineTo(0.32, -0.07); sh.lineTo(0, -0.15); return new THREE.ShapeGeometry(sh); }), mat(b, { side: THREE.DoubleSide }), 0.02, top + 0.4, 0);
+  flag.castShadow = false;
+  g.add(flag);
+  g.rotation.y = Math.floor(hash(p.x, p.y, 63) * 4) * Math.PI / 2;
+  g.userData.noRandomTurn = true;
+  g.userData.h = top + 0.45;
+  g.userData.d = r * 2;
+  return g;
+}
+// Лісові намети з моделей — приглушені відтінки тканини (полотно, хакі, сірий, вохра)
+const CAMP_TINT = ['#ffffff', '#d8e0c0', '#c9c2b4', '#e6d2a8', '#b9c7d0'];
+function tintModel(g, p) {
+  const t = CAMP_TINT[Math.floor(hash(p.x, p.y, 64) * CAMP_TINT.length) % CAMP_TINT.length];
+  if (!g || t === '#ffffff') return g;
+  g.traverse((o) => {
+    if (!o.isMesh) return;
+    o.material = o.material.clone();
+    o.material.userData = {};
+    o.material.color.set(t);
+  });
+  return g;
+}
 const pickBy = (p, k, list) => list[Math.floor(hash(p.x, p.y, k) * list.length) % list.length];
 const flames = (g, y = 0.27, s = 1) => {
   const a = mesh(geo('flameB', () => new THREE.ConeGeometry(0.15, 0.42, 6)), glow('#ff7a1a'), 0, y, 0);
@@ -712,9 +797,11 @@ const MODEL_BUILD = {
     if (st === 'frozen') return model('kh_snow_pile', { w: 1, d: 1 });
     return model(pickBy(p, 22, ['kg_gravestone_round', 'kg_gravestone_cross', 'kg_gravestone_bevel', 'kg_gravestone_decorative', 'kg_grave_border', 'kg_cross_wood']), { w: 1, d: 1 });
   },
-  tent(p, st) {
+  tent(p, st, th) {
+    // У місті, таверні й на ринку — смугасті шатра; у лісі та пустелі — похідні намети
+    if (th !== 'forest' && st !== 'desert') return pavilion(p);
     const list = st === 'desert' ? ['ks_tent_canvas', 'kn_tent_detailedopen'] : ['kn_tent_detailedopen', 'kn_tent_smallclosed', 'ks_tent'];
-    return model(pickBy(p, 23, list), { w: p.w || 2, d: p.h || 2, pad: 0.95, scale: 1.4 });
+    return tintModel(model(pickBy(p, 23, list), { w: p.w || 2, d: p.h || 2, pad: 0.95, scale: 1.4 }), p);
   },
   cart: (p) => model(pickBy(p, 24, ['kt_cart', 'kt_cart_high', 'q_stall_cart_empty']), { w: p.w || 1, d: p.h || 2, pad: 1 }),
   anvil: (p) => model(pickBy(p, 25, ['q_anvil_log', 'q_anvil']), { w: 1, d: 1 }),

@@ -6,7 +6,9 @@ import { GI, EMOJI } from './icons-data.js';
 // Свої іконки (немає в game-icons): перетягування на чотири боки й розмір карти
 GI['move-cross'] = '<path fill="currentColor" d="M256 16l84 94h-56v118h118v-56l94 84-94 84v-56H284v118h56l-84 94-84-94h56V284H110v56l-94-84 94-84v56h118V110h-56z"/>';
 GI['diag-resize'] = '<path fill="currentColor" d="M40 40h150v44H115l86 86-31 31-86-86v75H40zM472 472H322v-44h75l-86-86 31-31 86 86v-75h44zM40 472V322h44v106h106v44zM472 40v150h-44V84H322V40z"/>';
-Object.assign(EMOJI, { '✥': 'move-cross', '⤢': 'diag-resize', '⟳': 'clockwise-rotation' });
+GI['iso-cube'] = '<path fill="currentColor" d="M256 40l196 110-196 110L60 150zM44 176l196 110v190L44 366zM468 176v190L272 476V286z"/>';
+GI['fit-frame'] = '<path fill="currentColor" d="M40 40h150v44H84v106H40zM472 40v150h-44V84H322V40zM40 472V322h44v106h106v44zM472 472H322v-44h106V322h44zM196 256a60 60 0 1 0 120 0a60 60 0 1 0-120 0z"/>';
+Object.assign(EMOJI, { '✥': 'move-cross', '⤢': 'diag-resize', '⟳': 'clockwise-rotation', '⟲': 'anticlockwise-rotation', '◩': 'iso-cube', '⌖': 'fit-frame' });
 
 const NS = 'http://www.w3.org/2000/svg';
 const keys = Object.keys(EMOJI).sort((a, b) => b.length - a.length);
