@@ -512,3 +512,5 @@ body.cb-open { overflow: hidden; }
 .bb-atk .rollable, .bb-ab .rollable { cursor: pointer; }
 .bb-atk .rollable { color: #ffd88a; }
 .bb-atk .rollable:hover, .bb-ab .rollable:hover { text-decoration: underline; }
+.cb-card { position: relative; }
+.cb-tag { position: absolute; top: 3px; right: 4px; font-size: 9px; font-style: normal; padding: 0 4px; border-radius: 6px; background: #3f7a3a; color: #e8ffd8; }

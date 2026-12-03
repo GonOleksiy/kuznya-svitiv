@@ -19,6 +19,8 @@ export const DMG_TYPES = {
   debuff: { name: '', color: 0xb05cff }, dark: { name: '', color: 0x140a24 }, arcane: { name: '', color: 0x7fd6ff },
 };
 export const CLASS_LETTER = { bard: 'B', cleric: 'C', druid: 'D', paladin: 'P', ranger: 'R', sorcerer: 'S', warlock: 'K', wizard: 'W' };
+// Власні класи беруть заклинання з наявних списків (кілька літер — об’єднаний список)
+const CLASS_LISTS = { runecarver: 'W', stargazer: 'CW' };
 
 const S = (id, name, level, school, time, range, duration, flags, cls, desc, fx = null) => ({
   id, name, level, school, time, range, duration, conc: flags.includes('c'), ritual: flags.includes('r'), cls, desc, fx,
@@ -203,6 +205,6 @@ export const SPELLS = [
 export const SPELL = Object.fromEntries(SPELLS.map((s) => [s.id, s]));
 
 export const spellsForClass = (classId) => {
-  const L = CLASS_LETTER[classId];
-  return L ? SPELLS.filter((s) => s.cls.includes(L)) : [];
+  const L = CLASS_LISTS[classId] || CLASS_LETTER[classId];
+  return L ? SPELLS.filter((s) => [...L].some((x) => s.cls.includes(x))) : [];
 };

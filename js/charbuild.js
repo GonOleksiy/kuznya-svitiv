@@ -43,7 +43,7 @@ function classOf(s, id) {
   const C = CLASSES[id];
   const o = s.custom?.cls;
   if (id !== s.classId || !o?.on) return C;
-  return { ...C, name: o.name?.trim() || `Свій клас (${C.name})`, icon: '✏️', own: true };
+  return { ...C, name: o.name?.trim() || `Свій клас (${C.name})`, icon: '✏️', mine: true };
 }
 function bgOf(s) {
   const B = BACKGROUNDS[s.bgId] || BACKGROUNDS.custom;
@@ -76,6 +76,7 @@ function bgBonus(s) {
 export const MC_PREREQ = {
   barbarian: [['str']], bard: [['cha']], cleric: [['wis']], druid: [['wis']], fighter: [['str', 'dex']], monk: [['dex'], ['wis']],
   paladin: [['str'], ['cha']], ranger: [['dex'], ['wis']], rogue: [['dex']], sorcerer: [['cha']], warlock: [['cha']], wizard: [['int']],
+  runecarver: [['str', 'dex'], ['int']], alchemist: [['int']], stargazer: [['wis']],
 };
 // Що дає клас, узятий не першим
 export const MC_GAINS = {
@@ -91,6 +92,9 @@ export const MC_GAINS = {
   sorcerer: { text: 'нічого додаткового' },
   warlock: { armor: ['light'], text: 'легкі обладунки' },
   wizard: { text: 'нічого додаткового' },
+  runecarver: { armor: ['light', 'medium'], shield: true, martial: true, text: 'легкі й середні обладунки, щити, бойова зброя' },
+  alchemist: { armor: ['light'], skill: 'class', text: 'легкі обладунки, 1 навичка алхіміка, інструменти алхіміка' },
+  stargazer: { armor: ['light'], text: 'легкі обладунки' },
 };
 export const prereqText = (id) => `${(MC_PREREQ[id] || []).map((g) => g.map((a) => AB[a].name).join(' або ')).join(' і ')} 13`;
 export const meetsPrereq = (id, ab) => (MC_PREREQ[id] || []).every((g) => g.some((a) => (ab[a] || 0) >= 13));
@@ -240,6 +244,7 @@ export function computeSheet(s) {
     if (lvOf('barbarian')) ac = Math.max(ac, 10 + m.dex + m.con);
     if (lvOf('monk') && !s.shield) ac = Math.max(ac, 10 + m.dex + m.wis);
     if (sorcSub) ac = Math.max(ac, 10 + m.dex + m.cha);
+    if (S.natAc) ac = Math.max(ac, S.natAc + m.dex);
   } else {
     ac = armor.base + (armor.type === 'light' ? m.dex : armor.type === 'medium' ? Math.min(2, m.dex) : 0);
   }
@@ -321,7 +326,7 @@ export function computeSheet(s) {
       for (const [n, d] of Cc.subclass.features[l] || []) features.push({ level: l, name: n, desc: d, src: Cc.subclass.name });
     }
   }
-  if (C.own) for (const [n, t] of parseTraits(s.custom.cls.notes, 'Особливість')) features.push({ level: 1, name: n, desc: t, src: C.name });
+  if (C.mine) for (const [n, t] of parseTraits(s.custom.cls.notes, 'Особливість')) features.push({ level: 1, name: n, desc: t, src: C.name });
   if (hasStyle && s.style) features.push({ level: CLASSES[styleCls.id].style, name: `Бойовий стиль: ${FIGHTING_STYLES[s.style][0]}`, desc: FIGHTING_STYLES[s.style][1], src: CLASSES[styleCls.id].name });
   if (styles[1]) features.push({ level: 7, name: `Бойовий стиль: ${FIGHTING_STYLES[styles[1]][0]}`, desc: FIGHTING_STYLES[styles[1]][1], src: CLASSES.fighter.subclass.name });
 
@@ -339,7 +344,7 @@ export function sheetSummary(s) {
 }
 
 // Фігурка для карти з аркуша
-const CLASS_ICON = { barbarian: 'warrior', bard: 'bard', cleric: 'cleric', druid: 'elf', fighter: 'warrior', monk: 'rogue', paladin: 'noble', ranger: 'elf', rogue: 'rogue', sorcerer: 'wizard', warlock: 'wizard', wizard: 'wizard' };
+const CLASS_ICON = { runecarver: 'warrior', alchemist: 'rogue', stargazer: 'wizard', barbarian: 'warrior', bard: 'bard', cleric: 'cleric', druid: 'elf', fighter: 'warrior', monk: 'rogue', paladin: 'noble', ranger: 'elf', rogue: 'rogue', sorcerer: 'wizard', warlock: 'wizard', wizard: 'wizard' };
 export function sheetToToken(s) {
   const d = computeSheet(s);
   let spellSrc = null;
@@ -372,7 +377,7 @@ function cards(obj, selected, key, own) {
       <span class="cb-ic">✏️</span><b>Свій варіант</b><small>${own.hint}</small></button>` : '';
   return `<div class="cb-cards">${ownCard}${Object.entries(obj).filter(([id]) => id !== 'custom').map(([id, o]) => `
     <button class="cb-card ${id === selected ? 'on' : ''}" data-set="${key}" data-val="${id}">
-      <span class="cb-ic">${o.icon || '📜'}</span><b>${esc(o.name)}</b>
+      ${o.own ? '<i class="cb-tag" title="Власний варіант «Кузні Світів»">нове</i>' : ''}<span class="cb-ic">${o.icon || '📜'}</span><b>${esc(o.name)}</b>
       ${o.hd ? `<small>к${o.hd} · ${AB[o.primary].short}</small>` : o.speed ? `<small>${o.size} · ${o.speed} фт</small>` : ''}
     </button>`).join('')}</div>`;
 }
@@ -392,7 +397,7 @@ function renderStep() {
   switch (ui.step) {
     case 'class':
       h = cards(CLASSES, s.custom?.cls?.on ? '' : s.classId, 'classId', { on: s.custom?.cls?.on, attrs: 'data-act="own-cls"', hint: 'назва й особливості твої' }) + `
-        ${C.own ? `<div class="cb-ownbox"><div class="row"><label>Назва класу<input data-k="custom.cls.name" data-text="1" value="${esc(s.custom.cls.name || '')}" placeholder="Напр. Мисливець на відьом"></label>
+        ${C.mine ? `<div class="cb-ownbox"><div class="row"><label>Назва класу<input data-k="custom.cls.name" data-text="1" value="${esc(s.custom.cls.name || '')}" placeholder="Напр. Мисливець на відьом"></label>
           <label>Механіка як у<select data-k="classId">${Object.entries(CLASSES).map(([k, v]) => `<option value="${k}" ${k === s.classId ? 'selected' : ''}>${v.name}</option>`).join('')}</select></label></div>
           <label>Свої особливості (кожна з нового рядка, «Назва: опис»)<textarea rows="3" data-k="custom.cls.notes" data-text="1" placeholder="Мітка жертви: бонусною дією позначаєш ворога…">${esc(s.custom.cls.notes || '')}</textarea></label>
           <p class="note">Кубик хітів, навички, рятівні кидки й рівні беруться від обраної механіки — домовся з майстром про відмінності.</p></div>` : ''}
