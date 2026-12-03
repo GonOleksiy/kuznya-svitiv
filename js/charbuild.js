@@ -4,6 +4,7 @@ import {
   CLASSES, FULL_SLOTS, PACT_SLOTS, ASI_LEVELS,
 } from './srd.js';
 import { revFromSheet, revSummary } from './reverse.js';
+import { tr } from './i18n.js';
 import { SPELL, SCHOOLS, DMG_TYPES, spellsForClass } from './spells.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -402,7 +403,7 @@ function renderStep() {
           <label>Свої особливості (кожна з нового рядка, «Назва: опис»)<textarea rows="3" data-k="custom.cls.notes" data-text="1" placeholder="Мітка жертви: бонусною дією позначаєш ворога…">${esc(s.custom.cls.notes || '')}</textarea></label>
           <p class="note">Кубик хітів, навички, рятівні кидки й рівні беруться від обраної механіки — домовся з майстром про відмінності.</p></div>` : ''}
         <div class="row"><label>${d.multi ? `Рівень класу «${esc(C.name)}»` : 'Рівень'}<select data-k="__plevel" data-num="1">${Array.from({ length: 20 - (d.L - d.cls[0].level) }, (_, i) => `<option ${i + 1 === d.cls[0].level ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label>
-        <label>Підклас (з 3 рівня)<input value="${esc(C.subclass.name)}" disabled></label></div>
+        <label>Підклас (з 3 рівня)<input value="${esc(tr(C.subclass.name))}" disabled></label></div>
         ${d.multi ? `<p class="note">🔀 Мультиклас: ${d.cls.map((c) => `${CLASSES[c.id].icon} ${CLASSES[c.id].name} ${c.level}`).join(' / ')} (разом ${d.L}). Додати чи підвищити інший клас — на кроці «⬆️ Рівні».</p>` : '<p class="note">🔀 Хочеш мультиклас? Додай другий клас на кроці «⬆️ Рівні» при підвищенні рівня.</p>'}
         <div class="cb-info"><b>${C.icon} ${C.name}</b> — кубик хітів к${C.hd}, головна характеристика: ${AB[C.primary].name}.<br>
         Рятівні кидки: ${C.saves.map((a) => AB[a].name).join(', ')}.<br>Обладунки: ${C.armor}. Зброя: ${C.weapons}.<br>
