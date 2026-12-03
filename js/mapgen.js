@@ -229,24 +229,22 @@ export function castleLayout(w, h, seed = 'castle') {
   const doors = [{ x: gx, y: oy + oh - 1 }, { x: kx + (kw >> 1), y: ky + kh - 1 }];
   areas.push({ type: 'path', x: gx, y: ky + kh, w: 1, h: Math.max(1, oy + oh - 1 - (ky + kh)) });
   const props = [];
+  const rooms = [{ role: 'throne', x: kx, y: ky, w: kw, h: kh }];
   // Казарма й кузня вздовж бічних мурів, якщо є місце
-  const side = Math.max(4, Math.min(6, Math.floor((ow - kw) / 2) - 1));
+  const side = Math.min(6, kx - ox - 2);
   if (oh - T5 * 2 >= 5 && side >= 4) {
     const by = oy + T5 + 1, bh = Math.max(4, Math.min(oh - T5 * 2 - 1, 6));
     areas.push({ type: 'building', x: ox + 1, y: by, w: side, h: bh, label: 'Казарма', wallH: 1.4 });
     doors.push({ x: ox + side, y: by + (bh >> 1) });
-    props.push({ type: 'bed', x: ox + 2, y: by + 1 }, { type: 'weapons', x: ox + 2, y: by + bh - 2 });
+    rooms.push({ role: 'barracks', x: ox + 1, y: by, w: side, h: bh });
     areas.push({ type: 'building', x: ox + ow - 1 - side, y: by, w: side, h: bh, label: 'Кузня', wallH: 1.4 });
     doors.push({ x: ox + ow - 1 - side, y: by + (bh >> 1) });
-    props.push({ type: 'anvil', x: ox + ow - side + 1, y: by + 1 }, { type: 'barrel', x: ox + ow - 3, y: by + bh - 2 });
+    rooms.push({ role: 'forge', x: ox + ow - 1 - side, y: by, w: side, h: bh });
   }
-  for (const [x, y] of towers) doors.push({ x: x === ox ? x + T5 - 1 : x, y: y + (T5 >> 1) });
-  // Тронна зала в донжоні, колодязь і стяги у дворі
-  props.push({ type: 'altar', x: kx + (kw >> 1), y: ky + 1 }, { type: 'rug', x: kx + (kw >> 1), y: ky + 2, w: 1, h: Math.max(1, kh - 4) },
-    { type: 'banner', x: kx + 1, y: ky + 1 }, { type: 'banner', x: kx + kw - 2, y: ky + 1 }, { type: 'torch', x: kx + 1, y: ky + kh - 2 }, { type: 'torch', x: kx + kw - 2, y: ky + kh - 2 });
-  const cy = oy + oh - 3;
-  props.push({ type: 'well', x: gx + 2 + r.int(0, 2), y: cy - 1 }, { type: 'cart', x: gx - 4, y: cy - 1 }, { type: 'crate', x: gx - 2, y: cy }, { type: 'barrel', x: gx + 4, y: cy });
-  return { name: 'Замок', style: 'dungeon', outside: 'grass', areas, doors, props };
+  for (const [x, y] of towers) { doors.push({ x: x === ox ? x + T5 - 1 : x, y: y + (T5 >> 1) }); rooms.push({ role: 'tower', x, y, w: T5, h: T5 }); }
+  // Меблі ставить furnishCastle (у layoutToMap): тронна зала, вежі, казарма, кузня й двір
+  const yard = { x0: ox + 1, y0: oy + 1, x1: ox + ow - 2, y1: oy + oh - 2 };
+  return { name: 'Замок', style: 'dungeon', outside: 'grass', areas, doors, props, rooms, yard, seed: `${seed}|${r.int(0, 1e9)}` };
 }
 
 export function layoutToMap(layout, width, height) {
@@ -288,6 +286,7 @@ export function layoutToMap(layout, width, height) {
     if (p.type === 'key') extra.c = KEY_COLORS[p.c] ? p.c : 'copper';
     pp.add(p.type, r.x, r.y, extra);
   }
+  if (layout.rooms) furnishCastle(g, pp, makeRng(`castle-furnish|${layout.seed || layout.name}|${w}x${h}`), layout);
 
   // Де з'являться герої: біля дверей, що ведуть назовні, або в першій кімнаті
   let spawn = null;
@@ -311,6 +310,146 @@ export function layoutToMap(layout, width, height) {
     spawn,
     locks,
   };
+}
+
+/* ---------------- Обстава замку ----------------
+   Донжон — тронна зала (трон-вівтар біля дальньої стіни, килим до дверей, стяги, бенкетні столи або колони),
+   вежі — вартові (стійки зі зброєю, бочки, ящики), казарма й кузня — як у підземеллі, а двір живе:
+   колодязь, тренувальні опудала, ятки, сіно й віз біля мурів, прапори біля брами. Стежки від брами до всіх дверей вільні. */
+function furnishCastle(g, pp, r, layout) {
+  const res = new Set();
+  const kit = roomKit(g, pp, r, { res });
+  const { finish, put, atWall, bed, tableSet, stuff, clutter, center } = kit;
+  const doors = layout.doors || [];
+  // Клітинки біля дверей зсередини будівель — вільні
+  for (const d of doors) for (const [dx, dy] of DIRS4) {
+    if (g.get(d.x + dx, d.y + dy) === T.FLOOR) { res.add(K(d.x + dx, d.y + dy)); if (g.get(d.x + 2 * dx, d.y + 2 * dy) === T.FLOOR) res.add(K(d.x + 2 * dx, d.y + 2 * dy)); }
+  }
+  // Двір: найкоротші стежки від брами до всіх дверей лишаються вільними
+  const W = g.w, yard = (x, y) => g.get(x, y) === T.PATH;
+  const gate = doors[0];
+  const start = gate && DIRS4.map(([dx, dy]) => ({ x: gate.x + dx, y: gate.y + dy })).find((c) => yard(c.x, c.y));
+  if (start) {
+    const prev = new Int32Array(W * g.h).fill(-2);
+    const q = [start.y * W + start.x];
+    prev[q[0]] = -1;
+    for (let i = 0; i < q.length; i++) {
+      const c = q[i], x = c % W, y = (c / W) | 0;
+      for (const [dx, dy] of DIRS4) {
+        const n = (y + dy) * W + x + dx;
+        if (g.in(x + dx, y + dy) && prev[n] === -2 && yard(x + dx, y + dy)) { prev[n] = c; q.push(n); }
+      }
+    }
+    for (const d of doors.slice(1)) {
+      const out = DIRS4.map(([dx, dy]) => (d.y + dy) * W + d.x + dx).find((n) => prev[n] !== undefined && prev[n] !== -2);
+      for (let c = out; c != null && c >= 0; c = prev[c]) res.add(K(c % W, (c / W) | 0));
+    }
+    res.add(K(start.x, start.y));
+  }
+  const yardFree = (x, y, w = 1, h = 1) => {
+    for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if (!yard(i, j) || res.has(K(i, j))) return false;
+    return pp.free(x, y, w, h);
+  };
+  const yardPut = (type, x, y, extra = {}) => yardFree(x, y, extra.w || 1, extra.h || 1) && pp.add(type, x, y, extra);
+
+  for (const R0 of layout.rooms || []) {
+    const R = finish({ x0: R0.x + 1, y0: R0.y + 1, x1: R0.x + R0.w - 2, y1: R0.y + R0.h - 2, door: R0.door });
+    if (R.w < 1 || R.h < 1) continue;
+    switch (R0.role) {
+      case 'throne': {
+        const cx = Math.round(R.cx);
+        // Прохід від дверей до трону — килим
+        for (let y = R.y0 + 1; y <= R.y1; y++) res.add(K(cx, y));
+        put('altar', cx, R.y0, { face: 's' });
+        put('statue', cx - 1, R.y0); put('statue', cx + 1, R.y0);
+        if (R.h >= 3) pp.props.unshift({ type: 'rug', x: cx, y: R.y0 + 1, w: 1, h: R.h - 1 });
+        for (const dx of [-2, 2]) put('chest', cx + dx, R.y0, { face: 's' });
+        // Бенкетні столи по боках від проходу або ряди колон
+        const L = finish({ x0: R.x0, y0: R.y0 + 1, x1: cx - 2, y1: R.y1 }), Rt = finish({ x0: cx + 2, y0: R.y0 + 1, x1: R.x1, y1: R.y1 });
+        if (L.w >= 4 && L.h >= 3) {
+          for (const S of [L, Rt]) tableSet(S, { size: Math.min(4, S.w - 2), items: FOOD, chairs: 0.9 });
+        } else {
+          for (let y = R.y0 + 2; y <= R.y1 - 1; y += 2) { put('pillar', cx - 2, y); put('pillar', cx + 2, y); }
+        }
+        atWall(R, 'banner', { n: 4, corner: false });
+        atWall(R, 'candles', { n: 2, corner: true });
+        atWall(R, 'torch', { n: 2 });
+        break;
+      }
+      case 'tower': {
+        atWall(R, 'weapons', { n: 1, corner: true });
+        stuff(R, ['barrel', 'crate', 'sack'], r.int(1, 2));
+        atWall(R, 'torch', { n: 1 });
+        break;
+      }
+      case 'barracks': {
+        const n = Math.max(2, Math.min(6, Math.floor((R.w * R.h) / 5)));
+        for (let k = 0; k < n; k++) bed(R, { stand: false, chest: 0.6 });
+        atWall(R, 'weapons', { n: 2 });
+        tableSet(R, { size: 1, items: ['q_mug', 'q_mug', 'kk_candle_lit'], chairs: 0.6 });
+        break;
+      }
+      case 'forge':
+        atWall(R, 'stove', { far: true });
+        center(R, 'anvil');
+        atWall(R, 'obj', { m: () => r.pick(['ks_workbench', 'ks_workbench_anvil', 'ks_workbench_grind']), n: 2 });
+        atWall(R, 'weapons', { n: 1 });
+        stuff(R, ['barrel', 'crate'], 2);
+        clutter(R, ['q_bucket_metal', 'q_bucket_wooden_1'], 1);
+        break;
+    }
+  }
+
+  // ── Двір ──
+  const Y = layout.yard;
+  if (!Y) return;
+  const cells = [];
+  for (let y = Y.y0; y <= Y.y1; y++) for (let x = Y.x0; x <= Y.x1; x++) if (yardFree(x, y)) cells.push({ x, y });
+  const byWall = (x, y) => DIRS4.some(([dx, dy]) => g.get(x + dx, y + dy) === T.WALL);
+  const near = (list, x, y, d) => list.filter((c) => Math.abs(c.x - x) + Math.abs(c.y - y) <= d);
+  const gx = gate ? gate.x : Math.round((Y.x0 + Y.x1) / 2), gy = gate ? gate.y : Y.y1;
+  // Прапори обабіч брами
+  for (const dx of [-2, 2]) yardPut('obj', gx + dx, gy - 1, { m: 'kc_flag' });
+  // Колодязь — ближче до середини двору
+  const mid = cells.filter((c) => !byWall(c.x, c.y) && yardFree(c.x - 1, c.y - 1, 3, 3)).sort((a, b) => Math.hypot(a.x - gx, a.y - (gy - 4)) - Math.hypot(b.x - gx, b.y - (gy - 4)) + r.range(-1, 1));
+  for (const c of mid) if (Math.abs(c.x - gx) >= 3 && yardPut('well', c.x, c.y)) break;
+  // Вільна ділянка w×h (і вільні ряди над і під нею, щоб навколо можна було пройти), найближча до цілі (tx, ty)
+  const spot = (w, h, tx, ty, side) => {
+    let best = null;
+    for (const c of cells) {
+      if (side && Math.sign(c.x + w / 2 - gx) !== side) continue;
+      if (!yardFree(c.x, c.y, w, h) || !yardFree(c.x, c.y - 1, w, 1) || !yardFree(c.x, c.y + h, w, 1)) continue;
+      const d = Math.hypot(c.x + w / 2 - tx, c.y + h / 2 - ty) + r.next() * 0.8;
+      if (!best || d < best.d) best = { ...c, d };
+    }
+    return best;
+  };
+  const left = r.chance(0.5) ? -1 : 1;
+  const midY = (Y.y0 + Y.y1) / 2 + (Y.y1 - Y.y0) / 4;
+  // Тренувальний майданчик: ряд опудал обличчям до брами, поруч стійка зі зброєю
+  const tr = spot(3, 1, gx + left * (Y.x1 - Y.x0) / 4, midY, left);
+  if (tr) {
+    for (let i = 0; i < 3; i++) yardPut('obj', tr.x + i, tr.y, { m: 'q_dummy', face: 's' });
+    yardPut('weapons', tr.x + (left < 0 ? 3 : -1), tr.y);
+  }
+  // Ятки з крамом з іншого боку від брами
+  for (let k = 0; k < 2; k++) {
+    const st = spot(1, 1, gx - left * (Y.x1 - Y.x0) / 4 + k * 2, midY, -left);
+    if (!st) break;
+    yardPut('obj', st.x, st.y, { m: r.pick(['kt_stall', 'kt_stall_red', 'kt_stall_green']), face: 's' });
+    yardPut(r.pick(['crate', 'barrel', 'sack']), st.x + 1, st.y);
+  }
+  // Під мурами: сіно, віз, бочки, ящики
+  const wallCells = kit.shuffle(cells.filter((c) => byWall(c.x, c.y) && yardFree(c.x, c.y)));
+  let hay = 0, misc = 0;
+  for (const c of wallCells) {
+    if (hay < 3 && yardPut('obj', c.x, c.y, { m: 'kg_hay_bale' })) { hay++; continue; }
+    if (misc < Math.max(4, Math.floor(cells.length / 25)) && yardPut(r.pick(['barrel', 'crate', 'crate', 'sack']), c.x, c.y)) misc++;
+  }
+  for (const c of kit.shuffle(cells.slice())) if (yardPut('cart', c.x, c.y, { w: 1, h: 2 })) break;
+  // Смолоскипи на мурах
+  let t = 0;
+  for (const c of wallCells) { if (t >= 6) break; if (near(pp.props.filter((p) => p.type === 'torch'), c.x, c.y, 5).length) continue; if (yardPut('torch', c.x, c.y)) t++; }
 }
 
 /* ---------------- Підземелля: кімнати + коридори ---------------- */

@@ -857,7 +857,10 @@ window.addEventListener('pointerup', (e) => {
 function fillSelect(sel, entries) {
   sel.innerHTML = entries.map(([v, label]) => `<option value="${v}">${esc(label)}</option>`).join('');
 }
-fillSelect($('#map-theme'), Object.entries(THEMES));
+// Іконки місцевостей у списках вибору
+const THEME_IC = { dungeon: '🗝️', cave: '🕳️', tavern: '🍺', forest: '🌲', city: '🏘️' };
+const themeOpts = () => Object.entries(THEMES).map(([k, l]) => [k, `${THEME_IC[k] || ''} ${l}`.trim()]);
+fillSelect($('#map-theme'), themeOpts());
 fillSelect($('#tok-kind'), Object.entries(KINDS).map(([k, v]) => [k, v.label]));
 fillSelect($('#tok-icon'), ICONS.map((i) => [i.id, `${i.emoji} ${i.label}`]));
 fillSelect($('#tok-size'), Object.entries(SIZES).map(([k, v]) => [k, v.label]));
@@ -2248,7 +2251,7 @@ function syncWallsOpt() {
   $('#edit-walls').closest('label').classList.toggle('hidden', editTool !== 'paint' || +$('#edit-material').value !== T.FLOOR);
 }
 $('#edit-material').addEventListener('change', syncWallsOpt);
-fillSelect($('#edit-gen-theme'), [...Object.entries(THEMES), ['castle', '🏰 Замок (мури, вежі, донжон)']]);
+fillSelect($('#edit-gen-theme'), [...themeOpts(), ['castle', '🏰 Замок (мури, вежі, донжон)']]);
 const TOOL_HINTS = {
   paint: 'Пензель: обери матеріал і тягни прямокутник. Підлога з галочкою «Обнести стінами» — це кімната: стіни по краю, накладені кімнати з\'єднуються. Щоб стерти — 🧽 Гумка.',
   erase: 'Гумка: тягни прямокутник — усе в ньому зникне.',
