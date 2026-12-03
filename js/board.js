@@ -17,6 +17,7 @@ function getTreeTextures() {
   return treeTextures;
 }
 
+const WIN_MAX_H = 0.85; // висота скла вікна (у клітинках)
 function brickTexture(color) {
   const c = makeCanvas(64, 64), x = c.getContext('2d');
   x.fillStyle = shade(color, -0.45);
@@ -30,7 +31,20 @@ function brickTexture(color) {
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
+}
+// Цегла не розтягується з висотою стіни: по вертикалі текстура йде за справжньою висотою (1 клітинка = 4 ряди),
+// тож висока стіна має більше рядів цегли, а сусідні стіни різної висоти — ряди на одному рівні
+function brickWorldUV(mat) {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
+#if defined( USE_MAP ) && defined( USE_INSTANCING )
+  vMapUv.y = ( instanceMatrix * vec4( position, 1.0 ) ).y;
+#endif`);
+  };
+  mat.customProgramCacheKey = () => 'brick-world-uv';
+  return mat;
 }
 // Верх стіни: кам'яні плити з фаскою (світлі — колір дає сама стіна)
 function capTexture() {
@@ -151,7 +165,7 @@ export class Board {
     if (wallCells.length) {
       const pal = getPalette(map.theme, map.style);
       // Текстури світлі, а колір кожної стіни задає instanceColor: стиль карти або свій колір будинку (map.tone)
-      const side = new THREE.MeshLambertMaterial({ map: brickTexture('#f2f2f2') });
+      const side = brickWorldUV(new THREE.MeshLambertMaterial({ map: brickTexture('#f2f2f2') }));
       const top = new THREE.MeshLambertMaterial({ map: capTexture() });
       const geo = new THREE.BoxGeometry(1, 1, 1);
       geo.translate(0, 0.5, 0);
@@ -176,6 +190,17 @@ export class Board {
         this.winMesh = new THREE.InstancedMesh(wg, new THREE.MeshLambertMaterial({ map: windowTexture(), transparent: true }), winCells.length);
         this.winMesh.frustumCulled = false;
         this.group.add(this.winMesh);
+        // Перемичка над вікном: коли стіна вища за вікно, над склом знову цегла
+        this.lintelMesh = new THREE.InstancedMesh(geo, [side, side, top, side, side, side], winCells.length);
+        this.lintelMesh.frustumCulled = false;
+        this.lintelMesh.castShadow = true;
+        this.lintelMesh.receiveShadow = true;
+        winCells.forEach(([x, y], i) => {
+          const t = map.tone?.[y * w + x];
+          this.lintelMesh.setColorAt(i, t ? top2.setHex(t) : base);
+        });
+        this.lintelMesh.instanceColor.needsUpdate = true;
+        this.group.add(this.lintelMesh);
       }
     }
     this.setWallHeight(this.wallHeight);
@@ -350,13 +375,20 @@ export class Board {
         let top = Math.max(...nb.map(([a, b]) => topOf(a, b)));
         const sill = this.cellElev(x, y) + Math.max(heights?.[y * w + x] || v, 0.01);
         if (!Number.isFinite(top)) top = sill;
+        const glass = Math.min(top, sill + WIN_MAX_H); // вікно не росте разом зі стіною
         p.set(x - w / 2 + 0.5, sill, y - h / 2 + 0.5);
-        s.set(0.9, Math.max(top - sill, 0.001), 1);
+        s.set(0.9, Math.max(glass - sill, 0.001), 1);
         m.compose(p, along ? none : turn, s);
         this.winMesh.setMatrixAt(i, m);
+        const lt = top - glass;
+        p.set(x - w / 2 + 0.5, lt > 0.01 ? glass : sill, y - h / 2 + 0.5);
+        s.set(lt > 0.01 ? 1 : 0.0001, Math.max(lt, 0.0001), lt > 0.01 ? 1 : 0.0001);
+        m.compose(p, none, s);
+        this.lintelMesh?.setMatrixAt(i, m);
       });
       s.set(1, 1, 1);
       this.winMesh.instanceMatrix.needsUpdate = true;
+      if (this.lintelMesh) this.lintelMesh.instanceMatrix.needsUpdate = true;
     }
     this.updateDoorHeights();
   }
@@ -442,6 +474,7 @@ export class Board {
     this.group.clear();
     this.wallMesh = null;
     this.winMesh = null;
+    this.lintelMesh = null;
     this.winCells = [];
     this.gridLines = null;
     this.ground = null;

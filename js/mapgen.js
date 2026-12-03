@@ -1,4 +1,5 @@
 import { genCity, makeRelief, roundElev } from './citygen.js';
+import { roomKit, K, FOOD, STUDY, BOTTLES } from './roomkit.js';
 // Генератор локацій. Видає чисті дані: сітку клітинок + список предметів.
 // Той самий формат зможе видавати ШІ, а рендер намалює його однаково.
 
@@ -138,10 +139,6 @@ function decorate(theme, g, props, r) {
   };
   const nearDoor = (x, y) => near(g, x, y, T.DOOR, 1);
   const wallSide = (x, y) => DIRS4.some(([dx, dy]) => g.get(x + dx, y + dy) === T.WALL);
-  const open8 = (x, y) => {
-    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (g.get(x + i, y + j) !== T.FLOOR) return false;
-    return true;
-  };
   const spaced = (list, x, y, d) => !list.some((p) => Math.abs(p.x - x) + Math.abs(p.y - y) < d);
   const torches = [], walls = [];
 
@@ -154,9 +151,6 @@ function decorate(theme, g, props, r) {
       if (theme === 'tavern' && roll < 0.13) { add('shelf', x, y); walls.push({ x, y }); } else if (roll < (theme === 'tavern' ? 0.16 : 0.09)) { add('banner', x, y); walls.push({ x, y }); }
     }
     if (theme === 'dungeon') {
-      for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) {
-        if (free(x, y) && open8(x, y) && r.chance(0.012)) add(r.pick(['cage', 'coffin', 'weapons', 'candles', 'cauldron', 'anvil', 'candles']), x, y);
-      }
       // Замкнені двері: ключ лежить в іншому місці підземелля (майстер завжди може відчинити сам)
       const doors = [];
       for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) if (g.get(x, y) === T.DOOR) doors.push({ x, y });
@@ -374,36 +368,155 @@ function genDungeon(w, h, r) {
   }
 
   const pp = propPlacer(g);
-  rooms.forEach((o, idx) => {
-    const edge = [], inner = [];
-    for (let y = o.y; y < o.y + o.h; y++) for (let x = o.x; x < o.x + o.w; x++) {
-      const onEdge = x === o.x || y === o.y || x === o.x + o.w - 1 || y === o.y + o.h - 1;
-      if (!onEdge) { inner.push([x, y]); continue; }
-      let opening = false;
+  furnishDungeon(g, pp, r, rooms);
+  return { grid: g, props: pp.props, spawn: { x: rooms[0].cx, y: rooms[0].cy } };
+}
+
+/* ---------------- Обстава підземелля ----------------
+   Кожна кімната отримує призначення: вхід, казарма, комора, святилище, тюрма, скарбниця, склеп, бібліотека,
+   їдальня, кузня, лабораторія, а найдальша велика — лігво ватажка. Меблі стоять за призначенням (набір roomkit.js),
+   а прохід від кожного входу до середини кімнати лишається вільним, тож усі двері досяжні. */
+const DUNGEON_ROLES = {
+  barracks: { min: 12 }, storage: { min: 6 }, shrine: { min: 16 }, prison: { min: 9 }, treasury: { min: 6, max: 30 },
+  crypt: { min: 12 }, library: { min: 9 }, mess: { min: 16 }, forge: { min: 9 }, lab: { min: 9 },
+};
+function furnishDungeon(g, pp, r, rooms) {
+  const res = new Set();
+  const kit = roomKit(g, pp, r, { res });
+  const { finish, put, atWall, bed, tableSet, clutter, stuff, center, slots } = kit;
+  const Rs = rooms.map((o) => finish({ x0: o.x, y0: o.y, x1: o.x + o.w - 1, y1: o.y + o.h - 1 }));
+  // Входи кімнат і вільні стежки від них до середини
+  for (const R of Rs) {
+    const ops = [];
+    for (let y = R.y0; y <= R.y1; y++) for (let x = R.x0; x <= R.x1; x++) {
+      if (x !== R.x0 && x !== R.x1 && y !== R.y0 && y !== R.y1) continue;
       for (const [dx, dy] of DIRS4) {
         const nx = x + dx, ny = y + dy;
-        const inside = nx >= o.x && ny >= o.y && nx < o.x + o.w && ny < o.y + o.h;
+        if (nx >= R.x0 && nx <= R.x1 && ny >= R.y0 && ny <= R.y1) continue;
         const t = g.get(nx, ny);
-        if (!inside && (t === T.FLOOR || t === T.DOOR)) opening = true;
+        if (t === T.FLOOR || t === T.DOOR) { ops.push({ x, y }); break; }
       }
-      if (!opening) edge.push([x, y]);
     }
-    if (idx > 0 && edge.length && r.chance(0.35)) { const [x, y] = r.pick(edge); pp.add('chest', x, y); }
-    if (o.w >= 6 && o.h >= 5 && r.chance(0.55)) {
-      for (const [x, y] of [[o.x + 1, o.y + 1], [o.x + o.w - 2, o.y + 1], [o.x + 1, o.y + o.h - 2], [o.x + o.w - 2, o.y + o.h - 2]]) pp.add('pillar', x, y);
+    R.door = ops[0] || { x: Math.round(R.cx), y: R.y1 };
+    const cx = Math.round(R.cx), cy = Math.round(R.cy);
+    res.add(K(cx, cy));
+    for (const o of ops) {
+      for (let x = Math.min(o.x, cx); x <= Math.max(o.x, cx); x++) res.add(K(x, o.y));
+      for (let y = Math.min(o.y, cy); y <= Math.max(o.y, cy); y++) res.add(K(cx, y));
     }
-    if (o.w >= 5 && o.h >= 4 && r.chance(0.3) && pp.add('table', o.cx, o.cy)) {
-      for (const [dx, dy] of DIRS4) if (r.chance(0.6)) pp.add('chair', o.cx + dx, o.cy + dy);
+  }
+  const area = (R) => R.w * R.h;
+  // Ролі: вхід — перша кімната, лігво — найдальша з великих, решта — з колоди без повторів (поки вистачає)
+  const roles = Rs.map(() => null);
+  roles[0] = 'entrance';
+  const far = Rs.map((R, i) => ({ i, d: Math.hypot(R.cx - Rs[0].cx, R.cy - Rs[0].cy), a: area(R) }))
+    .filter((o) => o.i > 0 && o.a >= 20).sort((a, b) => b.d - a.d)[0];
+  if (far) roles[far.i] = 'lair';
+  let deck = [];
+  for (let i = 1; i < Rs.length; i++) {
+    if (roles[i]) continue;
+    const a = area(Rs[i]);
+    const ok = (k) => a >= DUNGEON_ROLES[k].min && a <= (DUNGEON_ROLES[k].max || 1e9);
+    if (!deck.some(ok)) deck = kit.shuffle(Object.keys(DUNGEON_ROLES));
+    const k = deck.find(ok) || 'storage';
+    if (deck.includes(k)) deck.splice(deck.indexOf(k), 1);
+    roles[i] = k;
+  }
+  const pillars = (R) => {
+    if (R.w < 6 || R.h < 5) return;
+    for (const [x, y] of [[R.x0 + 1, R.y0 + 1], [R.x1 - 1, R.y0 + 1], [R.x0 + 1, R.y1 - 1], [R.x1 - 1, R.y1 - 1]]) put('pillar', x, y);
+  };
+  const debris = (R, n) => { // кістки й уламки
+    for (let i = 0; i < n; i++) put(r.pick(['bones', 'rubble', 'bones']), r.int(R.x0, R.x1), r.int(R.y0, R.y1));
+  };
+  // Предмет під дальньою від входу стіною, обличчям до кімнати
+  const farWall = (R, type, extra = {}) => {
+    const s = slots(R).filter((q) => !q.corner).sort((a, b) => b.far - a.far);
+    for (const q of s) if (put(type, q.x, q.y, { face: { n: 's', s: 'n', w: 'e', e: 'w' }[q.d], ...extra })) return q;
+    return null;
+  };
+  Rs.forEach((R, i) => {
+    switch (roles[i]) {
+      case 'entrance':
+        stuff(R, ['crate', 'barrel', 'sack'], r.int(1, 3));
+        if (r.chance(0.5)) atWall(R, 'banner', { n: 1 });
+        break;
+      case 'barracks': {
+        const n = Math.min(6, Math.max(2, Math.floor(area(R) / 8)));
+        for (let k = 0; k < n; k++) bed(R, { stand: false, chest: 0.7 });
+        atWall(R, 'weapons', { tall: true, n: r.int(1, 2) });
+        tableSet(R, { size: 1, items: ['q_mug', 'q_mug', 'kk_candle_lit', 'kk_plate'], chairs: 0.7 });
+        break;
+      }
+      case 'storage':
+        stuff(R, ['crate', 'crate', 'barrel', 'sack', 'barrel'], Math.max(3, Math.floor(area(R) / 4)));
+        clutter(R, ['kk_keg', 'q_bucket_wooden_1', 'q_crate_wooden'], 1);
+        break;
+      case 'shrine':
+        pillars(R);
+        farWall(R, 'altar');
+        atWall(R, 'candles', { n: 2, corner: false });
+        atWall(R, 'statue', { corner: true, n: 2 });
+        if (r.chance(0.6)) atWall(R, 'banner', { n: 2 });
+        break;
+      case 'prison':
+        atWall(R, 'cage', { n: Math.min(4, Math.max(2, Math.floor(area(R) / 6))) });
+        clutter(R, ['q_chain_coil', 'q_bucket_wooden_1', 'q_chain_coil'], r.int(1, 2));
+        debris(R, r.int(2, 3));
+        if (r.chance(0.5)) tableSet(R, { size: 1, items: ['q_key_gold', 'kk_candle_lit', 'q_mug'], chairs: 0.5 });
+        break;
+      case 'treasury': {
+        const n = r.int(2, 3);
+        for (let k = 0; k < n; k++) atWall(R, 'chest', { corner: k === 0 ? true : null, far: k === 0 });
+        clutter(R, ['q_coin_pile', 'q_coin_pile_2', 'kk_coin_stack_large'], r.int(2, 3));
+        atWall(R, 'statue', { corner: true });
+        break;
+      }
+      case 'crypt':
+        // Труни рядами посередині, свічники під стінами
+        for (let y = R.y0 + 1; y <= R.y1 - 1; y += 2) for (let x = R.x0 + 1; x <= R.x1 - 1; x += 2) if (r.chance(0.75)) put('coffin', x, y);
+        atWall(R, 'candles', { n: 2 });
+        debris(R, r.int(1, 3));
+        break;
+      case 'library':
+        atWall(R, 'obj', { tall: true, n: Math.max(3, Math.floor((R.w + R.h) * 0.6)), m: () => r.pick(['q_bookcase_2', 'q_bookcase_2', 'kk_shelves']) });
+        tableSet(R, { size: area(R) >= 20 ? 2 : 1, items: STUDY, chairs: 0.6 });
+        atWall(R, 'obj', { m: 'q_bookstand' });
+        break;
+      case 'mess':
+        pillars(R);
+        tableSet(R, { size: Math.min(4, Math.max(2, Math.max(R.w, R.h) - 3)), items: FOOD, chairs: 0.85 });
+        atWall(R, r.chance(0.5) ? 'fireplace' : 'stove', { far: true });
+        stuff(R, ['barrel', 'sack', 'crate'], r.int(2, 3));
+        clutter(R, ['kk_keg', 'q_pot_1', 'q_bucket_wooden_1'], 1);
+        break;
+      case 'forge':
+        atWall(R, 'stove', { far: true });
+        center(R, 'anvil');
+        atWall(R, 'obj', { m: () => r.pick(['ks_workbench', 'ks_workbench_anvil', 'ks_workbench_grind']), n: 2 });
+        atWall(R, 'weapons', { n: 2 });
+        stuff(R, ['barrel', 'crate'], 2);
+        break;
+      case 'lab':
+        center(R, 'cauldron');
+        atWall(R, 'obj', { tall: true, n: 2, m: 'q_shelf_small_bottles' });
+        tableSet(R, { size: 2, items: BOTTLES, chairs: 0.3 });
+        atWall(R, 'obj', { m: 'q_bookstand' });
+        break;
+      case 'lair': {
+        pillars(R);
+        const q = farWall(R, 'chest');
+        if (q) { // по боках скрині — статуї
+          for (const [ax, ay] of q.d === 'n' || q.d === 's' ? [[-1, 0], [1, 0]] : [[0, -1], [0, 1]]) put('statue', q.x + ax, q.y + ay);
+        }
+        atWall(R, 'banner', { n: 2 });
+        atWall(R, 'candles', { n: 2, corner: true });
+        clutter(R, ['q_coin_pile', 'q_coin_pile_2'], 2);
+        debris(R, r.int(2, 4));
+        break;
+      }
     }
-    const n = Math.floor((o.w * o.h) / 8);
-    for (let k = 0; k < n && edge.length; k++) {
-      const [x, y] = r.pick(edge);
-      pp.add(r.pick(['barrel', 'barrel', 'crate', 'crate', 'sack', 'bones', 'rubble']), x, y);
-    }
-    if (inner.length && r.chance(0.3)) { const [x, y] = r.pick(inner); pp.add(r.pick(['bones', 'rubble']), x, y); }
   });
-
-  return { grid: g, props: pp.props, spawn: { x: rooms[0].cx, y: rooms[0].cy } };
 }
 
 /* ---------------- Печера: клітинний автомат ---------------- */
@@ -500,6 +613,7 @@ function genCave(w, h, r) {
 function genTavern(w, h, r) {
   const g = new Grid(w, h, T.GRASS);
   const pp = propPlacer(g);
+  const onTop = (m, fx, fz) => pp.props.push({ type: 'obj', m, x: Math.floor(fx), y: Math.floor(fz), fx: +fx.toFixed(2), fz: +fz.toFixed(2), on: true });
   const m = w >= 18 && h >= 14 ? 2 : 1;
   const bx = m, by = m;
   const bw = w - 2 * m;
@@ -518,20 +632,26 @@ function genTavern(w, h, r) {
     const midY = Math.floor((iy0 + iy1) / 2);
     if (two) for (let x = wx + 1; x <= ix1; x++) g.set(x, midY, T.WALL);
     const kTop = iy0, kBot = two ? midY - 1 : iy1;
-    g.set(wx, r.int(kTop + 1, kBot), T.DOOR);
+    const kDoor = { x: wx, y: r.int(kTop + 1, kBot) };
+    g.set(kDoor.x, kDoor.y, T.DOOR);
+    let sDoor = null;
+    if (two) { sDoor = { x: wx, y: r.int(midY + 1, iy1) }; g.set(sDoor.x, sDoor.y, T.DOOR); }
+    // Прохід від дверей углиб кімнати лишається вільним
+    const res = new Set();
+    for (const d of [kDoor, sDoor].filter(Boolean)) { res.add(K(d.x + 1, d.y)); res.add(K(d.x + 2, d.y)); }
+    const kit = roomKit(g, pp, r, { res });
     // Кухня
-    pp.add('stove', ix1, kTop);
-    pp.add('table', wx + 2, kTop + 2, { w: 2, h: 1 });
-    pp.add('barrel', ix1, kBot);
-    pp.add('sack', ix1 - 1, kBot);
-    // Комора
+    const KR = kit.finish({ x0: wx + 1, y0: kTop, x1: ix1, y1: kBot, door: kDoor });
+    kit.atWall(KR, 'stove', { far: true });
+    kit.atWall(KR, 'obj', { tall: true, n: 2, m: () => r.pick(['q_cabinet', 'q_shelf_arch', 'q_shelf_small_bottles']) });
+    kit.tableSet(KR, { size: 2, items: ['kk_plate_food_a', 'kk_plate_food_b', 'kk_plate_stack', 'q_pot_1', 'q_bucket_metal'], chairs: 0.2 });
+    kit.stuff(KR, ['barrel', 'sack', 'crate'], r.int(2, 3));
+    kit.clutter(KR, ['q_barrel_apples', 'q_bucket_wooden_1', 'q_farmcrate_apple'], 1);
+    // Комора: запаси під усіма стінами
     if (two) {
-      const sTop = midY + 1, sBot = iy1;
-      g.set(wx, r.int(sTop, sBot), T.DOOR);
-      for (let x = wx + 2; x <= ix1; x++) {
-        if (r.chance(0.75)) pp.add(r.pick(['crate', 'barrel', 'sack']), x, sBot);
-        if (sBot - sTop >= 2 && r.chance(0.4)) pp.add(r.pick(['crate', 'sack']), x, sTop);
-      }
+      const SR = kit.finish({ x0: wx + 1, y0: midY + 1, x1: ix1, y1: iy1, door: sDoor });
+      kit.stuff(SR, ['crate', 'barrel', 'sack', 'barrel', 'crate'], Math.max(3, Math.floor((SR.w * SR.h) / 2.5)));
+      kit.clutter(SR, ['kk_keg', 'q_barrel_apples', 'q_farmcrate_apple'], r.int(1, 2));
     }
   }
 
@@ -544,6 +664,8 @@ function genTavern(w, h, r) {
     const len = clamp(Math.floor(hallW * 0.5), 2, 8);
     pp.add('counter', ix0 + 1, iy0 + 2, { w: len, h: 1 });
     for (let x = ix0 + 1; x < ix0 + 1 + len; x += 2) pp.add('barrel', x, iy0);
+    for (let x = ix0 + 2; x < ix0 + 1 + len; x += 2) pp.add('obj', x, iy0, { m: r.pick(['q_shelf_small_bottles', 'q_cabinet', 'q_shelf_arch']), face: 's', hug: true });
+    for (let i = 0; i < len; i++) if (r.chance(0.6)) onTop(r.pick(['q_mug', 'q_mug', 'kk_bottle_a_brown', 'kk_plate']), ix0 + 1 + i + 0.5, iy0 + 2.5);
   }
   const fy = Math.floor((iy0 + iy1) / 2) + 1;
   pp.add('fireplace', ix0, fy);
@@ -553,7 +675,11 @@ function genTavern(w, h, r) {
     for (let tx = ix0 + 3; tx <= hx1 - 1; tx += 3) {
       if (Math.abs(tx - doorX) <= 1 && ty >= iy1 - 2) continue;
       if (!r.chance(0.85) || !pp.add('table', tx, ty)) continue;
-      for (const [dx, dy] of DIRS4) if (r.chance(0.7) && g.get(tx + dx, ty + dy) === T.FLOOR) pp.add('chair', tx + dx, ty + dy);
+      for (const [dx, dy, f] of [[1, 0, 'w'], [-1, 0, 'e'], [0, 1, 'n'], [0, -1, 's']]) {
+        if (r.chance(0.7) && g.get(tx + dx, ty + dy) === T.FLOOR) pp.add('chair', tx + dx, ty + dy, { face: f });
+      }
+      for (let k = r.int(1, 3); k > 0; k--) onTop(r.pick(['q_mug', 'q_mug', 'kk_plate_food_a', 'kk_bottle_a_brown', 'kk_plate_food_b']), tx + r.range(0.25, 0.75), ty + r.range(0.25, 0.75));
+      if (r.chance(0.4)) onTop('kk_candle_lit', tx + 0.5, ty + 0.5);
     }
   }
 

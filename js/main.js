@@ -2258,8 +2258,8 @@ const TOOL_HINTS = {
   gen: 'Згенерувати тут: тягни прямокутник від 8×8 — у ньому з\'явиться нова локація обраного типу.',
   stairs: 'Сходи: клікни по клітинці — з\'являться сходи, а на сусідньому поверсі — вихід з них.',
   unprop: 'Прибрати предмети: клікни по предмету або протягни прямокутник — усі предмети в ньому зникнуть, а підлога й стіни лишаться. (Сходи прибирає 🧽 Гумка.)',
-  prop: 'Предмет: клікни — став точно туди, куди клікнув: на підлогу, на стіл чи полицю, а стяг, щит чи смолоскип — на стіну. Протягни — заповнити область (паркан, ряд надгробків). Потім ✋ «Рухати» — підсунути, покрутити, змінити розмір.',
-  move: 'Рухати: клікни по предмету — з\'являться стрілки, як у Blender. G — рухати, R — крутити (по всіх осях), S — розмір, Delete — видалити, Ctrl+D — копія, Esc — зняти вибір.',
+  prop: 'Предмет: клікни — став точно туди, куди клікнув: на підлогу, на стіл чи полицю, а стяг, щит чи смолоскип — на стіну. Протягни — заповнити область (паркан, ряд надгробків). Потім ✥ «Позиція» — підсунути, покрутити, змінити розмір.',
+  move: 'Позиція: клікни по предмету — з\'являться стрілки, як у Blender. G — рухати, R — крутити (по всіх осях), S — розмір, Delete — видалити, Ctrl+D — копія, Esc — зняти вибір.',
   resize: 'Розмір карти: тягни прямокутник нових меж (можна й за межі столу) — карта розшириться або обріжеться.',
   reveal: 'Відкрити туман: тягни прямокутник — гравці побачать цю частину карти.',
   hide: 'Сховати в туман: тягни прямокутник — ця частина знову стане нерозвіданою.',
@@ -2332,7 +2332,8 @@ const outsideOf = (m) => (m.base === 'forest' || m.base === 'tavern' ? T.GRASS :
 const inRect = (p, r) => p.x + (p.w || 1) - 1 >= r.x0 && p.x <= r.x1 && p.y + (p.h || 1) - 1 >= r.y0 && p.y <= r.y1;
 // Покліткові масиви карти, крім самих клітинок (обрізаються разом із картою)
 const CELL_ARRAYS = ['heights', 'elev', 'tone', 'win'];
-function setH(m, i, v) {
+function setH(m, i, v, keepWin = false) {
+  if (keepWin && m.win?.[i]) return; // інструмент «Висота»: вікно лишається (підвіконня те саме, скло й перемичка — за сусідніми стінами)
   if (m.win) m.win[i] = 0;
   if (!v && !m.heights) return;
   if (!m.heights) m.heights = new Array(m.width * m.height).fill(0);
@@ -2471,13 +2472,13 @@ async function applyEdit(tool, r) {
           const q = yy * W + xx;
           if (seen[q]) continue;
           seen[q] = 1;
-          if (m.cells[q] === T.WALL) setH(m, q, roomH);
+          if (m.cells[q] === T.WALL) setH(m, q, roomH, true);
           else if (m.cells[q] === T.FLOOR && Math.abs(j) + Math.abs(k) === 1) stack.push(q);
           else seen[q] = 0;
         }
       }
     } else {
-      each((x, y, i) => { if (m.cells[i] === T.WALL) setH(m, i, roomH); });
+      each((x, y, i) => { if (m.cells[i] === T.WALL) setH(m, i, roomH, true); });
     }
   } else if (tool === 'ground') {
     const mode = $('#edit-ground-mode').value;
@@ -3928,7 +3929,7 @@ function manifest(sp, t, req, sh, targets, slot) {
       p.ill = { by: t.id, spell: sp.id, conc: !!sp.conc, what };
       m.props.push(p);
       if ((t.level ?? 0) === viewLevel) buildMap(false);
-      log(`✨ Ілюзія: <b>${esc(what)}</b> — гравці бачать це як справжнє (майстер — напівпрозорим). Прибрати — ✋ «Рухати» → 🗑 або 🧹.`, 'info');
+      log(`✨ Ілюзія: <b>${esc(what)}</b> — гравці бачать це як справжнє (майстер — напівпрозорим). Прибрати — ✥ «Позиція» → 🗑 або 🧹.`, 'info');
     } else if (ch?.kind === 'wall') {
       const m = materializeLevel(t.level ?? 0);
       if (!m) return;
@@ -4568,7 +4569,7 @@ function showTab(name) {
   document.body.dataset.tab = name; // колір-емаль розділу «книги» (theme.css)
   document.querySelectorAll('#sidebar section[data-tab]').forEach((s) => s.classList.toggle('tab-on', s.dataset.tab === name));
   $('#sidebar').scrollTop = 0;
-  // Інструмент редактора (пензель, предмет, ✋ «Рухати»…) вимикається, коли йдемо з його вкладки
+  // Інструмент редактора (пензель, предмет, ✥ «Позиція»…) вимикається, коли йдемо з його вкладки
   if (editTool && !$('#edit-tools').closest('section[data-tab]')?.classList.contains('tab-on')) setEditTool(editTool);
   try { localStorage.setItem(TAB_KEY, name); } catch { /* нема сховища */ }
 }

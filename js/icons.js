@@ -3,6 +3,11 @@
 // Підключається першим (з i18n.js), щоб іконки ставились до перекладу: перекладач бачить уже готові вузли.
 import { GI, EMOJI } from './icons-data.js';
 
+// Свої іконки (немає в game-icons): перетягування на чотири боки й розмір карти
+GI['move-cross'] = '<path fill="currentColor" d="M256 16l84 94h-56v118h118v-56l94 84-94 84v-56H284v118h56l-84 94-84-94h56V284H110v56l-94-84 94-84v56h118V110h-56z"/>';
+GI['diag-resize'] = '<path fill="currentColor" d="M40 40h150v44H115l86 86-31 31-86-86v75H40zM472 472H322v-44h75l-86-86 31-31 86 86v-75h44zM40 472V322h44v106h106v44zM472 40v150h-44V84H322V40z"/>';
+Object.assign(EMOJI, { '✥': 'move-cross', '⤢': 'diag-resize', '⟳': 'clockwise-rotation' });
+
 const NS = 'http://www.w3.org/2000/svg';
 const keys = Object.keys(EMOJI).sort((a, b) => b.length - a.length);
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
