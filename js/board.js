@@ -238,13 +238,35 @@ export class Board {
     const { width: w, height: h, cells } = map;
     const at = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? T.VOID : cells[y * w + x]);
     const solid = (t) => t === T.WALL || t === T.VOID;
-    const leafGeo = new THREE.BoxGeometry(0.94, 1, 0.08);
-    leafGeo.translate(0.47, 0.5, 0);
+    // 🚪 Дерев'яні двері з дощок: планки, поперечини, косинка ззаду, ковані петлі з заклепками, кільце-ручка й одвірок.
+    // Колір і окуття — під місцевість: підземелля й замок — темний дуб і залізні ґрати у віконці, місто — фарбовані двері
+    const kind = map.base || map.theme || 'dungeon';
+    const hash = (x, y, k) => { const v = Math.sin(x * 127.1 + y * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v); };
+    const WOOD = { dungeon: [0x4a3020, 0x3e2818], castle: [0x5a3a22, 0x4a2e1a], tavern: [0x7a4a26, 0x6b3f20], forest: [0x6b4a2a, 0x5d4024], city: [0x6b4220] };
+    const PAINT = [0x6b4220, 0x2f5a3a, 0x2e4a6e, 0x7a2e24, 0x5a3a6a, 0x6b4220, 0x8a6a2e];
+    const matCache = new Map();
+    const lam = (c) => { if (!matCache.has(c)) matCache.set(c, new THREE.MeshLambertMaterial({ color: c })); return matCache.get(c); };
+    const tint = (c, f) => new THREE.Color(c).multiplyScalar(f).getHex();
+    const iron = new THREE.MeshLambertMaterial({ color: 0x2b2b30 });
+    const brass = new THREE.MeshLambertMaterial({ color: 0xc9973a, emissive: 0x2a1a05 });
+    const dark = iron;
+    const N = 5, PW = 0.94 / N;
+    const plankGeo = new THREE.BoxGeometry(PW - 0.012, 0.97, 0.07);
+    const battenGeo = new THREE.BoxGeometry(0.92, 0.09, 0.03);
+    const braceGeo = new THREE.BoxGeometry(0.08, 0.78, 0.03);
+    const strapGeo = new THREE.BoxGeometry(0.5, 0.05, 0.015);
+    const strapEndGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.015, 10);
+    const studGeo = new THREE.SphereGeometry(0.016, 6, 4);
+    const ringGeo = new THREE.TorusGeometry(0.055, 0.012, 6, 14);
+    const plateGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.012, 10);
+    const jambGeo = new THREE.BoxGeometry(0.07, 1.04, 0.16);
+    const lintelGeo = new THREE.BoxGeometry(1.06, 0.08, 0.17);
+    const barGeo = new THREE.BoxGeometry(0.012, 0.16, 0.02);
+    const winGeo = new THREE.BoxGeometry(0.2, 0.18, 0.075);
     const bandGeo = new THREE.BoxGeometry(0.96, 0.06, 0.1);
     bandGeo.translate(0.47, 0, 0);
-    const wood = new THREE.MeshLambertMaterial({ color: 0x6b4220 });
-    const dark = new THREE.MeshLambertMaterial({ color: 0x2a2a2e });
-    const knob = new THREE.MeshLambertMaterial({ color: 0xd4a63a });
+    const knob = brass;
+    const onLeaf = (pivot, geo, m, x, y, z, rx = 0, rz = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, 0, rz); o.castShadow = true; pivot.add(o); return o; };
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       if (at(x, y) !== T.DOOR) continue;
       const idx = y * w + x;
@@ -254,14 +276,42 @@ export class Board {
       root.rotation.y = horiz ? 0 : Math.PI / 2;
       const pivot = new THREE.Group();
       pivot.position.x = -0.47;
-      const leaf = new THREE.Mesh(leafGeo, wood);
-      leaf.castShadow = true;
-      leaf.receiveShadow = true;
-      leaf.userData.door = idx;
-      pivot.add(leaf);
-      const k = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 4), knob);
-      k.position.set(0.8, 0.45, 0.06);
-      pivot.add(k);
+      const base = kind === 'city' ? PAINT[Math.floor(hash(x, y, 1) * PAINT.length) % PAINT.length] : (WOOD[kind] || WOOD.dungeon)[Math.floor(hash(x, y, 2) * 2) % (WOOD[kind] || WOOD.dungeon).length];
+      const heavy = kind === 'dungeon' || kind === 'castle';
+      let leaf = null;
+      for (let i = 0; i < N; i++) {
+        const pl = onLeaf(pivot, plankGeo, lam(tint(base, 0.88 + hash(x + i, y, 3) * 0.24)), PW * (i + 0.5), 0.5, 0);
+        pl.receiveShadow = true;
+        pl.userData.door = idx;
+        this.doorPick.push(pl);
+        leaf ||= pl;
+      }
+      const bat = lam(tint(base, 0.72));
+      for (const by of [0.2, 0.8]) { onLeaf(pivot, battenGeo, bat, 0.47, by, -0.05); }
+      onLeaf(pivot, braceGeo, bat, 0.47, 0.5, -0.05, 0, Math.atan2(0.7, 0.6) - Math.PI / 2 + 0.35);
+      // Ковані петлі з боку завіс, із заклепками
+      for (const by of heavy ? [0.18, 0.5, 0.82] : [0.2, 0.8]) {
+        onLeaf(pivot, strapGeo, iron, 0.25, by, 0.042);
+        onLeaf(pivot, strapEndGeo, iron, 0.5, by, 0.042, Math.PI / 2);
+        for (const sx of [0.08, 0.24, 0.4]) onLeaf(pivot, studGeo, iron, sx, by, 0.052);
+      }
+      // Кільце-ручка з обох боків
+      for (const z of [0.045, -0.045]) {
+        onLeaf(pivot, plateGeo, brass, 0.8, 0.47, z, Math.PI / 2);
+        const r = onLeaf(pivot, ringGeo, brass, 0.8, 0.41, z + Math.sign(z) * 0.01);
+        r.rotation.y = 0;
+      }
+      // Віконце з ґратами (підземелля, замок)
+      if (heavy) {
+        onLeaf(pivot, winGeo, lam(0x0e0b08), 0.47, 0.8, 0.002);
+        for (const bx of [-0.06, 0, 0.06]) for (const z of [0.04, -0.04]) onLeaf(pivot, barGeo, iron, 0.47 + bx, 0.8, z);
+      }
+      // Одвірок — не обертається разом із дверима
+      const fr = lam(tint(base, 0.6));
+      for (const jx of [-0.5, 0.5]) { const j = new THREE.Mesh(jambGeo, fr); j.position.set(jx, 0.52, 0); j.castShadow = true; root.add(j); }
+      const li = new THREE.Mesh(lintelGeo, fr); li.position.set(0, 1.02, 0); li.castShadow = true; root.add(li);
+      const k = onLeaf(pivot, studGeo, knob, 0.8, 0.47, 0.06);
+      k.visible = false;
       // Окуття й замок (видно, поки двері замкнені)
       const lock = new THREE.Group();
       for (const by of [0.22, 0.78]) { const b = new THREE.Mesh(bandGeo, dark); b.position.y = by; lock.add(b); }
@@ -276,7 +326,6 @@ export class Board {
       root.userData.cell = { x, y, w: 1, h: 1 };
       this.group.add(root);
       this.propObjects.push(root);
-      this.doorPick.push(leaf);
       this.doorObjs.set(idx, { root, pivot, lock, x, y, open: 0, target: 0 });
     }
     this.setDoorState(this.doorState || {}, map.locks || {});

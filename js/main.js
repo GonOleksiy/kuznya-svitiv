@@ -14,7 +14,7 @@ import { rollFormula, describeRoll } from './dice.js';
 import * as store from './storage.js';
 import { ART_AIS, ART_STYLES, getArtStyle, setArtStyle, paintCharacter, smartCutout, recutDataURL } from './art.js';
 import { libAll, libPut, libDelete, mapsList, mapGet, mapPut, mapDelete, sheetsAll, sheetPut, sheetDelete } from './library.js';
-import { openBuilder, sheetSummary, sheetToToken, computeSheet } from './charbuild.js';
+import { openBuilder, builderPortrait, sheetSummary, sheetToToken, computeSheet } from './charbuild.js';
 import { SRD_CREDIT, AB } from './srd.js';
 import { SPELLS, SPELL, DMG_TYPES } from './spells.js';
 import { SpellFX, inShape } from './spellfx.js';
@@ -1088,7 +1088,7 @@ async function runPaintJob(job) {
   paintStatus();
   let msg = '', cls = '';
   try {
-    const onStatus = (st) => { me.text = `${job.icon || '🎨'} ${job.label}: ${st}`; paintStatus(); };
+    const onStatus = (st) => { me.text = `${job.icon || '🎨'} ${job.label}: ${st}`; paintStatus(); job.status?.(`${job.icon || '🎨'} ${st}`); };
     if (job.run) {
       await job.done(await job.run(onStatus));
       msg = `✔ ${job.label} — фон вирізано`;
@@ -3564,7 +3564,23 @@ function builderOpts() {
     },
     place: (s) => placeHero(s),
     placeLabel: net.role === 'client' ? '📨 Надіслати майстру' : '🗺️ На карту',
-    paint: async (info, status) => (await paintCharacter(info, status)).dataURL,
+    // Портрет героя малюється в загальній черзі (плашка над картою) і зберігається в аркуш навіть після закриття вікна
+    paint: (id, info) => queuePaint({
+      label: info.label || 'Портрет', info, icon: '🖼️',
+      status: (st) => builderPortrait(id, null, st),
+      done: async (url) => {
+        const open = builderPortrait(id, url);
+        let s = null;
+        try { s = (await sheetsAll()).find((x) => x.id === id); } catch { /* немає бази */ }
+        if (s) {
+          s.portrait = url;
+          await sheetPut(s);
+          syncSheetTokens(s);
+          reloadHeroes();
+          if (!open) toast(`🖼️ Портрет «${s.name || 'Герой'}» готовий і збережений`);
+        } else if (!open) toast('Портрет готовий, але героя так і не зберегли — він загубився', true);
+      },
+    }),
     imageFile: imageFileToFigure,
     roll: (f, label, name) => doRoll(f, name || 'Герой', label),
   };

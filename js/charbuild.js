@@ -767,15 +767,11 @@ async function onClick(e) {
   if (act === 'spcls') { ui.spellCls = +a.dataset.i; return renderStep(); }
   if (act === 'portrait-clear') { s.portrait = null; return changed(); }
   if (act === 'paint') {
-    const status = (t) => { const el = document.getElementById('cb-paint-status'); if (el) el.textContent = t; };
-    a.disabled = true;
-    try {
-      s.portrait = await ui.opts.paint({ name: `${s.name} ${computeSheet(s).S.name} ${computeSheet(s).C.name}`, desc: s.desc || `${computeSheet(s).S.name} ${computeSheet(s).C.name}`, kind: 'hero' }, status);
-      status('Готово ✨');
-      changed();
-    } catch (err) {
-      status(`Не вдалося: ${err.message}`);
-    } finally { a.disabled = false; }
+    // Малювання йде в загальній черзі: вікно можна закрити — портрет сам допишеться в збереженого героя
+    const d = computeSheet(s);
+    ui.opts.paint(s.id, { name: `${s.name} ${d.S.name} ${d.C.name}`, desc: s.desc || `${d.S.name} ${d.C.name}`, kind: 'hero', label: s.name || d.C.name });
+    const el = document.getElementById('cb-paint-status');
+    if (el) el.textContent = '🎨 Малюю… Можна зберегти й закрити — портрет додасться сам, щойно буде готовий.';
     return;
   }
   if (act === 'save') return finish(true);
@@ -800,6 +796,15 @@ async function finish(doSave) {
 }
 
 // Відкрити конструктор. opts: { save(sheet), place(sheet), paint(info, status) → dataURL, imageFile(file) → dataURL, roll(formula, label), canPlace, placeLabel }
+// Готовий портрет: якщо цей герой зараз відкритий у конструкторі — показати одразу
+export function builderPortrait(id, url, status = '') {
+  if (!ui || ui.root.classList.contains('hidden') || ui.sheet?.id !== id) return false;
+  if (url) { ui.sheet.portrait = url; changed(); }
+  const el = document.getElementById('cb-paint-status');
+  if (el) el.textContent = status || (url ? 'Готово ✨' : '');
+  return true;
+}
+
 export function openBuilder(sheet, opts = {}) {
   if (!ui) {
     const root = document.createElement('div');
