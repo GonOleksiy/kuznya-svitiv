@@ -247,7 +247,7 @@ function drawCell(ctx, at, x, y, s, pal, theme, r) {
 }
 
 function drawContactShadow(ctx, p, s) {
-  const W = (p.w || 1) * s, H = (p.h || 1) * s;
+  const W = (p.w || 1) * (p.k || 1) * s, H = (p.h || 1) * (p.k || 1) * s;
   const cx = p.x * s + W / 2, cy = p.y * s + H / 2;
   const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(W, H) * 0.55);
   g.addColorStop(0, 'rgba(0,0,0,0.35)');
@@ -257,7 +257,7 @@ function drawContactShadow(ctx, p, s) {
 }
 
 function drawProp(ctx, p, s, r, pal) {
-  const X = p.x * s, Y = p.y * s, W = (p.w || 1) * s, H = (p.h || 1) * s;
+  const X = p.x * s, Y = p.y * s, W = (p.w || 1) * (p.k || 1) * s, H = (p.h || 1) * (p.k || 1) * s;
   const cx = X + W / 2, cy = Y + H / 2;
   const lw = Math.max(1, s * 0.05);
   const shadowOn = () => { ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = s * 0.12; ctx.shadowOffsetX = s * 0.05; ctx.shadowOffsetY = s * 0.07; };

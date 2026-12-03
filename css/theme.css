@@ -222,7 +222,7 @@ button.primary .gi { filter: drop-shadow(0 1px 0 #fff6); }
 .gi-heart-beats path, .gi-blood path, .gi-spiky-explosion path, .gi-fire path, .gi-hazard-sign path,
 .gi-cross-mark path, .gi-trash-can path { fill: url(#gi-blood); }
 .gi-skull-crossed-bones path, .gi-tombstone path, .gi-ghost path, .gi-snowflake-1 path, .gi-moon path,
-.gi-fog path, .gi-padlock path, .gi-robot-golem path { fill: url(#gi-silver); }
+.gi-padlock path, .gi-robot-golem path { fill: url(#gi-silver); }
 .gi-check-mark path, .gi-heart-plus path, .gi-health-normal path, .gi-oak-leaf path, .gi-pine-tree path { fill: url(#gi-green); }
 .gi-arrow-up g path, .gi-plain-arrow path, .gi-arrow-right g path { fill: url(#gi-gold); }
 /* Іконка-шестерня тихо обертається при наведенні */
@@ -602,6 +602,8 @@ body.rev-mode #loc-pop img { filter: saturate(.87) hue-rotate(-245deg); }
 .mv-tools button { margin: 0; flex: 1; padding: 5px 4px; font-size: 12.5px; }
 .mv-tools button small { opacity: .6; font-size: 10px; }
 .mv-tools button.on { background: linear-gradient(180deg, var(--tab-hi, #7a5a2a), var(--tab-lo, #3a2a14)); color: #fff6dc; border-color: var(--tab); }
+.mv-cells { align-items: center; }
+.mv-cells-l { font-size: 12px; opacity: .8; margin-right: 2px; white-space: nowrap; }
 /* 🪽 висота польоту фігурки */
 .ti-alt { display: inline-flex !important; flex-direction: row !important; align-items: center; gap: 2px; margin: 0 0 0 4px; font-size: 12px; }
 .ti-alt input { width: 46px !important; padding: 2px 3px; }
@@ -676,3 +678,144 @@ body.rev-mode #loc-pop img { filter: saturate(.87) hue-rotate(-245deg); }
 #init-list li:hover .init-mv { display: inline-flex; }
 #init-list .init-mv button { margin: 0; padding: 0 5px; font-size: 10px; line-height: 16px; min-width: 0; }
 @media (max-width: 760px) { .rk-quad, .rk-derived { grid-template-columns: 1fr; } .rk-stats { grid-template-columns: repeat(3, 1fr); } .rk-row .rk-tools { display: inline-flex; position: static; transform: none; box-shadow: none; } }
+
+/* 🎨 У списках вибору (матеріал, місцевість, тема…) іконки мають свій колір за змістом: вода блакитна, трава зелена,
+   камінь сірий, дерево бронзове, вогонь помаранчевий. Кнопки лишаються золотими, як усе інше. */
+.isel-label svg.gi.gi-waves path, .isel-label svg.gi.gi-waves g, .isel-opt svg.gi.gi-waves path, .isel-opt svg.gi.gi-waves g,
+.isel-label svg.gi.gi-water-drop path, .isel-label svg.gi.gi-water-drop g, .isel-opt svg.gi.gi-water-drop path, .isel-opt svg.gi.gi-water-drop g,
+.isel-label svg.gi.gi-raining path, .isel-label svg.gi.gi-raining g, .isel-opt svg.gi.gi-raining path, .isel-opt svg.gi.gi-raining g,
+.isel-label svg.gi.gi-snowing path, .isel-label svg.gi.gi-snowing g, .isel-opt svg.gi.gi-snowing path, .isel-opt svg.gi.gi-snowing g,
+.isel-label svg.gi.gi-snowflake-1 path, .isel-label svg.gi.gi-snowflake-1 g, .isel-opt svg.gi.gi-snowflake-1 path, .isel-opt svg.gi.gi-snowflake-1 g,
+.isel-label svg.gi.gi-anchor path, .isel-label svg.gi.gi-anchor g, .isel-opt svg.gi.gi-anchor path, .isel-opt svg.gi.gi-anchor g,
+.isel-label svg.gi.gi-lightning-storm path, .isel-label svg.gi.gi-lightning-storm g, .isel-opt svg.gi.gi-lightning-storm path, .isel-opt svg.gi.gi-lightning-storm g { fill: url(#gi-azure); }
+.isel-label svg.gi.gi-fog path, .isel-label svg.gi.gi-fog g, .isel-opt svg.gi.gi-fog path, .isel-opt svg.gi.gi-fog g,
+.isel-label svg.gi.gi-windy-stripes path, .isel-label svg.gi.gi-windy-stripes g, .isel-opt svg.gi.gi-windy-stripes path, .isel-opt svg.gi.gi-windy-stripes g,
+.isel-label svg.gi.gi-moon path, .isel-label svg.gi.gi-moon g, .isel-opt svg.gi.gi-moon path, .isel-opt svg.gi.gi-moon g { fill: url(#gi-silver); }
+.isel-label svg.gi.gi-stone-block path, .isel-label svg.gi.gi-stone-block g, .isel-opt svg.gi.gi-stone-block path, .isel-opt svg.gi.gi-stone-block g,
+.isel-label svg.gi.gi-mountains path, .isel-label svg.gi.gi-mountains g, .isel-opt svg.gi.gi-mountains path, .isel-opt svg.gi.gi-mountains g,
+.isel-label svg.gi.gi-broken-wall path, .isel-label svg.gi.gi-broken-wall g, .isel-opt svg.gi.gi-broken-wall path, .isel-opt svg.gi.gi-broken-wall g,
+.isel-label svg.gi.gi-stone-bust path, .isel-label svg.gi.gi-stone-bust g, .isel-opt svg.gi.gi-stone-bust path, .isel-opt svg.gi.gi-stone-bust g,
+.isel-label svg.gi.gi-castle path, .isel-label svg.gi.gi-castle g, .isel-opt svg.gi.gi-castle path, .isel-opt svg.gi.gi-castle g,
+.isel-label svg.gi.gi-greek-temple path, .isel-label svg.gi.gi-greek-temple g, .isel-opt svg.gi.gi-greek-temple path, .isel-opt svg.gi.gi-greek-temple g,
+.isel-label svg.gi.gi-stairs path, .isel-label svg.gi.gi-stairs g, .isel-opt svg.gi.gi-stairs path, .isel-opt svg.gi.gi-stairs g,
+.isel-label svg.gi.gi-pagoda path, .isel-label svg.gi.gi-pagoda g, .isel-opt svg.gi.gi-pagoda path, .isel-opt svg.gi.gi-pagoda g { fill: url(#gi-stone); }
+.isel-label svg.gi.gi-brick-wall path, .isel-label svg.gi.gi-brick-wall g, .isel-opt svg.gi.gi-brick-wall path, .isel-opt svg.gi.gi-brick-wall g,
+.isel-label svg.gi.gi-anvil-impact path, .isel-label svg.gi.gi-anvil-impact g, .isel-opt svg.gi.gi-anvil-impact path, .isel-opt svg.gi.gi-anvil-impact g { fill: url(#gi-rust); }
+.isel-label svg.gi.gi-door path, .isel-label svg.gi.gi-door g, .isel-opt svg.gi.gi-door path, .isel-opt svg.gi.gi-door g,
+.isel-label svg.gi.gi-wooden-chair path, .isel-label svg.gi.gi-wooden-chair g, .isel-opt svg.gi.gi-wooden-chair path, .isel-opt svg.gi.gi-wooden-chair g,
+.isel-label svg.gi.gi-wooden-crate path, .isel-label svg.gi.gi-wooden-crate g, .isel-opt svg.gi.gi-wooden-crate path, .isel-opt svg.gi.gi-wooden-crate g,
+.isel-label svg.gi.gi-full-wood-bucket path, .isel-label svg.gi.gi-full-wood-bucket g, .isel-opt svg.gi.gi-full-wood-bucket path, .isel-opt svg.gi.gi-full-wood-bucket g,
+.isel-label svg.gi.gi-bed path, .isel-label svg.gi.gi-bed g, .isel-opt svg.gi.gi-bed path, .isel-opt svg.gi.gi-bed g,
+.isel-label svg.gi.gi-knapsack path, .isel-label svg.gi.gi-knapsack g, .isel-opt svg.gi.gi-knapsack path, .isel-opt svg.gi.gi-knapsack g,
+.isel-label svg.gi.gi-horse-head path, .isel-label svg.gi.gi-horse-head g, .isel-opt svg.gi.gi-horse-head path, .isel-opt svg.gi.gi-horse-head g,
+.isel-label svg.gi.gi-walking-boot path, .isel-label svg.gi.gi-walking-boot g, .isel-opt svg.gi.gi-walking-boot path, .isel-opt svg.gi.gi-walking-boot g,
+.isel-label svg.gi.gi-road path, .isel-label svg.gi.gi-road g, .isel-opt svg.gi.gi-road path, .isel-opt svg.gi.gi-road g,
+.isel-label svg.gi.gi-house path, .isel-label svg.gi.gi-house g, .isel-opt svg.gi.gi-house path, .isel-opt svg.gi.gi-house g,
+.isel-label svg.gi.gi-village path, .isel-label svg.gi.gi-village g, .isel-opt svg.gi.gi-village path, .isel-opt svg.gi.gi-village g,
+.isel-label svg.gi.gi-camping-tent path, .isel-label svg.gi.gi-camping-tent g, .isel-opt svg.gi.gi-camping-tent path, .isel-opt svg.gi.gi-camping-tent g,
+.isel-label svg.gi.gi-beer-stein path, .isel-label svg.gi.gi-beer-stein g, .isel-opt svg.gi.gi-beer-stein path, .isel-opt svg.gi.gi-beer-stein g,
+.isel-label svg.gi.gi-bread path, .isel-label svg.gi.gi-bread g, .isel-opt svg.gi.gi-bread path, .isel-opt svg.gi.gi-bread g,
+.isel-label svg.gi.gi-ham-shank path, .isel-label svg.gi.gi-ham-shank g, .isel-opt svg.gi.gi-ham-shank path, .isel-opt svg.gi.gi-ham-shank g { fill: url(#gi-bronze); }
+.isel-label svg.gi.gi-sand-castle path, .isel-label svg.gi.gi-sand-castle g, .isel-opt svg.gi.gi-sand-castle path, .isel-opt svg.gi.gi-sand-castle g,
+.isel-label svg.gi.gi-sun path, .isel-label svg.gi.gi-sun g, .isel-opt svg.gi.gi-sun path, .isel-opt svg.gi.gi-sun g,
+.isel-label svg.gi.gi-sunrise path, .isel-label svg.gi.gi-sunrise g, .isel-opt svg.gi.gi-sunrise path, .isel-opt svg.gi.gi-sunrise g,
+.isel-label svg.gi.gi-sunset path, .isel-label svg.gi.gi-sunset g, .isel-opt svg.gi.gi-sunset path, .isel-opt svg.gi.gi-sunset g,
+.isel-label svg.gi.gi-sun-cloud path, .isel-label svg.gi.gi-sun-cloud g, .isel-opt svg.gi.gi-sun-cloud path, .isel-opt svg.gi.gi-sun-cloud g,
+.isel-label svg.gi.gi-lightning-helix path, .isel-label svg.gi.gi-lightning-helix g, .isel-opt svg.gi.gi-lightning-helix path, .isel-opt svg.gi.gi-lightning-helix g,
+.isel-label svg.gi.gi-desert path, .isel-label svg.gi.gi-desert g, .isel-opt svg.gi.gi-desert path, .isel-opt svg.gi.gi-desert g,
+.isel-label svg.gi.gi-wheat path, .isel-label svg.gi.gi-wheat g, .isel-opt svg.gi.gi-wheat path, .isel-opt svg.gi.gi-wheat g,
+.isel-label svg.gi.gi-coins path, .isel-label svg.gi.gi-coins g, .isel-opt svg.gi.gi-coins path, .isel-opt svg.gi.gi-coins g,
+.isel-label svg.gi.gi-crown path, .isel-label svg.gi.gi-crown g, .isel-opt svg.gi.gi-crown path, .isel-opt svg.gi.gi-crown g,
+.isel-label svg.gi.gi-trophy-cup path, .isel-label svg.gi.gi-trophy-cup g, .isel-opt svg.gi.gi-trophy-cup path, .isel-opt svg.gi.gi-trophy-cup g { fill: url(#gi-sun); }
+.isel-label svg.gi.gi-oak-leaf path, .isel-label svg.gi.gi-oak-leaf g, .isel-opt svg.gi.gi-oak-leaf path, .isel-opt svg.gi.gi-oak-leaf g,
+.isel-label svg.gi.gi-pine-tree path, .isel-label svg.gi.gi-pine-tree g, .isel-opt svg.gi.gi-pine-tree path, .isel-opt svg.gi.gi-pine-tree g,
+.isel-label svg.gi.gi-frog path, .isel-label svg.gi.gi-frog g, .isel-opt svg.gi.gi-frog path, .isel-opt svg.gi.gi-frog g,
+.isel-label svg.gi.gi-turtle path, .isel-label svg.gi.gi-turtle g, .isel-opt svg.gi.gi-turtle path, .isel-opt svg.gi.gi-turtle g,
+.isel-label svg.gi.gi-bow-arrow path, .isel-label svg.gi.gi-bow-arrow g, .isel-opt svg.gi.gi-bow-arrow path, .isel-opt svg.gi.gi-bow-arrow g { fill: url(#gi-forest); }
+.isel-label svg.gi.gi-fire path, .isel-label svg.gi.gi-fire g, .isel-opt svg.gi.gi-fire path, .isel-opt svg.gi.gi-fire g,
+.isel-label svg.gi.gi-candle-light path, .isel-label svg.gi.gi-candle-light g, .isel-opt svg.gi.gi-candle-light path, .isel-opt svg.gi.gi-candle-light g { fill: url(#gi-ember); }
+.isel-label svg.gi.gi-round-bottom-flask path, .isel-label svg.gi.gi-round-bottom-flask g, .isel-opt svg.gi.gi-round-bottom-flask path, .isel-opt svg.gi.gi-round-bottom-flask g { fill: url(#gi-teal); }
+.isel-label svg.gi.gi-magic-portal path, .isel-label svg.gi.gi-magic-portal g, .isel-opt svg.gi.gi-magic-portal path, .isel-opt svg.gi.gi-magic-portal g,
+.isel-label svg.gi.gi-imp-laugh path, .isel-label svg.gi.gi-imp-laugh g, .isel-opt svg.gi.gi-imp-laugh path, .isel-opt svg.gi.gi-imp-laugh g,
+.isel-label svg.gi.gi-vampire-dracula path, .isel-label svg.gi.gi-vampire-dracula g, .isel-opt svg.gi.gi-vampire-dracula path, .isel-opt svg.gi.gi-vampire-dracula g { fill: url(#gi-fel); }
+.isel-label svg.gi.gi-shield path, .isel-label svg.gi.gi-shield g, .isel-opt svg.gi.gi-shield path, .isel-opt svg.gi.gi-shield g,
+.isel-label svg.gi.gi-crossed-swords path, .isel-label svg.gi.gi-crossed-swords g, .isel-opt svg.gi.gi-crossed-swords path, .isel-opt svg.gi.gi-crossed-swords g,
+.isel-label svg.gi.gi-broadsword path, .isel-label svg.gi.gi-broadsword g, .isel-opt svg.gi.gi-broadsword path, .isel-opt svg.gi.gi-broadsword g,
+.isel-label svg.gi.gi-battle-axe path, .isel-label svg.gi.gi-battle-axe g, .isel-opt svg.gi.gi-battle-axe path, .isel-opt svg.gi.gi-battle-axe g,
+.isel-label svg.gi.gi-scissors path, .isel-label svg.gi.gi-scissors g, .isel-opt svg.gi.gi-scissors path, .isel-opt svg.gi.gi-scissors g { fill: url(#gi-steel); }
+.isel-label svg.gi.gi-hole path, .isel-label svg.gi.gi-hole g, .isel-opt svg.gi.gi-hole path, .isel-opt svg.gi.gi-hole g,
+.isel-label svg.gi.gi-bat path, .isel-label svg.gi.gi-bat g, .isel-opt svg.gi.gi-bat path, .isel-opt svg.gi.gi-bat g,
+.isel-label svg.gi.gi-hanging-spider path, .isel-label svg.gi.gi-hanging-spider g, .isel-opt svg.gi.gi-hanging-spider path, .isel-opt svg.gi.gi-hanging-spider g { fill: url(#gi-shadow); }
+.isel-label svg.gi[data-e="🟫"] path, .isel-opt svg.gi[data-e="🟫"] path { fill: url(#gi-bronze); }
+.isel-label svg.gi[data-e="⬛"] path, .isel-opt svg.gi[data-e="⬛"] path { fill: url(#gi-shadow); }
+/* Туман війни в заголовку — білий */
+.panel > h2 svg.gi.gi-fog path, .panel > h2 svg.gi.gi-fog g { fill: url(#gi-silver); }
+/* У Реверсі ці кольори не крутяться у фіолет */
+body.rev-mode .isel-label svg.gi-waves, body.rev-mode .isel-opt svg.gi-waves,
+body.rev-mode .isel-label svg.gi-water-drop, body.rev-mode .isel-opt svg.gi-water-drop,
+body.rev-mode .isel-label svg.gi-raining, body.rev-mode .isel-opt svg.gi-raining,
+body.rev-mode .isel-label svg.gi-snowing, body.rev-mode .isel-opt svg.gi-snowing,
+body.rev-mode .isel-label svg.gi-snowflake-1, body.rev-mode .isel-opt svg.gi-snowflake-1,
+body.rev-mode .isel-label svg.gi-anchor, body.rev-mode .isel-opt svg.gi-anchor,
+body.rev-mode .isel-label svg.gi-lightning-storm, body.rev-mode .isel-opt svg.gi-lightning-storm,
+body.rev-mode .isel-label svg.gi-fog, body.rev-mode .isel-opt svg.gi-fog,
+body.rev-mode .isel-label svg.gi-windy-stripes, body.rev-mode .isel-opt svg.gi-windy-stripes,
+body.rev-mode .isel-label svg.gi-moon, body.rev-mode .isel-opt svg.gi-moon,
+body.rev-mode .isel-label svg.gi-stone-block, body.rev-mode .isel-opt svg.gi-stone-block,
+body.rev-mode .isel-label svg.gi-mountains, body.rev-mode .isel-opt svg.gi-mountains,
+body.rev-mode .isel-label svg.gi-broken-wall, body.rev-mode .isel-opt svg.gi-broken-wall,
+body.rev-mode .isel-label svg.gi-stone-bust, body.rev-mode .isel-opt svg.gi-stone-bust,
+body.rev-mode .isel-label svg.gi-castle, body.rev-mode .isel-opt svg.gi-castle,
+body.rev-mode .isel-label svg.gi-greek-temple, body.rev-mode .isel-opt svg.gi-greek-temple,
+body.rev-mode .isel-label svg.gi-stairs, body.rev-mode .isel-opt svg.gi-stairs,
+body.rev-mode .isel-label svg.gi-pagoda, body.rev-mode .isel-opt svg.gi-pagoda,
+body.rev-mode .isel-label svg.gi-brick-wall, body.rev-mode .isel-opt svg.gi-brick-wall,
+body.rev-mode .isel-label svg.gi-anvil-impact, body.rev-mode .isel-opt svg.gi-anvil-impact,
+body.rev-mode .isel-label svg.gi-door, body.rev-mode .isel-opt svg.gi-door,
+body.rev-mode .isel-label svg.gi-wooden-chair, body.rev-mode .isel-opt svg.gi-wooden-chair,
+body.rev-mode .isel-label svg.gi-wooden-crate, body.rev-mode .isel-opt svg.gi-wooden-crate,
+body.rev-mode .isel-label svg.gi-full-wood-bucket, body.rev-mode .isel-opt svg.gi-full-wood-bucket,
+body.rev-mode .isel-label svg.gi-bed, body.rev-mode .isel-opt svg.gi-bed,
+body.rev-mode .isel-label svg.gi-knapsack, body.rev-mode .isel-opt svg.gi-knapsack,
+body.rev-mode .isel-label svg.gi-horse-head, body.rev-mode .isel-opt svg.gi-horse-head,
+body.rev-mode .isel-label svg.gi-walking-boot, body.rev-mode .isel-opt svg.gi-walking-boot,
+body.rev-mode .isel-label svg.gi-road, body.rev-mode .isel-opt svg.gi-road,
+body.rev-mode .isel-label svg.gi-house, body.rev-mode .isel-opt svg.gi-house,
+body.rev-mode .isel-label svg.gi-village, body.rev-mode .isel-opt svg.gi-village,
+body.rev-mode .isel-label svg.gi-camping-tent, body.rev-mode .isel-opt svg.gi-camping-tent,
+body.rev-mode .isel-label svg.gi-beer-stein, body.rev-mode .isel-opt svg.gi-beer-stein,
+body.rev-mode .isel-label svg.gi-bread, body.rev-mode .isel-opt svg.gi-bread,
+body.rev-mode .isel-label svg.gi-ham-shank, body.rev-mode .isel-opt svg.gi-ham-shank,
+body.rev-mode .isel-label svg.gi-sand-castle, body.rev-mode .isel-opt svg.gi-sand-castle,
+body.rev-mode .isel-label svg.gi-sun, body.rev-mode .isel-opt svg.gi-sun,
+body.rev-mode .isel-label svg.gi-sunrise, body.rev-mode .isel-opt svg.gi-sunrise,
+body.rev-mode .isel-label svg.gi-sunset, body.rev-mode .isel-opt svg.gi-sunset,
+body.rev-mode .isel-label svg.gi-sun-cloud, body.rev-mode .isel-opt svg.gi-sun-cloud,
+body.rev-mode .isel-label svg.gi-lightning-helix, body.rev-mode .isel-opt svg.gi-lightning-helix,
+body.rev-mode .isel-label svg.gi-desert, body.rev-mode .isel-opt svg.gi-desert,
+body.rev-mode .isel-label svg.gi-wheat, body.rev-mode .isel-opt svg.gi-wheat,
+body.rev-mode .isel-label svg.gi-coins, body.rev-mode .isel-opt svg.gi-coins,
+body.rev-mode .isel-label svg.gi-crown, body.rev-mode .isel-opt svg.gi-crown,
+body.rev-mode .isel-label svg.gi-trophy-cup, body.rev-mode .isel-opt svg.gi-trophy-cup,
+body.rev-mode .isel-label svg.gi-oak-leaf, body.rev-mode .isel-opt svg.gi-oak-leaf,
+body.rev-mode .isel-label svg.gi-pine-tree, body.rev-mode .isel-opt svg.gi-pine-tree,
+body.rev-mode .isel-label svg.gi-frog, body.rev-mode .isel-opt svg.gi-frog,
+body.rev-mode .isel-label svg.gi-turtle, body.rev-mode .isel-opt svg.gi-turtle,
+body.rev-mode .isel-label svg.gi-bow-arrow, body.rev-mode .isel-opt svg.gi-bow-arrow,
+body.rev-mode .isel-label svg.gi-fire, body.rev-mode .isel-opt svg.gi-fire,
+body.rev-mode .isel-label svg.gi-candle-light, body.rev-mode .isel-opt svg.gi-candle-light,
+body.rev-mode .isel-label svg.gi-round-bottom-flask, body.rev-mode .isel-opt svg.gi-round-bottom-flask,
+body.rev-mode .isel-label svg.gi-magic-portal, body.rev-mode .isel-opt svg.gi-magic-portal,
+body.rev-mode .isel-label svg.gi-imp-laugh, body.rev-mode .isel-opt svg.gi-imp-laugh,
+body.rev-mode .isel-label svg.gi-vampire-dracula, body.rev-mode .isel-opt svg.gi-vampire-dracula,
+body.rev-mode .isel-label svg.gi-shield, body.rev-mode .isel-opt svg.gi-shield,
+body.rev-mode .isel-label svg.gi-crossed-swords, body.rev-mode .isel-opt svg.gi-crossed-swords,
+body.rev-mode .isel-label svg.gi-broadsword, body.rev-mode .isel-opt svg.gi-broadsword,
+body.rev-mode .isel-label svg.gi-battle-axe, body.rev-mode .isel-opt svg.gi-battle-axe,
+body.rev-mode .isel-label svg.gi-scissors, body.rev-mode .isel-opt svg.gi-scissors,
+body.rev-mode .isel-label svg.gi-hole, body.rev-mode .isel-opt svg.gi-hole,
+body.rev-mode .isel-label svg.gi-bat, body.rev-mode .isel-opt svg.gi-bat,
+body.rev-mode .isel-label svg.gi-hanging-spider, body.rev-mode .isel-opt svg.gi-hanging-spider,
+body.rev-mode .isel-label svg.gi[data-e="🟫"], body.rev-mode .isel-opt svg.gi[data-e="🟫"],
+body.rev-mode .isel-label svg.gi[data-e="⬛"], body.rev-mode .isel-opt svg.gi[data-e="⬛"],
+body.rev-mode .panel > h2 svg.gi-fog { filter: saturate(.87) hue-rotate(-245deg); }

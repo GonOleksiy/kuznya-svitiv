@@ -750,6 +750,8 @@ const MODEL_BUILD = {
 export const hasPropModels = () => !!models;
 
 /* ---------------- Побудова для карти ---------------- */
+// У скільки разів предмет збільшено по клітинках (інструмент «Позиція» → 2×2, 3×3, 4×4)
+export const propK = (p) => Math.min(6, Math.max(1, Math.round(+p.k || 1)));
 export function buildProps3D(map, parent, { maxLights = 10 } = {}) {
   const group = new THREE.Group();
   let lights = 0;
@@ -763,7 +765,8 @@ export function buildProps3D(map, parent, { maxLights = 10 } = {}) {
     if (!make) continue;
     const wall = WALL_HUG.has(p.type) ? (FACE_WALL[p.face] || wallDir(p)) : null;
     const o = (models && MODEL_BUILD[p.type]?.(p, map.style || 'classic', map.theme, wall)) || make(p, wall);
-    const w = p.w || 1, h = p.h || 1;
+    const kk = propK(p); // збільшення по клітинках (2×2, 3×3…)
+    const w = (p.w || 1) * kk, h = (p.h || 1) * kk;
     o.position.set(p.x + w / 2 - map.width / 2, 0, p.y + h / 2 - map.height / 2);
     o.userData.cell = { x: p.x, y: p.y, w, h }; // для туману війни
     // Легкий випадковий поворот, щоб усе не стояло "по лінійці" (крім довгих меблів)
@@ -795,11 +798,11 @@ export function buildProps3D(map, parent, { maxLights = 10 } = {}) {
       const base = tops.get(`${Math.floor(p.fx)},${Math.floor(p.fz)}`);
       if (base) { base.updateMatrixWorld(true); o.position.y = new THREE.Box3().setFromObject(base).max.y - 0.005; }
     } else if (!p.on && ['table', 'counter', 'chest', 'crate', 'barrel', 'obj'].includes(p.type)) {
-      const w = p.w || 1, h = p.h || 1;
       for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) tops.set(`${p.x + i},${p.y + j}`, o);
     }
     // Вільне розміщення (інструмент ✋ «Рухати» чи клік на стіл / стіну): точна позиція, висота, поворот по всіх осях, розмір
     o.userData.prop = p;
+    if (kk !== 1) o.scale.multiplyScalar(kk);
     o.userData.baseScale = o.scale.clone();
     if (p.fx != null && p.fz != null) {
       o.position.x = p.fx - map.width / 2;

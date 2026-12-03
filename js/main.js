@@ -2256,6 +2256,7 @@ const TOOL_HINTS = {
   ground: 'Земля: тягни прямокутник — «Пагорб» і «Низина» роблять плавний схил до країв, «Підняти» й «Опустити» — рівну терасу, «Вирівняти» — рівний майданчик. Стіни, предмети й фігурки стають на нову висоту.',
   height: 'Висота: клікни всередині кімнати — її стіни отримають задану висоту. Або протягни по стінах.',
   gen: 'Згенерувати тут: тягни прямокутник від 8×8 — у ньому з\'явиться нова локація обраного типу.',
+  aigen: 'ШІ-пензель: опиши, що має бути (напр. «цвинтар з каплицею»), і тягни прямокутник від 8×8 — ШІ перебудує цю ділянку. Потрібен ключ ШІ (блок «Нова локація» → 🤖 ШІ).',
   stairs: 'Сходи: клікни по клітинці — з\'являться сходи, а на сусідньому поверсі — вихід з них.',
   unprop: 'Прибрати предмети: клікни по предмету або протягни прямокутник — усі предмети в ньому зникнуть, а підлога й стіни лишаться. (Сходи прибирає 🧽 Гумка.)',
   prop: 'Предмет: клікни — став точно туди, куди клікнув: на підлогу, на стіл чи полицю, а стяг, щит чи смолоскип — на стіну. Протягни — заповнити область (паркан, ряд надгробків). Потім ✥ «Позиція» — підсунути, покрутити, змінити розмір.',
@@ -2277,6 +2278,7 @@ function setEditTool(tool) {
   if (!editTool) editPreview.visible = false;
   if (editTool !== 'move' && typeof selectPropObj === 'function') selectPropObj(null, true);
   if (editTool === 'move') showMoveInfo();
+  if (editTool === 'aigen') setTimeout(() => $('#edit-gen-ai').focus(), 0);
 }
 $('#edit-tools').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-tool]');
@@ -2289,7 +2291,7 @@ editPreview.rotation.x = -Math.PI / 2;
 editPreview.renderOrder = 20;
 editPreview.visible = false;
 scene.add(editPreview);
-const TOOL_COLORS = { move: 0x5fd0ff, room: 0xffd54a, paint: 0x5fd0ff, erase: 0xff5a4a, door: 0xc98b2e, height: 0xb48cff, gen: 0x4cc45a, stairs: 0xffffff, resize: 0xff9a2e, reveal: 0x9fe3ff, hide: 0x223366, prop: 0xff7ad9, unprop: 0xff9f43 };
+const TOOL_COLORS = { move: 0x5fd0ff, room: 0xffd54a, paint: 0x5fd0ff, erase: 0xff5a4a, door: 0xc98b2e, height: 0xb48cff, gen: 0x4cc45a, aigen: 0xb06cff, stairs: 0xffffff, resize: 0xff9a2e, reveal: 0x9fe3ff, hide: 0x223366, prop: 0xff7ad9, unprop: 0xff9f43 };
 
 function cellAt(e) {
   setRay(e);
@@ -2329,7 +2331,8 @@ function materializeLevel(i) {
   return mm;
 }
 const outsideOf = (m) => (m.base === 'forest' || m.base === 'tavern' ? T.GRASS : T.VOID);
-const inRect = (p, r) => p.x + (p.w || 1) - 1 >= r.x0 && p.x <= r.x1 && p.y + (p.h || 1) - 1 >= r.y0 && p.y <= r.y1;
+const pW = (p) => (p.w || 1) * (p.k || 1), pH = (p) => (p.h || 1) * (p.k || 1); // місце предмета з урахуванням збільшення
+const inRect = (p, r) => p.x + pW(p) - 1 >= r.x0 && p.x <= r.x1 && p.y + pH(p) - 1 >= r.y0 && p.y <= r.y1;
 // Покліткові масиви карти, крім самих клітинок (обрізаються разом із картою)
 const CELL_ARRAYS = ['heights', 'elev', 'tone', 'win'];
 function setH(m, i, v, keepWin = false) {
@@ -2503,9 +2506,10 @@ async function applyEdit(tool, r) {
       e[i] = Math.round(clamp(v, -4, 8) * 20) / 20;
     });
     if (!e.some((v) => v !== 0)) m.elev = null;
-  } else if (tool === 'gen') {
+  } else if (tool === 'gen' || tool === 'aigen') {
     if (cw < 8 || ch < 8) return toast('Для генерації потрібна область щонайменше 8×8', true);
-    const wish = $('#edit-gen-ai').value.trim(), kind = $('#edit-gen-theme').value;
+    const wish = tool === 'aigen' ? $('#edit-gen-ai').value.trim() : '', kind = $('#edit-gen-theme').value;
+    if (tool === 'aigen' && !wish) { $('#edit-gen-ai').focus(); return toast('Спершу опиши словами, що намалювати', true); }
     let sub, layout = null;
     if (wish) {
       // 🤖 ШІ-пензель: план лише для виділеної ділянки
@@ -2754,6 +2758,7 @@ function selectPropObj(o, silent) {
   if (!o) { gizmo.detach(); gizmoSel = null; if (!silent) showMoveInfo(); return; }
   gizmoSel = { obj: o, ref: o.userData.prop };
   gizmo.attach(o);
+  showCellSize();
   setGizmoMode(gizmo.mode || 'translate');
   showMoveInfo();
 }
@@ -2796,7 +2801,7 @@ function writeObjToProp(o, p, m) {
   const b = o.userData.baseScale || new THREE.Vector3(1, 1, 1);
   const sc = [o.scale.x / b.x, o.scale.y / b.y, o.scale.z / b.z].map((v) => +clamp(v, 0.05, 20).toFixed(3));
   if (sc.some((v) => Math.abs(v - 1) > 0.001)) p.sc = sc; else delete p.sc;
-  const w = p.w || 1, h = p.h || 1;
+  const w = pW(p), h = pH(p);
   p.x = clamp(Math.round(p.fx - w / 2), 0, m.width - w);
   p.y = clamp(Math.round(p.fz - h / 2), 0, m.height - h);
   o.userData.cell = { x: Math.floor(p.fx), y: Math.floor(p.fz), w: 1, h: 1 };
@@ -2834,7 +2839,7 @@ async function moveAction(k) {
       writeObjToProp(o, p, m);
       np = structuredClone(p);
       np.fx = clamp(np.fx + 1, 0.2, m.width - 0.2);
-      np.x = clamp(np.x + 1, 0, m.width - (np.w || 1));
+      np.x = clamp(np.x + 1, 0, m.width - pW(np));
       m.props.push(np);
     }
     pushUndo(before);
@@ -2860,7 +2865,50 @@ function moveKey(e, k) {
 document.querySelector('.mv-tools')?.addEventListener('click', (e) => {
   const b = e.target.closest('[data-mv]');
   if (b) moveAction(b.dataset.mv);
+  const k = e.target.closest('[data-mk]');
+  if (k) setPropCells(+k.dataset.mk);
 });
+// Підсвітити поточне збільшення вибраного предмета
+function showCellSize() {
+  const k = gizmoSel ? Math.max(1, Math.round(+gizmoSel.ref?.k || 1)) : 0;
+  document.querySelectorAll('[data-mk]').forEach((b) => b.classList.toggle('on', +b.dataset.mk === k));
+}
+// ⤢ Збільшити предмет по клітинках: 1×1 → 2×2, 3×3, 4×4 (центр лишається на місці, поворот і власний розмір — теж)
+async function setPropCells(k) {
+  if (!gizmoSel) return toast('Спершу клікни по предмету', true);
+  state.levels[viewLevel].map = state.map;
+  const before = editSnap();
+  const m = materializeLevel(viewLevel);
+  if (!m) return;
+  const p = findProp(m, gizmoSel.ref);
+  if (!p) return;
+  const old = Math.max(1, Math.round(+p.k || 1));
+  if (old === k) return;
+  const bw = p.w || 1, bh = p.h || 1;
+  if (bw * k > m.width || bh * k > m.height) return toast('Карта замала для такого розміру', true);
+  const cx = p.fx ?? p.x + (bw * old) / 2, cz = p.fz ?? p.y + (bh * old) / 2; // центр предмета
+  if (k === 1) delete p.k; else p.k = k;
+  // Найближче до центру місце, де предмет не залазить у стіни
+  const W = bw * k, H = bh * k;
+  const solid = (x, y) => m.cells[y * m.width + x] === T.WALL || m.cells[y * m.width + x] === T.VOID;
+  const clear = (x0, y0) => { for (let y = y0; y < y0 + H; y++) for (let x = x0; x < x0 + W; x++) if (solid(x, y)) return false; return true; };
+  let best = null;
+  for (let y0 = Math.max(0, Math.floor(cz) - H); y0 <= Math.min(m.height - H, Math.ceil(cz)); y0++) {
+    for (let x0 = Math.max(0, Math.floor(cx) - W); x0 <= Math.min(m.width - W, Math.ceil(cx)); x0++) {
+      const dd = Math.hypot(x0 + W / 2 - cx, y0 + H / 2 - cz);
+      if (clear(x0, y0) && (!best || dd < best.dd)) best = { x0, y0, dd };
+    }
+  }
+  p.x = best ? best.x0 : clamp(Math.round(cx - W / 2), 0, m.width - W);
+  p.y = best ? best.y0 : clamp(Math.round(cz - H / 2), 0, m.height - H);
+  if (p.fx != null) { p.fx = +(p.x + W / 2).toFixed(3); p.fz = +(p.y + H / 2).toFixed(3); }
+  pushUndo(before);
+  await buildMap(false);
+  const no = (board.propObjects || []).find((x) => x.userData.prop === p);
+  if (no) selectPropObj(no); else selectPropObj(null);
+  fogRev++;
+  save();
+}
 $('#mv-snap')?.addEventListener('change', () => setGizmoMode(gizmo.mode));
 
 function placeStairs(m, x, y, dir) {
