@@ -553,7 +553,15 @@ body.travel-on #cam-bar [data-view], body.travel-on #cam-bar [data-rot] { displa
 .gi-sunset path, .gi-sunrise path { fill: url(#gi-ember); }
 
 /* 🌀 «Реверс»: увесь інтерфейс у фіолетовому (карта й портрети — без змін) */
-body.rev-mode { --g0: #f4e2ff; --g1: #c99bf5; --g2: #8a4fd0; --g3: #3e1a6e; --accent: #c49af0; --gold: #a46ee0; --gold-hi: #ecd8ff; --gold-lo: #5a2e8e; }
+/* Фіолетовий Реверс: панелі фарбує фільтр hue-rotate (золото → фіолет). Тому кольори лишаються «золотими» (інакше фільтр
+   крутить уже фіолетові ще раз — і виходить зелень), а різнокольорові вкладки в Реверсі стають відтінками бурштину → фіолету. */
+body.rev-mode[data-tab], body.rev-mode #tabs button[data-tab] { --tab: #d9a441; --tab-hi: #f8e0a0; --tab-lo: #8a5f22; }
+body.rev-mode #tabs button[data-tab="map"], body.rev-mode[data-tab="map"] { --tab: #cf9440; --tab-hi: #f6d9a0; --tab-lo: #7e521c; }
+body.rev-mode #tabs button[data-tab="city"], body.rev-mode[data-tab="city"] { --tab: #ddb052; --tab-hi: #fbe6b0; --tab-lo: #8c6626; }
+body.rev-mode #tabs button[data-tab="heroes"], body.rev-mode[data-tab="heroes"] { --tab: #d07a3e; --tab-hi: #f7caa4; --tab-lo: #7a3c16; }
+body.rev-mode #tabs button[data-tab="lib"], body.rev-mode[data-tab="lib"] { --tab: #c8a050; --tab-hi: #f2dca8; --tab-lo: #75581e; }
+body.rev-mode #tabs button[data-tab="fight"], body.rev-mode[data-tab="fight"] { --tab: #d8683a; --tab-hi: #f9bfa2; --tab-lo: #7a2a12; }
+body.rev-mode #tabs button[data-tab="scene"], body.rev-mode[data-tab="scene"] { --tab: #e2bc62; --tab-hi: #fcebc0; --tab-lo: #8e6a2a; }
 body.rev-mode #sidebar, body.rev-mode #cam-bar, body.rev-mode #music-pop, body.rev-mode #levels-bar, body.rev-mode #dice-panel,
 body.rev-mode #hint, body.rev-mode #toast, body.rev-mode #roll-toast, body.rev-mode #cb-modal, body.rev-mode #rv-panel,
 body.rev-mode .isel-menu, body.rev-mode #travel { filter: hue-rotate(245deg) saturate(1.15); }
