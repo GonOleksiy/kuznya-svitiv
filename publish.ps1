@@ -5,6 +5,10 @@ param([string]$Message = "Оновлення")
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
+# Палітра «Реверсу» генерується зі style.css і theme.css — перебудовуємо, щоб нові стилі теж мали свої кольори
+python -I tools/make_rev_theme.py
+if ($LASTEXITCODE -ne 0) { throw 'Не вдалося згенерувати css/rev.css' }
+
 $v = Get-Date -Format 'yyyyMMddHHmm'
 $html = [IO.File]::ReadAllText("$PSScriptRoot\index.html", [Text.Encoding]::UTF8)
 $html = [regex]::Replace($html, '\?v=\d+', "?v=$v")

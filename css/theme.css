@@ -571,25 +571,7 @@ body.travel-on #cam-bar [data-view], body.travel-on #cam-bar [data-rot] { displa
 .gi-position-marker path, .gi-circle path, .gi-broken-wall path { fill: url(#gi-crimson); }
 .gi-sunset path, .gi-sunrise path { fill: url(#gi-ember); }
 
-/* 🌀 «Реверс»: увесь інтерфейс у фіолетовому (карта й портрети — без змін) */
-/* Фіолетовий Реверс: панелі фарбує фільтр hue-rotate (золото → фіолет). Тому кольори лишаються «золотими» (інакше фільтр
-   крутить уже фіолетові ще раз — і виходить зелень), а різнокольорові вкладки в Реверсі стають відтінками бурштину → фіолету. */
-body.rev-mode[data-tab], body.rev-mode #tabs button[data-tab] { --tab: #d9a441; --tab-hi: #f8e0a0; --tab-lo: #8a5f22; }
-body.rev-mode #tabs button[data-tab="map"], body.rev-mode[data-tab="map"] { --tab: #cf9440; --tab-hi: #f6d9a0; --tab-lo: #7e521c; }
-body.rev-mode #tabs button[data-tab="city"], body.rev-mode[data-tab="city"] { --tab: #ddb052; --tab-hi: #fbe6b0; --tab-lo: #8c6626; }
-body.rev-mode #tabs button[data-tab="heroes"], body.rev-mode[data-tab="heroes"] { --tab: #d07a3e; --tab-hi: #f7caa4; --tab-lo: #7a3c16; }
-body.rev-mode #tabs button[data-tab="lib"], body.rev-mode[data-tab="lib"] { --tab: #c8a050; --tab-hi: #f2dca8; --tab-lo: #75581e; }
-body.rev-mode #tabs button[data-tab="fight"], body.rev-mode[data-tab="fight"] { --tab: #d8683a; --tab-hi: #f9bfa2; --tab-lo: #7a2a12; }
-body.rev-mode #tabs button[data-tab="scene"], body.rev-mode[data-tab="scene"] { --tab: #e2bc62; --tab-hi: #fcebc0; --tab-lo: #8e6a2a; }
-body.rev-mode #sidebar, body.rev-mode #cam-bar, body.rev-mode #music-pop, body.rev-mode #levels-bar, body.rev-mode #dice-panel,
-body.rev-mode #hint, body.rev-mode #toast, body.rev-mode #roll-toast, body.rev-mode #cb-modal, body.rev-mode #rb-modal, body.rev-mode #rv-panel,
-body.rev-mode .isel-menu, body.rev-mode #travel { filter: hue-rotate(245deg) saturate(.82) brightness(.97); }
-body.rev-mode #sidebar img, body.rev-mode #sidebar canvas, body.rev-mode #cb-modal img, body.rev-mode #cb-modal canvas, body.rev-mode #rb-modal img,
-body.rev-mode #travel canvas, body.rev-mode #travel img { filter: saturate(1.2) hue-rotate(-245deg); }
-/* Реверс: фон фіолетовий, а значки лишаються своїх кольорів (золото, стихії) — щоб не все було однотонним */
-body.rev-mode #sidebar .gi, body.rev-mode #cam-bar .gi, body.rev-mode #cb-modal .gi, body.rev-mode #rb-modal .gi, body.rev-mode #rv-panel .gi,
-body.rev-mode #music-pop .gi, body.rev-mode #dice-panel .gi, body.rev-mode #travel .gi, body.rev-mode #toast .gi, body.rev-mode .isel-menu .gi { filter: hue-rotate(-245deg) saturate(1.2); }
-body.rev-mode #sidebar::before { box-shadow: inset 0 0 40px #8a4fd040; }
+/* 🌀 «Реверс»: своя палітра — css/rev.css (генерує tools/make_rev_theme.py) */
 
 /* Список фігурок: кнопки — окремим рядком унизу, щоб хітам вистачало місця */
 .token-item { flex-wrap: wrap; }
@@ -615,8 +597,6 @@ body.rev-mode #sidebar::before { box-shadow: inset 0 0 40px #8a4fd040; }
 #loc-pop .lp-acts { display: flex; gap: 4px; }
 #loc-pop .lp-acts button { margin: 0; flex: 1; }
 #loc-pop .lp-acts [data-lp="world"] { flex: none; }
-body.rev-mode #loc-bar, body.rev-mode #spell-panel { filter: hue-rotate(245deg) saturate(1.15); }
-body.rev-mode #loc-pop img { filter: saturate(.87) hue-rotate(-245deg); }
 @media (max-width: 760px) { #loc-bar { top: 50px; right: 6px; } }
 
 /* ✋ Рухати предмети */
@@ -773,87 +753,19 @@ body.rev-mode #loc-pop img { filter: saturate(.87) hue-rotate(-245deg); }
 .isel-label svg.gi.gi-hanging-spider path, .isel-label svg.gi.gi-hanging-spider g, .isel-opt svg.gi.gi-hanging-spider path, .isel-opt svg.gi.gi-hanging-spider g { fill: url(#gi-shadow); }
 .isel-label svg.gi[data-e="🟫"] path, .isel-opt svg.gi[data-e="🟫"] path { fill: url(#gi-bronze); }
 .isel-label svg.gi[data-e="⬛"] path, .isel-opt svg.gi[data-e="⬛"] path { fill: url(#gi-shadow); }
-/* У Реверсі ці кольори не крутяться у фіолет */
-body.rev-mode .isel-label svg.gi-waves, body.rev-mode .isel-opt svg.gi-waves,
-body.rev-mode .isel-label svg.gi-water-drop, body.rev-mode .isel-opt svg.gi-water-drop,
-body.rev-mode .isel-label svg.gi-raining, body.rev-mode .isel-opt svg.gi-raining,
-body.rev-mode .isel-label svg.gi-snowing, body.rev-mode .isel-opt svg.gi-snowing,
-body.rev-mode .isel-label svg.gi-snowflake-1, body.rev-mode .isel-opt svg.gi-snowflake-1,
-body.rev-mode .isel-label svg.gi-anchor, body.rev-mode .isel-opt svg.gi-anchor,
-body.rev-mode .isel-label svg.gi-lightning-storm, body.rev-mode .isel-opt svg.gi-lightning-storm,
-body.rev-mode .isel-label svg.gi-fog, body.rev-mode .isel-opt svg.gi-fog,
-body.rev-mode .isel-label svg.gi-windy-stripes, body.rev-mode .isel-opt svg.gi-windy-stripes,
-body.rev-mode .isel-label svg.gi-moon, body.rev-mode .isel-opt svg.gi-moon,
-body.rev-mode .isel-label svg.gi-stone-block, body.rev-mode .isel-opt svg.gi-stone-block,
-body.rev-mode .isel-label svg.gi-mountains, body.rev-mode .isel-opt svg.gi-mountains,
-body.rev-mode .isel-label svg.gi-broken-wall, body.rev-mode .isel-opt svg.gi-broken-wall,
-body.rev-mode .isel-label svg.gi-stone-bust, body.rev-mode .isel-opt svg.gi-stone-bust,
-body.rev-mode .isel-label svg.gi-castle, body.rev-mode .isel-opt svg.gi-castle,
-body.rev-mode .isel-label svg.gi-greek-temple, body.rev-mode .isel-opt svg.gi-greek-temple,
-body.rev-mode .isel-label svg.gi-stairs, body.rev-mode .isel-opt svg.gi-stairs,
-body.rev-mode .isel-label svg.gi-pagoda, body.rev-mode .isel-opt svg.gi-pagoda,
-body.rev-mode .isel-label svg.gi-brick-wall, body.rev-mode .isel-opt svg.gi-brick-wall,
-body.rev-mode .isel-label svg.gi-anvil-impact, body.rev-mode .isel-opt svg.gi-anvil-impact,
-body.rev-mode .isel-label svg.gi-door, body.rev-mode .isel-opt svg.gi-door,
-body.rev-mode .isel-label svg.gi-wooden-chair, body.rev-mode .isel-opt svg.gi-wooden-chair,
-body.rev-mode .isel-label svg.gi-wooden-crate, body.rev-mode .isel-opt svg.gi-wooden-crate,
-body.rev-mode .isel-label svg.gi-full-wood-bucket, body.rev-mode .isel-opt svg.gi-full-wood-bucket,
-body.rev-mode .isel-label svg.gi-bed, body.rev-mode .isel-opt svg.gi-bed,
-body.rev-mode .isel-label svg.gi-knapsack, body.rev-mode .isel-opt svg.gi-knapsack,
-body.rev-mode .isel-label svg.gi-horse-head, body.rev-mode .isel-opt svg.gi-horse-head,
-body.rev-mode .isel-label svg.gi-walking-boot, body.rev-mode .isel-opt svg.gi-walking-boot,
-body.rev-mode .isel-label svg.gi-road, body.rev-mode .isel-opt svg.gi-road,
-body.rev-mode .isel-label svg.gi-house, body.rev-mode .isel-opt svg.gi-house,
-body.rev-mode .isel-label svg.gi-village, body.rev-mode .isel-opt svg.gi-village,
-body.rev-mode .isel-label svg.gi-camping-tent, body.rev-mode .isel-opt svg.gi-camping-tent,
-body.rev-mode .isel-label svg.gi-beer-stein, body.rev-mode .isel-opt svg.gi-beer-stein,
-body.rev-mode .isel-label svg.gi-bread, body.rev-mode .isel-opt svg.gi-bread,
-body.rev-mode .isel-label svg.gi-ham-shank, body.rev-mode .isel-opt svg.gi-ham-shank,
-body.rev-mode .isel-label svg.gi-sand-castle, body.rev-mode .isel-opt svg.gi-sand-castle,
-body.rev-mode .isel-label svg.gi-sun, body.rev-mode .isel-opt svg.gi-sun,
-body.rev-mode .isel-label svg.gi-sunrise, body.rev-mode .isel-opt svg.gi-sunrise,
-body.rev-mode .isel-label svg.gi-sunset, body.rev-mode .isel-opt svg.gi-sunset,
-body.rev-mode .isel-label svg.gi-sun-cloud, body.rev-mode .isel-opt svg.gi-sun-cloud,
-body.rev-mode .isel-label svg.gi-lightning-helix, body.rev-mode .isel-opt svg.gi-lightning-helix,
-body.rev-mode .isel-label svg.gi-desert, body.rev-mode .isel-opt svg.gi-desert,
-body.rev-mode .isel-label svg.gi-wheat, body.rev-mode .isel-opt svg.gi-wheat,
-body.rev-mode .isel-label svg.gi-coins, body.rev-mode .isel-opt svg.gi-coins,
-body.rev-mode .isel-label svg.gi-crown, body.rev-mode .isel-opt svg.gi-crown,
-body.rev-mode .isel-label svg.gi-trophy-cup, body.rev-mode .isel-opt svg.gi-trophy-cup,
-body.rev-mode .isel-label svg.gi-oak-leaf, body.rev-mode .isel-opt svg.gi-oak-leaf,
-body.rev-mode .isel-label svg.gi-pine-tree, body.rev-mode .isel-opt svg.gi-pine-tree,
-body.rev-mode .isel-label svg.gi-frog, body.rev-mode .isel-opt svg.gi-frog,
-body.rev-mode .isel-label svg.gi-turtle, body.rev-mode .isel-opt svg.gi-turtle,
-body.rev-mode .isel-label svg.gi-bow-arrow, body.rev-mode .isel-opt svg.gi-bow-arrow,
-body.rev-mode .isel-label svg.gi-fire, body.rev-mode .isel-opt svg.gi-fire,
-body.rev-mode .isel-label svg.gi-candle-light, body.rev-mode .isel-opt svg.gi-candle-light,
-body.rev-mode .isel-label svg.gi-round-bottom-flask, body.rev-mode .isel-opt svg.gi-round-bottom-flask,
-body.rev-mode .isel-label svg.gi-magic-portal, body.rev-mode .isel-opt svg.gi-magic-portal,
-body.rev-mode .isel-label svg.gi-imp-laugh, body.rev-mode .isel-opt svg.gi-imp-laugh,
-body.rev-mode .isel-label svg.gi-vampire-dracula, body.rev-mode .isel-opt svg.gi-vampire-dracula,
-body.rev-mode .isel-label svg.gi-shield, body.rev-mode .isel-opt svg.gi-shield,
-body.rev-mode .isel-label svg.gi-crossed-swords, body.rev-mode .isel-opt svg.gi-crossed-swords,
-body.rev-mode .isel-label svg.gi-broadsword, body.rev-mode .isel-opt svg.gi-broadsword,
-body.rev-mode .isel-label svg.gi-battle-axe, body.rev-mode .isel-opt svg.gi-battle-axe,
-body.rev-mode .isel-label svg.gi-scissors, body.rev-mode .isel-opt svg.gi-scissors,
-body.rev-mode .isel-label svg.gi-hole, body.rev-mode .isel-opt svg.gi-hole,
-body.rev-mode .isel-label svg.gi-bat, body.rev-mode .isel-opt svg.gi-bat,
-body.rev-mode .isel-label svg.gi-hanging-spider, body.rev-mode .isel-opt svg.gi-hanging-spider,
-body.rev-mode .isel-label svg.gi[data-e="🟫"], body.rev-mode .isel-opt svg.gi[data-e="🟫"],
-body.rev-mode .isel-label svg.gi[data-e="⬛"], body.rev-mode .isel-opt svg.gi[data-e="⬛"] { filter: saturate(.87) hue-rotate(-245deg); }
 
 /* Примітні місця міста: кожен тип будівлі — своїм кольором */
-#lore-rooms .gi-beer-stein path { fill: url(#gi-sun); }
-#lore-rooms .gi-bed path { fill: url(#gi-rose); }
-#lore-rooms .gi-church path, #lore-rooms .gi-candle-light path { fill: url(#gi-holy); }
-#lore-rooms .gi-anvil-impact path { fill: url(#gi-rust); }
-#lore-rooms .gi-shopping-bag path { fill: url(#gi-teal); }
-#lore-rooms .gi-shield path { fill: url(#gi-steel); }
-#lore-rooms .gi-wooden-crate path { fill: url(#gi-forest); }
-#lore-rooms .gi-round-bottom-flask path { fill: url(#gi-green); }
-#lore-rooms .gi-greek-temple path { fill: url(#gi-blood); }
-#lore-rooms .gi-bookshelf path { fill: url(#gi-shadow); }
-#lore-rooms .gi-house path { fill: url(#gi-silver); }
+#lore-rooms .gi-beer-stein path, #city-info .gi-beer-stein path { fill: url(#gi-sun); }
+#lore-rooms .gi-bed path, #city-info .gi-bed path { fill: url(#gi-rose); }
+#lore-rooms .gi-church path, #city-info .gi-church path, #lore-rooms .gi-candle-light path, #city-info .gi-candle-light path { fill: url(#gi-holy); }
+#lore-rooms .gi-anvil-impact path, #city-info .gi-anvil-impact path { fill: url(#gi-rust); }
+#lore-rooms .gi-shopping-bag path, #city-info .gi-shopping-bag path { fill: url(#gi-teal); }
+#lore-rooms .gi-shield path, #city-info .gi-shield path { fill: url(#gi-steel); }
+#lore-rooms .gi-wooden-crate path, #city-info .gi-wooden-crate path { fill: url(#gi-forest); }
+#lore-rooms .gi-round-bottom-flask path, #city-info .gi-round-bottom-flask path { fill: url(#gi-green); }
+#lore-rooms .gi-greek-temple path, #city-info .gi-greek-temple path { fill: url(#gi-blood); }
+#lore-rooms .gi-bookshelf path, #city-info .gi-bookshelf path { fill: url(#gi-shadow); }
+#lore-rooms .gi-house path, #city-info .gi-house path { fill: url(#gi-silver); }
 
 /* 🌀 Реверс у «Бою»: поточні ХП, ОД, ОР, мана */
 .rv-vit { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
@@ -898,3 +810,15 @@ body.rev-mode .isel-label svg.gi[data-e="⬛"], body.rev-mode .isel-opt svg.gi[d
 .token-item .ti-actions button { height: 30px; display: inline-flex; align-items: center; justify-content: center; }
 .token-item .ti-actions .gi path { fill: url(#gi-gold) !important; }
 .token-item .ti-actions .del:hover .gi path { fill: url(#gi-blood) !important; }
+/* Ряд HP стискається, щоб поле висоти (🪽) не вилазило за картку */
+.ti-hp { min-width: 0; }
+.ti-hp input.hp, .ti-hp input.maxhp { width: auto !important; flex: 1 1 30px; min-width: 28px; max-width: 50px; }
+.ti-alt { flex: 0 1 auto; min-width: 0; margin-left: 2px !important; }
+.ti-alt input { width: 40px !important; min-width: 30px; }
+/* Кубики: поле формули й «Кинути» однієї висоти */
+#dice-formula + #dice-roll { align-self: stretch; }
+#dice-formula, #dice-roll { height: 40px; box-sizing: border-box; margin: 0; }
+#dice-roll { display: inline-flex; align-items: center; justify-content: center; }
+/* «➕ На карту»: золотий плюс з темним контуром, щоб було видно на світлій кнопці */
+#tok-add .gi path, #tok-add .gi g { fill: url(#gi-gold) !important; }
+#tok-add .gi { filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000c) !important; }

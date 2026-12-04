@@ -587,8 +587,6 @@ body.cb-open { overflow: hidden; }
 .gd-page b { color: #f3dfb4; }
 .gd-tip { border-left: 3px solid var(--accent); background: rgba(212, 166, 58, .08); padding: 6px 10px; border-radius: 0 8px 8px 0; }
 .gd-credit { color: var(--muted); font-size: 12px; margin-top: 16px !important; }
-body.rev-mode .gd-wrap { filter: hue-rotate(245deg) saturate(.82); }
-body.rev-mode .gd-wrap .gi { filter: hue-rotate(-245deg) saturate(1.2); }
 @media (max-width: 700px) {
   .gd-wrap { padding: 0; }
   .gd-book { height: 100vh; border-radius: 0; }
