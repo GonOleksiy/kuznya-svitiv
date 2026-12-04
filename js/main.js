@@ -35,12 +35,38 @@ const fmtMod = (n) => (n ? (n > 0 ? `+${n}` : `${n}`) : '');
 
 /* ================= Сцена і камера ================= */
 const stage = $('#stage');
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+// Якщо браузер вимкнув 3D (після збою відеокарти Chrome блокує WebGL для сайту) — пояснюємо, що робити
+function noWebGL(e) {
+  console.error(e);
+  const ru = document.documentElement.lang === 'ru';
+  const d = document.createElement('div');
+  d.className = 'gl-fail';
+  d.innerHTML = ru
+    ? '<h2>3D-графика недоступна</h2><p>Браузер отключил 3D для этого сайта — обычно после сбоя видеокарты.</p><ol><li><b>Полностью закройте браузер</b> (все окна) и откройте сайт снова.</li><li>Если не помогло — в настройках браузера включите <b>«Использовать аппаратное ускорение»</b> и перезапустите его.</li><li>Обновите драйвер видеокарты.</li></ol><p>Ваши карты, герои и сцена сохранены — ничего не потеряно.</p><button onclick="location.reload()">Попробовать снова</button>'
+    : '<h2>3D-графіка недоступна</h2><p>Браузер вимкнув 3D для цього сайту — зазвичай після збою відеокарти.</p><ol><li><b>Повністю закрийте браузер</b> (усі вікна) і відкрийте сайт знову.</li><li>Якщо не допомогло — у налаштуваннях браузера ввімкніть <b>«Використовувати апаратне прискорення»</b> і перезапустіть його.</li><li>Оновіть драйвер відеокарти.</li></ol><p>Ваші карти, герої й сцена збережені — нічого не втрачено.</p><button onclick="location.reload()">Спробувати знову</button>';
+  d.dataset.noTr = '';
+  document.getElementById('stage')?.append(d);
+  throw e;
+}
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ antialias: true }); } catch (e) { noWebGL(e); }
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 stage.prepend(renderer.domElement);
+// Браузер може «скинути» 3D (збій відеодрайвера, забагато вкладок з 3D) — тоді карта стає порожньою.
+// Сцена зберігається постійно, тож просто перезавантажуємо сторінку, щойно 3D повернеться (або за 4 с).
+renderer.domElement.addEventListener('webglcontextlost', () => {
+  try { toast('Відеокарта скинула 3D — відновлюю карту…', true); } catch { /* toast ще не готовий */ }
+  // Не частіше разу на хвилину — щоб не зациклитися, якщо 3D не повертається
+  let last = 0;
+  try { last = +sessionStorage.getItem('kuznya-gl-reload') || 0; } catch { /* нема сховища */ }
+  if (Date.now() - last < 60000) return;
+  try { sessionStorage.setItem('kuznya-gl-reload', String(Date.now())); } catch { /* нема сховища */ }
+  setTimeout(() => location.reload(), 4000);
+});
+renderer.domElement.addEventListener('webglcontextrestored', () => location.reload());
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0d0906);
@@ -4005,6 +4031,13 @@ function builderOpts() {
       reloadHeroes();
     },
     place: (s) => placeHero(s),
+    // Копія героя в бібліотеку персонажів (без зв'язку з аркушем — окремий запис)
+    toLib: async (s) => {
+      const { sheetId, sheet, owner, ...t } = sheetToToken(s);
+      try { await libPut({ id: uid(), ...structuredClone(t) }); } catch { return toast('Не вдалося зберегти в бібліотеку', true); }
+      toast(`«${t.name}» — збережено в бібліотеку 📚`);
+      reloadLibrary();
+    },
     placeLabel: net.role === 'client' ? '📨 Надіслати майстру' : '🗺️ На карту',
     // Портрет героя малюється в загальній черзі (плашка над картою) і зберігається в аркуш навіть після закриття вікна
     paint: (id, info) => queuePaint({

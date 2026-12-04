@@ -1060,6 +1060,7 @@ async function onClick(e) {
   if (act === 'save') return finish(true);
   if (act === 'close') return finish(false);
   if (act === 'pdf') return printSheet();
+  if (act === 'tolib') return ui.opts.toLib?.(s);
   if (act === 'place') { await finish(true); return ui?.opts.place?.(s); }
 }
 
@@ -1098,7 +1099,7 @@ export function openBuilder(sheet, opts = {}) {
     root.className = 'hidden';
     root.innerHTML = `<div class="cb-win">
       <div class="cb-top"><b>🧙 Конструктор персонажа</b><span class="cb-sp"></span>
-        <button data-act="pdf" title="Зберегти аркуш героя в PDF або надрукувати">📄 PDF</button><button data-act="place" class="cb-place"></button><button data-act="save" class="primary cb-save">💾 Зберегти</button><button data-act="close" title="Закрити">✖</button></div>
+        <button data-act="pdf" title="Зберегти аркуш героя в PDF або надрукувати">📄 PDF</button><button data-act="place" class="cb-place"></button><button data-act="tolib" title="Зберегти героя в бібліотеку персонажів">📚 В бібліотеку</button><button data-act="save" class="primary cb-save">💾 Зберегти</button><button data-act="close" title="Закрити">✖</button></div>
       <div class="cb-main"><nav class="cb-nav">${STEPS.map(([id, n]) => `<button data-step="${id}">${n}</button>`).join('')}</nav>
         <div class="cb-body"></div><div class="cb-sheet"></div></div></div>`;
     document.body.appendChild(root);

@@ -4,7 +4,7 @@ import json, sys, io
 MAP = {
     '🤝': 'shaking-hands',
     '💡': 'light-bulb',
-    '🪟': 'window', '🪵': 'wood-pile', '🩹': 'bandage-roll', '📋': 'checklist', '📌': 'pin', '🧊': 'ice-cube', '🌟': 'star-formation', '♟': 'chess-pawn', '🏪': 'shop', '🛋': 'sofa',
+    '🪟': 'window', '🪵': 'wood-pile', '🩹': 'bandage-roll', '📋': 'files', '📌': 'pin', '🧊': 'ice-cube', '🌟': 'star-formation', '♟': 'chess-pawn', '🏪': 'shop', '🛋': 'sofa',
     '📄': 'scroll-quill', '🌪': 'tornado', '🧠': 'brain', '🌑': 'eclipse', '📝': 'quill-ink', '✅': 'check-mark', '★': 'round-star',
     '🏚': 'broken-wall', '☁': 'sun-cloud', '⛈': 'lightning-storm', '🌨': 'snowing', '🌬': 'windy-stripes', '🛤': 'road', '📅': 'calendar', '🌦': 'sun-cloud', '⚓': 'anchor', '⛩': 'pagoda', '❓': 'help', '🪣': 'full-wood-bucket', '🍖': 'ham-shank', '🍞': 'bread', '🐢': 'turtle', '🐎': 'horse-head', '🚶': 'walking-boot', '🌇': 'sunset', '🌆': 'sunset', '🌅': 'sunrise', '🙈': 'blindfold', '☀': 'sun', '📍': 'position-marker', '⭕': 'circle', '💧': 'water-drop', '🌧': 'raining',
     '🎒': 'knapsack', '🎓': 'graduate-cap', '⚡': 'lightning-helix', '⭐': 'round-star', '✨': 'sparkles', '✖': 'cross-mark', '✕': 'cross-mark', '🏰': 'castle', '🎨': 'palette', '🗺': 'treasure-map',

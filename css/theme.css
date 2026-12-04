@@ -223,7 +223,7 @@ button.primary .gi { filter: drop-shadow(0 1px 0 #fff6); }
 .gi-cross-mark path, .gi-trash-can path { fill: url(#gi-blood); }
 .gi-skull-crossed-bones path, .gi-tombstone path, .gi-ghost path, .gi-snowflake-1 path, .gi-moon path,
 .gi-padlock path { fill: url(#gi-silver); }
-.gi-crystal-ball path, .gi-fairy-wand path { fill: url(#gi-shadow); }
+.gi-crystal-ball path { fill: url(#gi-shadow); }
 .gi-check-mark path, .gi-heart-plus path, .gi-health-normal path, .gi-oak-leaf path, .gi-pine-tree path { fill: url(#gi-green); }
 .gi-arrow-up g path, .gi-plain-arrow path, .gi-arrow-right g path { fill: url(#gi-gold); }
 /* Іконка-шестерня тихо обертається при наведенні */

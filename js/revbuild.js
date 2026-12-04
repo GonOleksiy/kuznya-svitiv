@@ -249,6 +249,7 @@ async function onClick(e) {
   if (act === 'close') return finish(false);
   if (act === 'save') return finish(true);
   if (act === 'pdf') return printSheetEl(ui.sheetEl, s.name);
+  if (act === 'tolib') return ui.opts.toLib?.(s);
   if (act === 'place') {
     const w = revWarnings(s);
     if (w.length) { ui.step = w[0].step; render(true); return alert(`Спершу дай відповіді на всі питання анкети (лишилось: ${w.length}). Вони підсвічені праворуч.`); }
@@ -305,7 +306,7 @@ export function openRevBuilder(sheet, opts = {}) {
     root.className = 'cb-modal-rev hidden';
     root.innerHTML = `<div class="cb-win">
       <div class="cb-top"><b>🔄 Герой для «Реверсу»</b><span class="cb-sp"></span>
-        <button data-act="pdf" title="Зберегти аркуш героя в PDF або надрукувати">📄 PDF</button><button data-act="place" class="rb-place"></button><button data-act="save" class="primary">💾 Зберегти</button><button data-act="close" title="Закрити">✖</button></div>
+        <button data-act="pdf" title="Зберегти аркуш героя в PDF або надрукувати">📄 PDF</button><button data-act="place" class="rb-place"></button><button data-act="tolib" title="Зберегти героя в бібліотеку персонажів">📚 В бібліотеку</button><button data-act="save" class="primary">💾 Зберегти</button><button data-act="close" title="Закрити">✖</button></div>
       <div class="cb-main"><nav class="cb-nav"></nav><div class="cb-body"></div><div class="cb-sheet"></div></div></div>`;
     document.body.appendChild(root);
     ui = { root, nav: root.querySelector('.cb-nav'), body: root.querySelector('.cb-body'), sheetEl: root.querySelector('.cb-sheet') };
