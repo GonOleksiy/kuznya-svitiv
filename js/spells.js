@@ -20,7 +20,7 @@ export const DMG_TYPES = {
 };
 export const CLASS_LETTER = { bard: 'B', cleric: 'C', druid: 'D', paladin: 'P', ranger: 'R', sorcerer: 'S', warlock: 'K', wizard: 'W' };
 // Власні класи беруть заклинання з наявних списків (кілька літер — об’єднаний список)
-const CLASS_LISTS = { runecarver: 'W', stargazer: 'CW' };
+const CLASS_LISTS = { runecarver: 'W', stargazer: 'CW', shadowweaver: 'W', bellwarden: 'BC' };
 
 const S = (id, name, level, school, time, range, duration, flags, cls, desc, fx = null) => ({
   id, name, level, school, time, range, duration, conc: flags.includes('c'), ritual: flags.includes('r'), cls, desc, fx,

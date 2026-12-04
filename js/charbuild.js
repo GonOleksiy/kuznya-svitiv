@@ -4,6 +4,7 @@ import {
   CLASSES, FULL_SLOTS, PACT_SLOTS, ASI_LEVELS,
 } from './srd.js';
 import { revFromSheet, revSummary } from './reverse.js';
+import { GEAR, GEAR_CATS, RARITY } from './gear.js';
 import { tr } from './i18n.js';
 import { SPELL, SCHOOLS, DMG_TYPES, spellsForClass } from './spells.js';
 
@@ -22,11 +23,30 @@ export function newSheet() {
     bgMode: '21', bgPlus2: '', bgPlus1: '', bgSkills: [], customAbilities: ['str', 'dex', 'con'],
     method: 'standard', base: { str: 15, dex: 14, con: 13, int: 8, wis: 12, cha: 10 },
     classSkills: [], speciesSkills: [], expertise: [], humanFeat: 'Вправний',
-    style: '', style2: '', asi: {}, armor: 'none', shield: false, weapons: [], hp: null, cantripIds: [], spellIds: [], multi: [],
+    style: '', style2: '', asi: {}, armor: 'none', shield: false, weapons: [], items: [], hp: null, cantripIds: [], spellIds: [], multi: [],
   };
 }
 
 /* ================= Свій варіант ================= */
+// Своя зброя й свій обладунок (крок «Спорядження»)
+export const WEAPON_PROPS = ['легка', 'фехтувальна', 'метальна', 'універсальна', 'важка', 'дворучна', 'досяжна', 'перезаряджання'];
+export const DMG_DICE = ['1', '1к4', '1к6', '1к8', '1к10', '1к12', '2к4', '2к6', '2к8', '3к6'];
+export const WEAPON_DMG_TYPES = ['рубальна', 'колюча', 'дробильна', 'вогнем', 'холодом', 'блискавкою', 'громом', 'кислотою', 'отрутою', 'некротична', 'промениста', 'психічна', 'силова'];
+const clampN = (v, lo, hi, def) => (v !== '' && v != null && Number.isFinite(+v) ? Math.max(lo, Math.min(hi, Math.round(+v))) : def);
+export function customArmorOf(s) {
+  const o = s.customArmor || {};
+  const type = ['light', 'medium', 'heavy'].includes(o.type) ? o.type : 'light';
+  const base = clampN(o.base, 10, 20, { light: 11, medium: 13, heavy: 16 }[type]);
+  const typeName = { light: 'легкий', medium: 'середній', heavy: 'важкий' }[type];
+  return { name: `${o.name?.trim() || 'Свій обладунок'} (${typeName})`, type, base, str: clampN(o.str, 0, 20, 0) || undefined, stealthDis: !!o.stealthDis, mine: true, bonus: clampN(o.bonus, 0, 3, 0) };
+}
+export function customWeaponsOf(s) {
+  return (s.customWeapons || []).map((o, i) => ({
+    id: `cw${i}`, name: o.name?.trim() || 'Своя зброя', dmg: DMG_DICE.includes(o.dmg) ? o.dmg : '1к6', type: WEAPON_DMG_TYPES.includes(o.type) ? o.type : 'рубальна',
+    cat: o.cat === 'martial' ? 'martial' : 'simple', range: o.range === 'ranged' ? 'ranged' : 'melee',
+    props: (o.props || []).filter((p) => WEAPON_PROPS.includes(p)).join(', '), bonus: clampN(o.bonus, 0, 3, 0), mine: true,
+  }));
+}
 // Рядки «Назва: опис» → риси; рядок без двокрапки — риса без назви
 const parseTraits = (txt, dflt) => String(txt || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
   const i = l.indexOf(':');
@@ -78,6 +98,7 @@ export const MC_PREREQ = {
   barbarian: [['str']], bard: [['cha']], cleric: [['wis']], druid: [['wis']], fighter: [['str', 'dex']], monk: [['dex'], ['wis']],
   paladin: [['str'], ['cha']], ranger: [['dex'], ['wis']], rogue: [['dex']], sorcerer: [['cha']], warlock: [['cha']], wizard: [['int']],
   runecarver: [['str', 'dex'], ['int']], alchemist: [['int']], stargazer: [['wis']],
+  shadowweaver: [['dex'], ['int']], beastheart: [['str'], ['con']], bellwarden: [['cha']], fatecard: [['dex'], ['cha']], bannerlord: [['str'], ['cha']],
 };
 // Що дає клас, узятий не першим
 export const MC_GAINS = {
@@ -96,6 +117,11 @@ export const MC_GAINS = {
   runecarver: { armor: ['light', 'medium'], shield: true, martial: true, text: 'легкі й середні обладунки, щити, бойова зброя' },
   alchemist: { armor: ['light'], skill: 'class', text: 'легкі обладунки, 1 навичка алхіміка, інструменти алхіміка' },
   stargazer: { armor: ['light'], text: 'легкі обладунки' },
+  shadowweaver: { armor: ['light'], skill: 'class', text: 'легкі обладунки, 1 навичка тіньоплета' },
+  beastheart: { armor: ['light', 'medium'], shield: true, martial: true, text: 'легкі й середні обладунки, щити, бойова зброя' },
+  bellwarden: { armor: ['light'], shield: true, text: 'легкі обладунки, щити' },
+  fatecard: { armor: ['light'], skill: 'class', text: 'легкі обладунки, 1 навичка картяра' },
+  bannerlord: { armor: ['light', 'medium'], shield: true, martial: true, text: 'легкі й середні обладунки, щити, бойова зброя' },
 };
 export const prereqText = (id) => `${(MC_PREREQ[id] || []).map((g) => g.map((a) => AB[a].name).join(' або ')).join(' і ')} 13`;
 export const meetsPrereq = (id, ab) => (MC_PREREQ[id] || []).every((g) => g.some((a) => (ab[a] || 0) >= 13));
@@ -164,6 +190,10 @@ export function computeSheet(s) {
   }
   if (lvOf('barbarian') >= 20) { ab.str = Math.min(25, ab.str + 4); ab.con = Math.min(25, ab.con + 4); }
   if (lvOf('monk') >= 20) { ab.dex = Math.min(25, ab.dex + 4); ab.wis = Math.min(25, ab.wis + 4); }
+  // Речі з рюкзака: чарівні предмети можуть піднімати характеристики, КЗ, рятівні кидки, швидкість
+  const items = (s.items || []).map((id) => GEAR[id]).filter(Boolean);
+  const fx = (k) => items.reduce((t, it) => t + (it.fx?.[k] || 0), 0);
+  for (const it of items) for (const [a, v] of Object.entries(it.fx?.set || {})) ab[a] = Math.max(ab[a], v);
   const m = Object.fromEntries(ABILITIES.map((a) => [a.id, mod(ab[a.id])]));
   if (multi) for (const c of cls) if (!meetsPrereq(c.id, ab)) W(`Мультиклас: для класу «${CLASSES[c.id].name}» потрібно ${prereqText(c.id)}`, 'abilities', '.cb-abil');
 
@@ -223,7 +253,7 @@ export function computeSheet(s) {
   const saveProf = new Set(C.saves);
   if (lvOf('monk') >= 14) ABILITIES.forEach((a) => saveProf.add(a.id));
   if (lvOf('rogue') >= 15) { saveProf.add('wis'); saveProf.add('cha'); }
-  const saves = ABILITIES.map((a) => ({ id: a.id, prof: saveProf.has(a.id), value: m[a.id] + (saveProf.has(a.id) ? pb : 0) }));
+  const saves = ABILITIES.map((a) => ({ id: a.id, prof: saveProf.has(a.id), value: m[a.id] + (saveProf.has(a.id) ? pb : 0) + fx('save') }));
 
   // Хіти: максимум кубика лише на 1 рівні першого класу, далі — середнє кожного класу
   let hp = C.hd + m.con + (cls[0].level - 1) * (C.hd / 2 + 1 + m.con);
@@ -235,7 +265,7 @@ export function computeSheet(s) {
   const hitDice = cls.map((c) => `${c.level}к${CLASSES[c.id].hd}`).join(' + ');
 
   // Клас захисту
-  const armor = ARMOR[s.armor] || ARMOR.none;
+  const armor = s.armor === 'custom' ? customArmorOf(s) : ARMOR[s.armor] || ARMOR.none;
   const armorOk = armor.type === 'none' || armorTypes.has(armor.type);
   if (!armorOk) W(`Немає володіння: ${armor.name}`, 'gear', '[data-k="armor"]');
   if (s.shield && !shieldOk) W('Немає володіння щитом', 'gear', '[data-k="shield"]');
@@ -247,10 +277,13 @@ export function computeSheet(s) {
     if (lvOf('monk') && !s.shield) ac = Math.max(ac, 10 + m.dex + m.wis);
     if (sorcSub) ac = Math.max(ac, 10 + m.dex + m.cha);
     if (S.natAc) ac = Math.max(ac, S.natAc + m.dex);
+    if (lvOf('beastheart')) ac = Math.max(ac, 10 + m.dex + m.con); // дика шкіра звіродуха (щит дозволено)
   } else {
     ac = armor.base + (armor.type === 'light' ? m.dex : armor.type === 'medium' ? Math.min(2, m.dex) : 0);
   }
   if (s.shield) ac += 2;
+  ac += armor.bonus || 0;
+  ac += fx('ac') + (armor.type === 'none' && !s.shield ? fx('noArmorAc') : 0);
   const styleCls = cls.find((c) => CLASSES[c.id].style && c.level >= CLASSES[c.id].style);
   const hasStyle = !!styleCls;
   const styles = [s.style, lvOf('fighter') >= 7 ? s.style2 : ''].filter(Boolean);
@@ -264,22 +297,26 @@ export function computeSheet(s) {
   if (ml >= 2 && armor.type === 'none' && !s.shield) speed += [10, 15, 20, 25, 30][[2, 6, 10, 14, 18].filter((x) => ml >= x).length - 1];
   if (lvOf('ranger') >= 6) speed += 10;
   if (hasFeat('Швидконогий')) speed += 10;
+  speed += fx('speed');
   if (armor.str && ab.str < armor.str && s.speciesId !== 'stonekin') speed -= 10; // гранітнику важкий обладунок не заважає
-  const init = m.dex + (hasFeat('Пильність') ? pb : 0);
+  const init = m.dex + (hasFeat('Пильність') ? pb : 0) + fx('init');
   let darkvision = lin?.darkvision || S.darkvision;
   if (hasFeat('Нічне око')) darkvision = darkvision ? darkvision + 30 : 60;
 
   // Атаки
   const weaponProf = (w) => w.cat === 'simple' || martial
     || (lvOf('rogue') && /фехтувальна|легка/.test(w.props))
-    || (ml && /легка/.test(w.props));
-  const attacks = (s.weapons || []).map((id) => WEAPONS[id]).filter(Boolean).map((w) => {
+    || (ml && /легка/.test(w.props))
+    || (lvOf('shadowweaver') && /^(whip|shortsword|handCrossbow)$/.test(w.id))
+    || (lvOf('fatecard') && /^(rapier|shortsword|handCrossbow)$/.test(w.id));
+  const attacks = [...(s.weapons || []).map((id) => WEAPONS[id] && { ...WEAPONS[id], id }).filter(Boolean), ...customWeaponsOf(s)].map((w) => {
     const fin = /фехтувальна/.test(w.props) || (ml && w.range === 'melee');
     const a = w.range === 'ranged' ? 'dex' : fin ? (m.dex > m.str ? 'dex' : 'str') : 'str';
     const p = weaponProf(w);
-    let hit = m[a] + (p ? pb : 0);
+    const dm = m[a] + (w.bonus || 0);
+    let hit = m[a] + (p ? pb : 0) + (w.bonus || 0);
     if (w.range === 'ranged' && hasStyle && styles.includes('archery')) hit += 2;
-    return { name: w.name, hit, dmg: `${w.dmg}${m[a] ? sign(m[a]) : ''}`, dmgFormula: `${w.dmg.replace('к', 'd')}${m[a] ? sign(m[a]) : ''}`, type: w.type, props: [w.props, w.vers ? `універсальна ${w.vers}` : ''].filter(Boolean).join(', '), prof: p, ranged: w.range === 'ranged' };
+    return { name: w.bonus ? `${w.name} +${w.bonus}` : w.name, hit, dmg: `${w.dmg}${dm ? sign(dm) : ''}`, dmgFormula: `${w.dmg.replace('к', 'd')}${dm ? sign(dm) : ''}`, type: w.type, props: [w.props, w.vers ? `універсальна ${w.vers}` : ''].filter(Boolean).join(', '), prof: p, ranged: w.range === 'ranged' };
   });
   const unarmedDie = ml ? `1к${[6, 8, 10, 12][[1, 5, 11, 17].filter((x) => ml >= x).length - 1]}` : '1';
   const ua = ml ? Math.max(m.str, m.dex) : m.str;
@@ -336,7 +373,7 @@ export function computeSheet(s) {
 
   const table = cls.flatMap((c) => CLASSES[c.id].table(c.level).map(([k, v]) => [multi ? `${CLASSES[c.id].icon} ${k}` : k, v]));
   return {
-    C, S, B, L, pb, ab, m, saves, skills, hp, ac, speed, init, darkvision, attacks, spells, features, feats, warn,
+    C, S, B, L, pb, ab, m, saves, skills, hp, ac, speed, init, darkvision, attacks, spells, features, feats, warn, items,
     lineage: lin, size: S.size, passive: 10 + skills.find((k) => k.id === 'perception').value,
     table, expN, spNeed, cls, multi, lvOf, mcSkills, gainTexts, hitDice, hasStyle, styleCls,
   };
@@ -348,7 +385,7 @@ export function sheetSummary(s) {
 }
 
 // Фігурка для карти з аркуша
-const CLASS_ICON = { runecarver: 'warrior', alchemist: 'rogue', stargazer: 'wizard', barbarian: 'warrior', bard: 'bard', cleric: 'cleric', druid: 'elf', fighter: 'warrior', monk: 'rogue', paladin: 'noble', ranger: 'elf', rogue: 'rogue', sorcerer: 'wizard', warlock: 'wizard', wizard: 'wizard' };
+const CLASS_ICON = { shadowweaver: 'rogue', beastheart: 'warrior', bellwarden: 'cleric', fatecard: 'rogue', bannerlord: 'noble', runecarver: 'warrior', alchemist: 'rogue', stargazer: 'wizard', barbarian: 'warrior', bard: 'bard', cleric: 'cleric', druid: 'elf', fighter: 'warrior', monk: 'rogue', paladin: 'noble', ranger: 'elf', rogue: 'rogue', sorcerer: 'wizard', warlock: 'wizard', wizard: 'wizard' };
 export function sheetToToken(s) {
   const d = computeSheet(s);
   let spellSrc = null;
@@ -483,12 +520,37 @@ function renderStep() {
     case 'gear': {
       const types = new Set([...(C.armorTypes || []), ...d.cls.slice(1).flatMap((c) => MC_GAINS[c.id]?.armor || [])]);
       const allowedArmor = Object.entries(ARMOR).filter(([, a]) => a.type === 'none' || types.has(a.type));
-      const wl = (cat) => Object.entries(WEAPONS).filter(([, w]) => w.cat === cat).map(([id, w]) => `<label class="check"><input type="checkbox" data-list="weapons" value="${id}" ${s.weapons.includes(id) ? 'checked' : ''}> ${w.name} <small>${w.dmg}</small></label>`).join('');
-      h = `<div class="row"><label>Обладунок<select data-k="armor">${allowedArmor.map(([k, a]) => `<option value="${k}" ${k === s.armor ? 'selected' : ''}>${a.name}${a.base ? ` — КЗ ${a.base}` : ''}</option>`).join('')}</select></label>
+      const own = (o) => (o.own ? ' <i class="cb-tag sm" title="Власний виріб «Кузні Світів»">нове</i>' : '');
+      const wl = (cat) => Object.entries(WEAPONS).filter(([, w]) => w.cat === cat).map(([id, w]) => `<label class="check" title="${esc([w.props, w.note].filter(Boolean).join(' · '))}"><input type="checkbox" data-list="weapons" value="${id}" ${s.weapons.includes(id) ? 'checked' : ''}> ${w.name} <small>${w.dmg}</small>${own(w)}</label>`).join('');
+      const items = s.items || [];
+      const il = (cat) => Object.entries(GEAR).filter(([, g]) => g.cat === cat).map(([id, g]) => `<label class="check" title="${esc(g.desc)}"><input type="checkbox" data-list="items" value="${id}" ${items.includes(id) ? 'checked' : ''}> ${g.name}${g.rar ? ` <small>${RARITY[g.rar]}</small>` : g.cost ? ` <small>${g.cost}</small>` : ''}${own(g)}</label>`).join('');
+      const nIn = (cat) => items.filter((id) => GEAR[id]?.cat === cat).length;
+      const ca = s.customArmor || {}, cws = s.customWeapons || [];
+      const opt = (v, cur, label) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${label}</option>`;
+      const armorBox = s.armor !== 'custom' ? '' : `<div class="cb-ownbox"><div class="row"><label>Назва обладунку<input data-k="customArmor.name" data-text="1" value="${esc(ca.name || '')}" placeholder="Напр. Луска василіска"></label>
+          <label>Тип<select data-k="customArmor.type">${opt('light', ca.type || 'light', 'Легкий (+ Спритність)')}${opt('medium', ca.type, 'Середній (+ Спритність, макс. 2)')}${opt('heavy', ca.type, 'Важкий (без Спритності)')}</select></label></div>
+        <div class="row"><label>Базовий КЗ<input type="number" min="10" max="20" data-k="customArmor.base" data-num="1" value="${customArmorOf(s).base}"></label>
+          <label>Чари (+КЗ)<input type="number" min="0" max="3" data-k="customArmor.bonus" data-num="1" value="${ca.bonus || 0}"></label>
+          <label>Потрібна Сила<input type="number" min="0" max="20" data-k="customArmor.str" data-num="1" value="${ca.str || 0}"></label></div>
+        <label class="check"><input type="checkbox" data-k="customArmor.stealthDis" ${ca.stealthDis ? 'checked' : ''}> Перешкода на Скритність</label></div>`;
+      const cwBox = cws.map((w, i) => `<div class="cb-ownbox"><div class="row"><label>Назва зброї<input data-k="customWeapons.${i}.name" data-text="1" value="${esc(w.name || '')}" placeholder="Напр. Ікло дракона"></label>
+          <button class="shrink" data-act="cw-del" data-i="${i}" title="Прибрати цю зброю">🗑️</button></div>
+        <div class="row"><label>Шкода<select data-k="customWeapons.${i}.dmg">${DMG_DICE.map((x) => opt(x, w.dmg || '1к6', x)).join('')}</select></label>
+          <label>Тип шкоди<select data-k="customWeapons.${i}.type">${WEAPON_DMG_TYPES.map((x) => opt(x, w.type || 'рубальна', x)).join('')}</select></label>
+          <label>Чари (+)<input type="number" min="0" max="3" data-k="customWeapons.${i}.bonus" data-num="1" value="${w.bonus || 0}"></label></div>
+        <div class="row"><label>Категорія<select data-k="customWeapons.${i}.cat">${opt('simple', w.cat || 'simple', 'Проста')}${opt('martial', w.cat, 'Бойова')}</select></label>
+          <label>Бій<select data-k="customWeapons.${i}.range">${opt('melee', w.range || 'melee', 'Ближній')}${opt('ranged', w.range, 'Дальній')}</select></label></div>
+        <div class="cb-checks">${WEAPON_PROPS.map((p) => `<label class="check"><input type="checkbox" data-list="customWeapons.${i}.props" value="${p}" ${(w.props || []).includes(p) ? 'checked' : ''}> ${p}</label>`).join('')}</div></div>`).join('');
+      h = `<div class="row"><label>Обладунок<select data-k="armor">${allowedArmor.map(([k, a]) => `<option value="${k}" ${k === s.armor ? 'selected' : ''}>${a.name}${a.base ? ` — КЗ ${a.base}` : ''}${a.own ? ' ✦' : ''}</option>`).join('')}${opt('custom', s.armor, '✏️ Свій обладунок…')}</select></label>
         ${C.shield || d.cls.slice(1).some((c) => MC_GAINS[c.id]?.shield) ? `<label class="check shrink"><input type="checkbox" data-k="shield" ${s.shield ? 'checked' : ''}> Щит (+2)</label>` : ''}</div>
+        ${armorBox}
         <p class="cb-sub">Зброя (атаки з'являться на аркуші):</p>
         <details open><summary>Проста</summary><div class="cb-checks">${wl('simple')}</div></details>
-        <details ${C.martial || d.cls.slice(1).some((c) => MC_GAINS[c.id]?.martial) ? 'open' : ''}><summary>Бойова</summary><div class="cb-checks">${wl('martial')}</div></details>`;
+        <details ${C.martial || d.cls.slice(1).some((c) => MC_GAINS[c.id]?.martial) ? 'open' : ''}><summary>Бойова</summary><div class="cb-checks">${wl('martial')}</div></details>
+        <p class="cb-sub">✏️ Своя зброя — придумай назву, кубик шкоди й властивості:</p>${cwBox}
+        <div class="row"><button class="shrink" data-act="cw-add">✏️ Створити свою зброю</button></div>
+        <p class="cb-sub">Рюкзак і чарівні речі (наведи на назву — опис; чарівні предмети одразу змінюють аркуш):</p>
+        ${Object.entries(GEAR_CATS).map(([cat, [ic, nm]]) => `<details ${nIn(cat) ? 'open' : ''}><summary>${ic} ${nm}${nIn(cat) ? ` <small>(${nIn(cat)})</small>` : ''}</summary><div class="cb-checks">${il(cat)}</div></details>`).join('')}`;
       break;
     }
     case 'spells': {
@@ -605,6 +667,7 @@ function renderSheet() {
         <h4>Володіння</h4><p class="sh-p">Обладунки: ${d.C.armor}. Зброя: ${d.C.weapons}. Інструмент: ${d.B.tool}.${d.gainTexts.length ? `<br>🔀 Від мультикласу — ${d.gainTexts.map(esc).join('; ')}.` : ''}<br>Кубики хітів: ${d.hitDice}.</p>
       </div>
     </div>
+    ${d.items.length ? `<h4>Спорядження</h4><div class="sh-feats">${d.items.map((g) => `<details><summary>${GEAR_CATS[g.cat][0]} ${esc(g.name)}${g.rar ? ` <i>${RARITY[g.rar]}</i>` : ''}</summary>${esc(g.desc)}${g.heal ? ` <span class="rollable" data-roll="${g.heal}" data-label="${esc(g.name)}">🎲 ${g.heal.replace(/d/g, 'к')}</span>` : ''}</details>`).join('')}</div>` : ''}
     <h4>Особливості й риси</h4>
     <div class="sh-feats">${[...d.feats.map((f) => ({ level: f.level, name: f.name, desc: f.desc || '', src: f.origin ? 'Походження' : 'Риса' })),
       ...d.S.traits.map(([n, t]) => ({ level: 1, name: n, desc: t, src: d.S.name })), ...d.features]
@@ -767,6 +830,8 @@ async function onClick(e) {
     s.custom = { ...s.custom, cls: { ...(s.custom?.cls || {}), on: true } };
     return changed();
   }
+  if (act === 'cw-add') { s.customWeapons = [...(s.customWeapons || []), { name: '', dmg: '1к8', type: 'рубальна', cat: 'martial', range: 'melee', props: [], bonus: 0 }]; return changed(); }
+  if (act === 'cw-del') { s.customWeapons = (s.customWeapons || []).filter((_, i) => i !== +a.dataset.i); return changed(); }
   if (act === 'spcls') { ui.spellCls = +a.dataset.i; return renderStep(); }
   if (act === 'portrait-clear') { s.portrait = null; return changed(); }
   if (act === 'paint') {

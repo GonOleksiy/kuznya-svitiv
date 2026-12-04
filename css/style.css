@@ -526,3 +526,5 @@ body.cb-open { overflow: hidden; }
 .bb-atk .rollable:hover, .bb-ab .rollable:hover { text-decoration: underline; }
 .cb-card { position: relative; }
 .cb-tag { position: absolute; top: 3px; right: 4px; font-size: 9px; font-style: normal; padding: 0 4px; border-radius: 6px; background: #3f7a3a; color: #e8ffd8; }
+
+.cb-checks .cb-tag.sm { position: static; display: inline-block; margin-left: 4px; font-size: 9px; font-style: normal; font-weight: 600; padding: 0 4px; border-radius: 6px; background: #3f7a3a; color: #e8ffd8; vertical-align: middle; }

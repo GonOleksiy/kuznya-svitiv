@@ -26,7 +26,7 @@ MAP = {
     '🧟': 'shambling-zombie', '🦴': 'crossed-bones', '👺': 'goblin-head', '👹': 'orc-head', '🧌': 'troll',
     '👻': 'ghost', '🐺': 'wolf-head', '🕷': 'hanging-spider', '🐉': 'dragon-head', '🎨x': 'palette',
     '🆓': 'present', '🟫': 'stone-block', '🟨': 'sand-castle', '⬛': 'stone-block', '↶': 'anticlockwise-rotation',
-    '↷': 'clockwise-rotation', '📖': 'open-book', '🟠': 'padlock', '⚪': 'padlock', '🟡': 'padlock', '⚫': 'padlock', '▲': 'arrow-up', '▼': 'plain-arrow', '↕': 'resize', '🎻': 'violin', '🐲': 'dragon-head', '🗿': 'stone-bust',
+    '↷': 'clockwise-rotation', '📖': 'open-book', '🟠': 'padlock', '⚪': 'padlock', '🟡': 'padlock', '⚫': 'padlock', '▲': 'arrow-up', '▼': 'plain-arrow', '↕': 'resize', '🎻': 'violin', '🐲': 'dragon-head', '🗿': 'stone-bust', '🍄': 'spotted-mushroom', '🪨': 'rock-golem', '🦊': 'fox-head', '🦉': 'barn-owl', '🕸': 'spider-web', '🐾': 'paw', '🔔': 'ringing-bell', '🃏': 'card-random', '🚩': 'knight-banner', '🧰': 'toolbox', '💍': 'diamond-ring', '🎖': 'medal', '🦉x': 'barn-owl',
     '😈': 'imp-laugh', '🥋': 'black-belt', '🧒': 'bad-gnome', '🪓': 'battle-axe', '➡': 'arrow-right', '🔍': 'magnifying-glass',
 }
 d = json.load(io.open(sys.argv[1], encoding='utf-8'))
