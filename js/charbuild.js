@@ -706,7 +706,7 @@ function renderStep() {
           <label class="file btn">🖼️ Своя картинка<input type="file" accept="image/*" data-act="portrait-file"></label></div>
         <div id="cb-paint-status" class="note"></div>
         ${s.portrait ? `<div class="cb-portrait"><img src="${s.portrait}" alt=""><button data-act="portrait-clear">✖ Прибрати</button></div>` : ''}
-        <label class="cb-notes-l">Нотатки (історія, риси характеру, спорядження)<span class="cb-fmt">${FMT.map(([f, ic, t]) => `<button type="button" data-act="fmt" data-f="${f}" title="${t}">${ic}</button>`).join('')}</span><textarea class="cb-notes" rows="12" data-k="notes" data-text="1">${esc(s.notes)}</textarea></label>`;
+        <div class="cb-notes-l"><label>Нотатки (історія, риси характеру, спорядження)</label><span class="cb-fmt">${FMT.map(([f, ic, t]) => `<button type="button" data-act="fmt" data-f="${f}" title="${t}">${ic}</button>`).join('')}</span><div class="cb-notes sh-notes" contenteditable="true" spellcheck="true" data-notes="1">${notesHtml(s.notes, true) || '<p><br></p>'}</div></div>`;
       break;
   }
   ui.body.innerHTML = h;
@@ -787,7 +787,7 @@ const FMT = [
 function notesInline(t) {
   return esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/~~(.+?)~~/g, '<s>$1</s>').replace(/(^|[\s(«"])_(.+?)_(?=$|[\s.,!?:;)»"])/g, '$1<i>$2</i>');
 }
-export function notesHtml(text) {
+export function notesHtml(text, editor = false) {
   const out = [];
   let list = null;
   const close = () => { if (list) { out.push(`</${list}>`); list = null; } };
@@ -800,47 +800,79 @@ export function notesHtml(text) {
     if (/^\s*(?:---+|―+)\s*$/.test(l)) out.push('<hr>');
     else if ((m = l.match(/^\s*#{1,3}\s+(.*)$/))) out.push(`<h5>${notesInline(m[1])}</h5>`);
     else if ((m = l.match(/^\s*>\s?(.*)$/))) out.push(`<blockquote>${notesInline(m[1])}</blockquote>`);
-    else out.push(l ? `<p>${notesInline(l)}</p>` : '<p class="sp"></p>');
+    else out.push(l ? `<p>${notesInline(l)}</p>` : editor ? '<p><br></p>' : '<p class="sp"></p>');
   }
   close();
   return out.join('');
 }
 export const notesPlain = (t) => String(t || '').replace(/^\s*(?:---+|―+)\s*$/gm, '').replace(/^\s*(?:#{1,3}|>|•|-|\d+[.)])\s+/gm, '').replace(/\*\*|~~/g, '').replace(/(^|\s)_(.+?)_(?=\s|$|[.,!?])/g, '$1$2');
-function applyFmt(f) {
-  const ta = ui.body.querySelector('.cb-notes');
-  if (!ta) return;
-  const v = ta.value, a = ta.selectionStart, b = ta.selectionEnd;
-  const ls = v.lastIndexOf('\n', a - 1) + 1; // початок першого вибраного рядка
-  let le = v.indexOf('\n', b);
-  if (le < 0) le = v.length;
-  let nv, na, nb;
-  const wrap = (mk, ph) => {
-    const sel = v.slice(a, b) || ph;
-    nv = v.slice(0, a) + mk + sel + mk + v.slice(b); na = a + mk.length; nb = na + sel.length;
+// Редактор → текст із позначками (так нотатки зберігаються, їх бачать інші гравці й ШІ-художник)
+export function notesFromDom(root) {
+  const lines = [];
+  const inline = (n) => {
+    if (n.nodeType === 3) return n.nodeValue.replace(/ /g, ' ');
+    if (n.nodeType !== 1) return '';
+    const t = n.tagName, inner = [...n.childNodes].map(inline).join('');
+    if (t === 'BR') return '\n';
+    if (!inner.trim()) return inner;
+    const w = (mk) => { const m = inner.match(/^(\s*)([\s\S]*?)(\s*)$/); return `${m[1]}${mk}${m[2]}${mk}${m[3]}`; };
+    if (t === 'B' || t === 'STRONG' || (t === 'SPAN' && /bold|[6-9]00/.test(n.style.fontWeight))) return w('**');
+    if (t === 'I' || t === 'EM' || (t === 'SPAN' && n.style.fontStyle === 'italic')) return w('_');
+    if (t === 'S' || t === 'STRIKE' || t === 'DEL' || (t === 'SPAN' && /line-through/.test(n.style.textDecoration))) return w('~~');
+    return inner;
   };
-  const lines = (fn) => {
-    const block = v.slice(ls, le).split('\n').map(fn).join('\n');
-    nv = v.slice(0, ls) + block + v.slice(le); na = ls; nb = ls + block.length;
+  const push = (text, pre = '') => { for (const l of text.split('\n')) lines.push(l.trim() ? pre + l.trim() : pre ? pre.trim() : ''); };
+  const BLOCK = /^(P|DIV|H[1-6]|UL|OL|LI|BLOCKQUOTE|HR)$/;
+  const block = (n, pre = '') => {
+    const t = n.tagName;
+    if (t === 'HR') return lines.push('---');
+    if (t === 'UL' || t === 'OL') { let i = 0; for (const li of n.children) if (li.tagName === 'LI') push([...li.childNodes].map(inline).join('').replace(/\n+$/, ''), t === 'UL' ? '• ' : `${++i}. `); return; }
+    if (/^H[1-6]$/.test(t)) return push(n.textContent.replace(/\n+$/, ''), '## ');
+    if (t === 'BLOCKQUOTE' && ![...n.children].some((c) => BLOCK.test(c.tagName))) return push([...n.childNodes].map(inline).join('').replace(/\n+$/, ''), '> ');
+    walk(n, t === 'BLOCKQUOTE' ? '> ' : pre);
   };
-  if (f === 'bold') wrap('**', 'жирний текст');
-  else if (f === 'italic') wrap('_', 'курсив');
-  else if (f === 'strike') wrap('~~', 'закреслено');
-  else if (f === 'h') lines((l) => (/^##\s/.test(l) ? l.replace(/^##\s+/, '') : `## ${l.replace(/^#+\s*/, '')}`));
-  else if (f === 'bullet') lines((l) => (/^•\s/.test(l) ? l.replace(/^•\s+/, '') : `• ${l.replace(/^(?:\d+[.)]|-|>)\s+/, '')}`));
-  else if (f === 'num') { let i = 0; lines((l) => (/^\d+[.)]\s/.test(l) ? l.replace(/^\d+[.)]\s+/, '') : `${++i}. ${l.replace(/^(?:•|-|>)\s+/, '')}`)); }
-  else if (f === 'quote') lines((l) => (/^>\s?/.test(l) ? l.replace(/^>\s?/, '') : `> ${l}`));
-  else if (f === 'hr') { const ins = `${a && v[a - 1] !== '\n' ? '\n' : ''}---\n`; nv = v.slice(0, a) + ins + v.slice(b); na = nb = a + ins.length; }
-  // Зберігаємо прокрутку: заміна value кидає курсор і прокрутку в кінець тексту
-  const keep = [[ta, ta.scrollTop]];
-  for (let el = ta.parentElement; el; el = el.parentElement) if (el.scrollTop) keep.push([el, el.scrollTop]);
-  const pageY = window.scrollY;
-  ta.value = nv;
-  ui.sheet.notes = nv;
-  ta.focus({ preventScroll: true });
-  ta.setSelectionRange(na, nb);
+  const walk = (el, pre = '') => {
+    let buf = '', open = false;
+    const flush = () => { if (open) push(buf.replace(/\n$/, ''), pre); buf = ''; open = false; };
+    for (const c of el.childNodes) {
+      if (c.nodeType === 1 && BLOCK.test(c.tagName)) { flush(); block(c, pre); } else { buf += inline(c); open = true; }
+    }
+    flush();
+  };
+  walk(root);
+  while (lines.length && !lines.at(-1)) lines.pop();
+  return lines.join('\n');
+}
+function notesInputFrom(ed) {
+  ui.sheet.notes = notesFromDom(ed);
   changed(false);
+}
+function applyFmt(f) {
+  const ed = ui.body.querySelector('.cb-notes');
+  if (!ed) return;
+  const keep = [[ed, ed.scrollTop]];
+  for (let el = ed.parentElement; el; el = el.parentElement) if (el.scrollTop) keep.push([el, el.scrollTop]);
+  const sel = getSelection();
+  if (!sel.rangeCount || !ed.contains(sel.anchorNode)) {
+    ed.focus({ preventScroll: true });
+    const r = document.createRange();
+    r.selectNodeContents(ed);
+    r.collapse(false);
+    sel.removeAllRanges();
+    sel.addRange(r);
+  }
+  document.execCommand('styleWithCSS', false, false);
+  const inBlock = (tag) => { let n = sel.anchorNode; for (; n && n !== ed; n = n.parentNode) if (n.nodeType === 1 && tag.test(n.tagName)) return true; return false; };
+  if (f === 'bold') document.execCommand('bold');
+  else if (f === 'italic') document.execCommand('italic');
+  else if (f === 'strike') document.execCommand('strikeThrough');
+  else if (f === 'h') document.execCommand('formatBlock', false, inBlock(/^H[1-6]$/) ? 'p' : 'h5');
+  else if (f === 'bullet') document.execCommand('insertUnorderedList');
+  else if (f === 'num') document.execCommand('insertOrderedList');
+  else if (f === 'quote') document.execCommand('formatBlock', false, inBlock(/^BLOCKQUOTE$/) ? 'p' : 'blockquote');
+  else if (f === 'hr') document.execCommand('insertHorizontalRule');
   for (const [el, y] of keep) el.scrollTop = y;
-  if (window.scrollY !== pageY) window.scrollTo(window.scrollX, pageY);
+  notesInputFrom(ed);
 }
 
 function changed(full = true) {
@@ -1048,7 +1080,23 @@ export function openBuilder(sheet, opts = {}) {
     ui = { root, nav: root.querySelector('.cb-nav'), body: root.querySelector('.cb-body'), sheetEl: root.querySelector('.cb-sheet') };
     root.addEventListener('click', onClick);
     root.addEventListener('change', (e) => { if (e.target.type === 'file') onFile(e); else if (!e.target.dataset.text) onInput(e); });
-    root.addEventListener('input', (e) => { if (e.target.dataset.text || e.target.type === 'number') onInput(e); });
+    root.addEventListener('input', (e) => {
+      if (e.target.dataset?.notes) return notesInputFrom(e.target);
+      if (e.target.dataset.text || e.target.type === 'number') onInput(e);
+    });
+    // Кнопки форматування не забирають курсор із нотаток
+    root.addEventListener('mousedown', (e) => { if (e.target.closest('.cb-fmt button')) e.preventDefault(); });
+    // Вставка в нотатки — лише простий текст (без чужих стилів і розмітки)
+    root.addEventListener('paste', (e) => {
+      if (!e.target.closest?.('.cb-notes')) return;
+      e.preventDefault();
+      document.execCommand('insertText', false, e.clipboardData.getData('text/plain'));
+    });
+    root.addEventListener('keydown', (e) => {
+      if (!e.target.closest?.('.cb-notes') || !(e.ctrlKey || e.metaKey)) return;
+      const f = { b: 'bold', i: 'italic' }[e.key.toLowerCase()] || { 'и': 'bold', 'ш': 'italic' }[e.key.toLowerCase()];
+      if (f) { e.preventDefault(); applyFmt(f); }
+    });
     root.addEventListener('keydown', (e) => { if (e.key === 'Escape') finish(false); e.stopPropagation(); });
   }
   ui.sheet = { ...newSheet(), ...structuredClone(sheet || {}) };

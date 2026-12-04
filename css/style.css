@@ -534,7 +534,11 @@ body.cb-open { overflow: hidden; }
 @media (max-width: 560px) { .cb-paint-row { grid-template-columns: 1fr; } }
 /* Нотатки героя: на всю висоту вікна й читабельний шрифт */
 .cb-body textarea.cb-notes, .cb-body textarea.cb-desc { font-family: var(--f-body, inherit); font-weight: 400; font-size: 15px; line-height: 1.55; letter-spacing: 0; padding: 8px 10px; }
-.cb-body textarea.cb-notes { min-height: max(260px, calc(100vh - 460px)); }
+.cb-notes-l { display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; }
+.cb-notes-l > label { margin: 0; }
+.cb-body .cb-notes { min-height: max(260px, calc(100vh - 460px)); max-height: calc(100vh - 220px); overflow-y: auto; resize: vertical; color: var(--text); background: var(--inset); border: 1px solid var(--line); border-radius: 7px; font-family: var(--f-body, inherit); font-weight: 400; font-size: 15px; line-height: 1.55; padding: 8px 10px; outline: none; cursor: text; white-space: pre-wrap; word-break: break-word; }
+.cb-body .cb-notes:focus { border-color: var(--accent); }
+.cb-body .cb-notes h5 { font-size: 16px; }
 /* Панель форматування нотаток і їхній вигляд на аркуші */
 .cb-fmt { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
 .cb-fmt button { margin: 0; min-width: 34px; height: 30px; padding: 0 8px; font-size: 14px; line-height: 1; }

@@ -3761,7 +3761,7 @@ document.querySelectorAll('#cam-bar button').forEach((b) => b.addEventListener('
   if (b.dataset.rot) rotateView(+b.dataset.rot);
 }));
 window.addEventListener('keydown', (e) => {
-  if (e.target.closest('input, select, textarea')) return;
+  if (e.target.closest('input, select, textarea, [contenteditable]')) return;
   const k = e.key.toLowerCase();
   // Ctrl+Z / Ctrl+Y (і Ctrl+Shift+Z) — скасувати / повернути правку карти (працює й на кирилиці: я / н)
   if ((e.ctrlKey || e.metaKey) && net.role !== 'client' && ['z', 'я', 'y', 'н'].includes(k)) {
