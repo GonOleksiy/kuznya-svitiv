@@ -481,6 +481,25 @@ export function openSheetView(sheet, { img = null, owner = '' } = {}) {
   document.body.append(w);
 }
 
+// Аркуш у PDF: окреме вікно з тим самим виглядом, усі вміння розгорнуті, далі «Зберегти як PDF» у вікні друку
+function printSheet() {
+  const w = window.open('', '_blank');
+  if (!w) return alert('Дозволь спливні вікна для сайту, щоб зберегти аркуш');
+  const sh = ui.sheetEl.cloneNode(true);
+  sh.querySelectorAll('details').forEach((x) => { x.open = true; });
+  sh.querySelectorAll('.sh-warn').forEach((x) => x.remove());
+  const css = [...document.querySelectorAll('link[rel="stylesheet"], style')].map((l) => l.outerHTML.replace(/href="(?!https?:)/, `href="${new URL('.', location.href).href}`)).join('');
+  const de = document.documentElement;
+  w.document.write(`<!doctype html><html lang="${de.lang}" class="${de.className}"><head><meta charset="utf-8"><title>${esc(ui.sheet.name || 'Герой')}</title><base href="${new URL('.', location.href).href}">${css}
+    <style>*{-webkit-print-color-adjust:exact;print-color-adjust:exact}html,body{height:auto!important;overflow:visible!important}body{margin:0;background:#1c130c}
+    .cb-sheet{position:static!important;display:block!important;overflow:visible!important;max-height:none!important;height:auto!important;width:auto!important;border:0!important;padding:18px 22px!important}
+    details>summary{list-style:none}details>summary::-webkit-details-marker{display:none}@page{margin:8mm}</style></head>
+    <body class="${document.body.className}">${sh.outerHTML}</body></html>`);
+  w.document.close();
+  const go = () => setTimeout(() => { w.focus(); w.print(); }, 400);
+  if (w.document.readyState === 'complete') go(); else w.addEventListener('load', go);
+}
+
 /* ================= Вікно конструктора ================= */
 const STEPS = [
   ['class', '⚔️ Клас'], ['species', '🧝 Вид'], ['bg', '📜 Передісторія'], ['abilities', '💪 Характеристики'],
@@ -1037,6 +1056,7 @@ async function onClick(e) {
   }
   if (act === 'save') return finish(true);
   if (act === 'close') return finish(false);
+  if (act === 'pdf') return printSheet();
   if (act === 'place') { await finish(true); return ui?.opts.place?.(s); }
 }
 
@@ -1073,7 +1093,7 @@ export function openBuilder(sheet, opts = {}) {
     root.className = 'hidden';
     root.innerHTML = `<div class="cb-win">
       <div class="cb-top"><b>🧙 Конструктор персонажа</b><span class="cb-sp"></span>
-        <button data-act="place" class="cb-place"></button><button data-act="save" class="primary cb-save">💾 Зберегти</button><button data-act="close" title="Закрити">✖</button></div>
+        <button data-act="pdf" title="Зберегти аркуш героя в PDF або надрукувати">📄 PDF</button><button data-act="place" class="cb-place"></button><button data-act="save" class="primary cb-save">💾 Зберегти</button><button data-act="close" title="Закрити">✖</button></div>
       <div class="cb-main"><nav class="cb-nav">${STEPS.map(([id, n]) => `<button data-step="${id}">${n}</button>`).join('')}</nav>
         <div class="cb-body"></div><div class="cb-sheet"></div></div></div>`;
     document.body.appendChild(root);
