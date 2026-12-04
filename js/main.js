@@ -1,16 +1,16 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { generateMap, layoutToMap, castleLayout, T, WALKABLE, THEMES, KEY_COLORS } from './mapgen.js';
-import { CITY_KINDS, CITY_SIZE, RELIEFS } from './citygen.js';
+import { generateMap, layoutToMap, castleLayout, makeRng, T, WALKABLE, THEMES, KEY_COLORS } from './mapgen.js';
+import { CITY_KINDS, CITY_SIZE, RELIEFS, genHouse, HOUSE_TYPES, buildingLabel } from './citygen.js';
 import { PROVIDERS, FREE_AIS, getEnabled, setEnabled, generateLayout, getApiKey, setApiKey, buildChatPrompt, parseLayoutText, askFreeText } from './ai.js';
 import { Board } from './board.js';
 import { loadPropModels, onKitLoaded, getCatalog, kitsReady, footprint, KEY_HEX } from './props3d.js';
 import { Music, MOODS, FLAVORS } from './music.js';
 import { createTravel } from './travel.js';
 import { MAP_STYLES, STYLE_LIGHT } from './maprender.js';
-import { ICONS, SIZES, KINDS, drawFigure, drawFromImage, drawLabel } from './tokens.js';
-import { MODELS, FIG_CREDIT, isCartoonModel, figureSpec, USE_3D, makeModelFigure, makeWoodenFigure, drawTile, artUrl, woodTexture } from './figures.js';
+import { ICONS, SIZES, KINDS, drawFigure, drawFromImage, drawLabel, labelFontReady } from './tokens.js';
+import { MODELS, FIG_CREDIT, isCartoonModel, figureSpec, USE_3D, makeModelFigure, makeWoodenFigure, drawTile, artUrl } from './figures.js';
 import { rollFormula, describeRoll } from './dice.js';
 import * as store from './storage.js';
 import { ART_AIS, ART_STYLES, getArtStyle, setArtStyle, paintCharacter, smartCutout, recutDataURL } from './art.js';
@@ -593,8 +593,8 @@ async function upsertTokenView(t) {
   let canvas, fig = null, pixel = false;
   try {
     if (t.img && spec.flat) canvas = drawFromImage(await loadImage(t.img), t.color);
-    else if (spec.art) canvas = drawFromImage(await loadImage(artUrl(spec.art)), t.color, woodTexture());
-    else if (spec.tile) { canvas = await drawTile(spec.tile); pixel = true; }
+    else if (spec.art) canvas = drawFromImage(await loadImage(artUrl(spec.art)), t.color);
+    else if (spec.tile) { canvas = await drawTile(spec.tile, t.color); pixel = true; }
     else canvas = drawFigure(t);
   } catch {
     canvas = drawFigure(t);
@@ -613,7 +613,7 @@ async function upsertTokenView(t) {
   const ghost = ghost0;
   // body — те, що рухається й нахиляється; pick — невидима «колба» для кліків мишкою
   let hgt = ((t.img && spec.flat) || spec.art ? 1.8 : 1.45) * scale; // намальовані ШІ фігурки вищі й тонші — робимо їх більшими
-  if (!fig) fig = makeWoodenFigure(canvas, hgt, s, !!ghost, pixel);
+  if (!fig) fig = makeWoodenFigure(canvas, hgt, s, !!ghost, pixel, t.color);
   hgt = fig.height;
   const body = new THREE.Group();
   body.add(fig.obj);
@@ -624,7 +624,7 @@ async function upsertTokenView(t) {
 
   const base = new THREE.Mesh(
     new THREE.CircleGeometry(0.42 * s, 40),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(t.color), transparent: true, opacity: 0.85 }),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false }), // невидима ціль для кліку: колір сторони тепер на дерев'яній підставці
   );
   base.rotation.x = -Math.PI / 2;
   base.position.y = 0.012;
@@ -659,7 +659,8 @@ async function upsertTokenView(t) {
   const target = tokenWorld(t);
   group.position.copy(target);
   tokenGroup.add(group);
-  views.set(t.id, { group, sprite, body, fig, base, ring, label, target, thumb: canvas.toDataURL(), hp: t.hp, yaw: null });
+  views.set(t.id, { group, sprite, body, fig, base, ring, label, target, thumb: canvas.toDataURL(), hp: t.hp, yaw: null, labelY: hgt + 0.12, standR: 0.33 * s });
+  syncFall(t, views.get(t.id), true);
   if (fig.play && t.maxHp && t.hp <= 0) fig.play('death', true);
   fogRev++;
   renderTokenList();
@@ -670,7 +671,8 @@ function removeTokenView(id) {
   if (!v) return;
   v.group.traverse((o) => {
     if (o.geometry) o.geometry.dispose();
-    if (o.material) { o.material.map?.dispose(); o.material.dispose(); }
+    // спільні матеріали (дерев'яні підставки, кеш за кольором) не чіпаємо
+    for (const m of [o.material].flat()) if (m && !m.userData.shared) { m.map?.dispose(); m.dispose(); }
   });
   v.fig?.dispose?.();
   tokenGroup.remove(v.group);
@@ -678,8 +680,11 @@ function removeTokenView(id) {
   views.delete(id);
 }
 
+// Шрифт табличок (Alegreya) довантажився — перемалювати підписи, намальовані запасним шрифтом
+labelFontReady.then(() => views.forEach((v, id) => { const t = getToken(id); if (t) refreshLabel(t); }));
 function refreshLabel(t) {
   const v = views.get(t.id);
+  if (v && v.hp != null && t.hp !== v.hp) deathTrack(t, v.hp);
   if (!v) return;
   v.label.material.map.dispose();
   v.label.material.map = labelTexture(t);
@@ -690,6 +695,65 @@ function refreshLabel(t) {
     else if (v.hp <= 0) v.fig.play('idle');
   }
   v.hp = t.hp;
+  syncFall(t, v);
+}
+
+/* ----- 🪦 Фігурка падає, коли хіти скінчились (без тями чи загинула), і встає, коли її підлікують -----
+   Дерев'яна фігурка разом із підставкою перекидається навзнак на вільну сусідню клітинку
+   (де нема стіни й інших фігурок; якщо можна — подалі від камери, щоб нікого не закривала). */
+const isDown = (t) => t.maxHp > 0 && t.hp <= 0;
+function syncFall(t, v, instant = false) {
+  if (!v?.fig?.fixed) return;
+  const down = isDown(t);
+  if (down && !v.down) {
+    v.fallYaw = fallDirection(t);
+    if (instant) v.fall = 1; // уже лежала, коли фігурку перемалювали
+  }
+  v.down = down;
+}
+function fallDirection(t) {
+  const s = occ(t), cam = camera.position, w = tokenWorld(t);
+  const away = new THREE.Vector2(w.x - cam.x, w.z - cam.z).normalize();
+  let best = null;
+  for (const [dx, dy] of [[0, 1], [1, 0], [-1, 0], [0, -1]]) {
+    // клітинки вздовж боку, куди падає: мають бути прохідні й вільні
+    let free = 0;
+    for (let k = 0; k < s; k++) {
+      const x = dx ? (dx > 0 ? t.x + s : t.x - 1) : t.x + k, y = dy ? (dy > 0 ? t.y + s : t.y - 1) : t.y + k;
+      if (isWalkable(x, y) && !occupied(x, y, 1, t.id)) free++;
+    }
+    const score = (free === s ? 10 : free) + (dx * away.x + dy * away.y) * 2 + Math.random() * 0.5;
+    if (!best || score > best.score) best = { score, dx, dy };
+  }
+  return Math.atan2(-best.dx, -best.dy); // лицем у протилежний бік — тоді впаде навзнак у бік (dx, dy)
+}
+const bounceOut = (u) => {
+  const n = 7.5625, d = 2.75;
+  if (u < 1 / d) return n * u * u;
+  if (u < 2 / d) return n * (u -= 1.5 / d) * u + 0.75;
+  if (u < 2.5 / d) return n * (u -= 2.25 / d) * u + 0.9375;
+  return n * (u -= 2.625 / d) * u + 0.984375;
+};
+const _fallQ = new THREE.Quaternion(), _fallE = new THREE.Euler(0, 0, 0, 'YXZ'), _fallP = new THREE.Vector3(), _fallR = new THREE.Vector3();
+// Повертає true, якщо фігурка зараз падає / лежить / встає (тоді звичайний поворот до камери не працює)
+function stepFall(v, f, dt) {
+  const goal = v.down ? 1 : 0;
+  v.fall ??= 0;
+  if (v.fall === goal && !goal) return false;
+  v.fall = goal > v.fall ? Math.min(1, v.fall + dt / 0.75) : Math.max(0, v.fall - dt / 0.55);
+  const e = v.down ? bounceOut(v.fall) : v.fall * v.fall * (3 - 2 * v.fall);
+  const th = e * 1.49; // ~85°: дошка лягає на край підставки
+  const R = v.standR || 0.33;
+  _fallE.set(-th, v.fallYaw || 0, 0, 'YXZ');
+  f.quaternion.setFromEuler(_fallE);
+  // обертаємо навколо нижнього краю підставки з того боку, куди падає
+  _fallP.set(0, 0, -R);
+  _fallR.copy(_fallP).applyQuaternion(_fallQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, v.fallYaw || 0));
+  _fallP.applyQuaternion(f.quaternion);
+  f.position.set(_fallR.x - _fallP.x, _fallR.y - _fallP.y, _fallR.z - _fallP.z);
+  if (v.label && v.labelY) v.label.position.y = v.labelY + (0.55 - v.labelY) * e;
+  if (!v.fall && !goal) { f.rotation.set(0, v.yaw || 0, 0); f.position.set(0, 0, 0); if (v.label) v.label.position.y = v.labelY; }
+  return v.fall > 0;
 }
 
 function pickToken(raycaster) {
@@ -827,7 +891,7 @@ window.addEventListener('pointermove', (e) => {
     return;
   }
   if (!drag) {
-    if ((editTool === 'prop' || editTool === 'unprop') && e.target === renderer.domElement && e.buttons === 0) {
+    if ((editTool === 'prop' || editTool === 'unprop' || editTool === 'paste') && e.target === renderer.domElement && e.buttons === 0) {
       const c = cellAt(e);
       if (c) { editDrag = { a: c, b: c }; showEditPreview(); editDrag = null; }
       return;
@@ -1197,6 +1261,16 @@ $('#art-all').addEventListener('click', () => {
 });
 
 /* ---------- Список фігурок на карті ---------- */
+// 💀 Рядок кидків від смерті: зелені кружечки — успіхи, червоні — провали
+function dsRow(t) {
+  const ds = t.ds;
+  if (ds.dead) return '<div class="ti-ds dead">☠️ Загинув</div>';
+  if (ds.stable) return '<div class="ti-ds stable">🩹 Стабілізований — лежить без тями</div>';
+  const dots = (n, cls) => `<i class="${cls}"></i>`.repeat(n) + '<i></i>'.repeat(3 - n);
+  const mine = net.role !== 'client' || t.owner === net.name;
+  return `<div class="ti-ds">💀 <span class="ds-s" title="Успіхи">${dots(ds.s, 'ok')}</span><span class="ds-f" title="Провали">${dots(ds.f, 'bad')}</span>
+    ${mine ? '<button class="ds-roll" title="Кидок від смерті: d20, 10+ — успіх, 1 — два провали, 20 — встає з 1 хітом">🎲 Кидок</button>' : ''}<button class="ds-stab host-only" title="Стабілізувати: Медицина СК 10 або «Щадити вмираючого»">🩹</button></div>`;
+}
 function renderTokenList() {
   const active = state.init.order[state.init.turn];
   const others = state.tokens.filter((t) => (t.level ?? 0) !== viewLevel).length;
@@ -1211,6 +1285,7 @@ function renderTokenList() {
           <span class="host-only"><button class="hp-btn" data-d="-1" title="−1 HP">−</button><button class="hp-btn" data-d="1" title="+1 HP">+</button></span>${hideHp(t) ? '</span>' : ''}
           <label class="ti-alt" title="Висота над поверхнею, фт — політ, левітація (PageUp / PageDown для вибраної фігурки)">🪽<input class="alt" type="number" step="5" min="0" max="500" value="${+t.alt || 0}" ${net.role === 'client' && !canMove(t) ? 'disabled' : ''}></label>
         </div>
+        ${t.ds ? dsRow(t) : ''}
         ${isRev() ? `<div class="ti-rev">${revBadge(t)}</div>` : ''}
         ${t.ai && net.role !== 'client' && !t.sheetId ? `<div class="ti-ai" title="Бойові дані для ШІ (у героя з аркуша беруться з аркуша)">
           КЗ <input class="ai-ac" type="number" value="${t.ac ?? 12}">
@@ -1245,6 +1320,8 @@ $('#token-list').addEventListener('click', async (e) => {
   const t = getToken(id);
   if (!t) return;
   if (e.target.closest('.cast')) return openSpellPanel(id);
+  if (e.target.closest('.ds-roll')) return net.role === 'client' ? net.send({ t: 'tpatch', id, patch: { deathSave: 1 } }) : deathSave(t);
+  if (e.target.closest('.ds-stab')) return net.role !== 'client' && stabilize(t);
   if (e.target.closest('.rv-open')) return openRvPanel(id);
   if (net.role === 'client' && !e.target.closest('.focus')) { if (!e.target.closest('input, select')) selectToken(id); return; }
   if (e.target.closest('.del')) return removeToken(id);
@@ -1690,7 +1767,82 @@ function isRev() { return state.rules === 'reverse'; }
 function hurt(t, dmg) {
   const temp = Math.min(+t.thp || 0, dmg);
   if (temp) { t.thp -= temp; if (!t.thp) delete t.thp; }
-  t.hp = Math.max(0, t.hp - (dmg - temp));
+  const prev = t.hp, real = dmg - temp;
+  t.hp = Math.max(0, t.hp - real);
+  if (!dying(t) || net.role === 'client' || real <= 0) return;
+  // ☠️ Миттєва смерть: шкода понад нуль не менша за найбільші хіти. Удар по тому, хто вже лежить, — провал кидка від смерті
+  if (prev > 0) {
+    if (real - prev >= t.maxHp) killHero(t, 'шкода така сильна, що смерть настає миттєво');
+    else fallDown(t);
+  } else if (t.ds && !t.ds.dead) {
+    if (real >= t.maxHp) killHero(t, 'удар добиває лежачого');
+    else deathMark(t, 1, 'отримує удар, лежачи без тями');
+  }
+}
+
+/* ================= 💀 Кидки від смерті (як у D&D 5e) =================
+   Герой на 0 хітів падає без тями. На початку свого ходу кидає d20: 10+ — успіх, менше — провал, 1 — два провали,
+   20 — приходить до тями з 1 хітом. Три успіхи — стабілізований (лежить, але не вмирає), три провали — смерть.
+   Будь-яке лікування піднімає героя, а шкода лежачому — ще один провал. Монстри на 0 хітів просто гинуть. */
+const dying = (t) => isHero(t) && t.maxHp > 0 && t.hp <= 0;
+const dsMarks = (ds) => `<span class="ds-marks"><span class="ds-ok">${'●'.repeat(ds.s)}${'○'.repeat(3 - ds.s)}</span> <span class="ds-bad">${'●'.repeat(ds.f)}${'○'.repeat(3 - ds.f)}</span></span>`;
+function fallDown(t) {
+  t.ds = { s: 0, f: 0 };
+  log(`💀 ${esc(t.name)} падає без тями! З наступного ходу — кидки від смерті`, 'fail');
+}
+function killHero(t, why) {
+  t.ds = { s: 0, f: 3, dead: true };
+  log(`☠️ ${esc(t.name)} гине: ${why}`, 'fail');
+}
+function deathMark(t, n, why) {
+  const ds = (t.ds ||= { s: 0, f: 0 });
+  delete ds.stable;
+  ds.f = Math.min(3, ds.f + n);
+  if (ds.f >= 3) return killHero(t, `${why} — третій провал`);
+  log(`💀 ${esc(t.name)}: ${why} — провал ${dsMarks(ds)}`, 'fail');
+}
+// Сам кидок робить майстер; гравець просить через мережу — кубик чесний, на боці майстра
+function deathSave(t) {
+  if (!dying(t) || t.ds?.dead || t.ds?.stable) return;
+  const ds = (t.ds ||= { s: 0, f: 0 });
+  const res = rollFormula('1d20');
+  showRoll(res);
+  const d = res.total;
+  if (d === 20) {
+    t.hp = 1;
+    delete t.ds;
+    log(`🌟 ${esc(t.name)}: кидок від смерті — <b>20</b>! Приходить до тями з 1 хітом`, 'crit');
+  } else {
+    if (d === 1) ds.f += 2; else if (d >= 10) ds.s++; else ds.f++;
+    ds.f = Math.min(3, ds.f);
+    if (ds.f >= 3) killHero(t, `кидок від смерті — <b>${d}</b>, третій провал`);
+    else if (ds.s >= 3) { ds.stable = true; log(`🩹 ${esc(t.name)}: кидок від смерті — <b>${d}</b>, третій успіх. Стабілізований: лежить без тями, але вже не вмирає`, 'crit'); }
+    else log(`💀 ${esc(t.name)}: кидок від смерті — <b>${d}</b>${d === 1 ? ' (1 — два провали!)' : d >= 10 ? ' — успіх' : ' — провал'} ${dsMarks(ds)}`, d >= 10 ? 'info' : 'fail');
+  }
+  afterDs(t);
+}
+// 🩹 Стабілізувати (Медицина СК 10, «Щадити вмираючого», набір цілителя)
+function stabilize(t) {
+  if (!dying(t) || t.ds?.dead) return;
+  t.ds = { s: 3, f: t.ds?.f || 0, stable: true };
+  log(`🩹 ${esc(t.name)} стабілізований: лежить без тями, але більше не кидає від смерті`, 'info');
+  afterDs(t);
+}
+function afterDs(t) {
+  refreshLabel(t);
+  renderTokenList();
+  renderInit();
+  save();
+}
+// Хіти змінились іншим шляхом (лікування, правка числа, відпочинок): підняти героя чи покласти
+function deathTrack(t, prev) {
+  if (net.role === 'client' || !isHero(t) || !t.maxHp) return;
+  if (t.hp > 0 && t.ds) {
+    const wasDead = t.ds.dead;
+    delete t.ds;
+    log(wasDead ? `✨ ${esc(t.name)} повертається до життя` : `💚 ${esc(t.name)} приходить до тями (${t.hp}/${t.maxHp})`, 'crit');
+    renderTokenList();
+  } else if (t.hp <= 0 && prev > 0 && !t.ds) { fallDown(t); renderTokenList(); }
 }
 // Герої, поставлені на карту раніше, ще не мають СПР/ІНТ — беремо з їхніх аркушів
 async function fillSheetMods() {
@@ -2114,6 +2266,11 @@ function nextTurn() {
   }
   renderInit();
   if (t) { selectToken(t.id); focusToken(t.id); toast(`Хід: ${t.name}`); }
+  if (t && dying(t) && !t.ds?.dead && !t.ds?.stable) {
+    t.ds ||= { s: 0, f: 0 };
+    if (t.ai) deathSave(t); // ШІ-герой кидає сам
+    else { log(`💀 Хід ${esc(t.name)}: кидок від смерті — кнопка 🎲 у списку фігурок`, 'info'); renderTokenList(); }
+  }
   save();
   maybeAiTurn();
 }
@@ -2417,19 +2574,22 @@ function syncWallsOpt() {
   $('#edit-walls').closest('label').classList.toggle('hidden', editTool !== 'paint' || +$('#edit-material').value !== T.FLOOR);
 }
 $('#edit-material').addEventListener('change', syncWallsOpt);
-fillSelect($('#edit-gen-theme'), [...themeOpts(), ['castle', '🏰 Замок (мури, вежі, донжон)']]);
+fillSelect($('#edit-gen-theme'), [...themeOpts(), ['castle', '🏰 Замок (мури, вежі, донжон)'], ...HOUSE_TYPES.map((k) => ['b:' + k, `${buildingLabel(k)} — одна будівля`])]);
 const TOOL_HINTS = {
   paint: 'Пензель: обери матеріал і тягни прямокутник. Підлога з галочкою «Обнести стінами» — це кімната: стіни по краю, накладені кімнати з\'єднуються. Щоб стерти — 🧽 Гумка.',
   erase: 'Гумка: тягни прямокутник — усе в ньому зникне.',
   door: 'Двері: клікни по стіні (або протягни вздовж стіни). Клік по наявних дверях змінює їхній замок. Ключ до замка постав інструментом 🪑 «Предмет».',
   ground: 'Земля: тягни прямокутник — «Пагорб» і «Низина» роблять плавний схил до країв, «Підняти» й «Опустити» — рівну терасу, «Вирівняти» — рівний майданчик. Стіни, предмети й фігурки стають на нову висоту.',
   height: 'Висота: клікни всередині кімнати — її стіни отримають задану висоту. Або протягни по стінах.',
-  gen: 'Згенерувати тут: тягни прямокутник від 8×8 — у ньому з\'явиться нова локація обраного типу.',
-  aigen: 'ШІ-пензель: опиши, що має бути (напр. «цвинтар з каплицею»), і тягни прямокутник від 8×8 — ШІ перебудує цю ділянку. Потрібен ключ ШІ (блок «Нова локація» → 🤖 ШІ).',
+  gen: 'Згенерувати тут: тягни прямокутник від 8×8 — у ньому з\'явиться нова локація обраного типу. Обери «🏠 … — одна будівля» і тягни від 5×5 — з\'явиться один будинок з меблями, вхід — до стежки поруч.',
+  aigen: 'ШІ-пензель: опиши, що має бути (напр. «цвинтар з каплицею»), і тягни прямокутник від 8×8 — ШІ перебудує цю ділянку. Обери вище «🏠 … — одна будівля» — і ШІ збудує один будинок за описом (від 5×5). Потрібен ключ ШІ (блок «Нова локація» → 🤖 ШІ).',
   stairs: 'Сходи: клікни по клітинці — з\'являться сходи, а на сусідньому поверсі — вихід з них.',
   unprop: 'Прибрати предмети: клікни по предмету або протягни прямокутник — усі предмети в ньому зникнуть, а підлога й стіни лишаться. (Сходи прибирає 🧽 Гумка.)',
   prop: 'Предмет: клікни — став точно туди, куди клікнув: на підлогу, на стіл чи полицю, а стяг, щит чи смолоскип — на стіну. Протягни — заповнити область (паркан, ряд надгробків). Потім ✥ «Позиція» — підсунути, покрутити, змінити розмір.',
   move: 'Позиція: клікни по предмету — з\'являться стрілки, як у Blender. G — рухати, R — крутити (по всіх осях), S — розмір, Delete — видалити, Ctrl+D — копія, Esc — зняти вибір.',
+  window: 'Вікно: клікни по стіні або протягни вздовж неї — у стіні з\'явиться вікно (нижня частина — підвіконня, вище — скло). Клік по вікну — знову суцільна стіна.',
+  copy: 'Копіювати: виділи прямокутник із будівлями — запам\'ятаються підлога, стіни, вікна, двері й усі предмети. Далі — інструмент «📌 Вставити».',
+  paste: 'Вставити: наведи — рамка покаже розмір, клікни — скопійована ділянка з\'явиться тут (лівий верхній кут — під курсором). Можна повернути чи віддзеркалити. Працює й на іншій карті чи поверсі.',
   resize: 'Розмір карти: тягни прямокутник нових меж (можна й за межі столу) — карта розшириться або обріжеться.',
   reveal: 'Відкрити туман: тягни прямокутник — гравці побачать цю частину карти.',
   hide: 'Сховати в туман: тягни прямокутник — ця частина знову стане нерозвіданою.',
@@ -2442,6 +2602,7 @@ function setEditTool(tool) {
   $('#edit-hint').textContent = editTool ? TOOL_HINTS[editTool] : 'Обери інструмент. Права кнопка миші — рухати камеру, колесо — зум.';
   document.querySelectorAll('.edit-opt').forEach((el) => el.classList.toggle('hidden', !el.dataset.for.split(' ').includes(editTool)));
   syncWallsOpt();
+  if (editTool === 'paste') clipInfo();
   renderer.domElement.style.cursor = editTool === 'move' ? 'pointer' : editTool ? 'crosshair' : '';
   $('#stage').classList.toggle('editing', !!editTool);
   if (!editTool) editPreview.visible = false;
@@ -2460,7 +2621,7 @@ editPreview.rotation.x = -Math.PI / 2;
 editPreview.renderOrder = 20;
 editPreview.visible = false;
 scene.add(editPreview);
-const TOOL_COLORS = { move: 0x5fd0ff, room: 0xffd54a, paint: 0x5fd0ff, erase: 0xff5a4a, door: 0xc98b2e, height: 0xb48cff, gen: 0x4cc45a, aigen: 0xb06cff, stairs: 0xffffff, resize: 0xff9a2e, reveal: 0x9fe3ff, hide: 0x223366, prop: 0xff7ad9, unprop: 0xff9f43 };
+const TOOL_COLORS = { move: 0x5fd0ff, room: 0xffd54a, paint: 0x5fd0ff, erase: 0xff5a4a, door: 0xc98b2e, height: 0xb48cff, gen: 0x4cc45a, aigen: 0xb06cff, stairs: 0xffffff, resize: 0xff9a2e, reveal: 0x9fe3ff, hide: 0x223366, prop: 0xff7ad9, unprop: 0xff9f43, window: 0x8fd3ff, copy: 0xffe066, paste: 0x7dff9a };
 
 function cellAt(e) {
   setRay(e);
@@ -2476,10 +2637,101 @@ function showEditPreview() {
   const r = editRect();
   let w = r.x1 - r.x0 + 1, h = r.y1 - r.y0 + 1;
   if (editTool === 'prop' && w === 1 && h === 1) ({ w, h } = propChoice());
+  if (editTool === 'paste' && clip) ({ w, h } = clipSize());
   editPreview.scale.set(w, h, 1);
   editPreview.position.set(r.x0 + w / 2 - map.width / 2, 0.06 + (map.heights ? 0 : 0), r.y0 + h / 2 - map.height / 2);
   editPreview.material.color.setHex(TOOL_COLORS[editTool] || 0xffffff);
   editPreview.visible = true;
+}
+
+/* ----- 📋 Копіювати / 📌 вставити ділянку: клітинки, висоти стін, кольори, вікна, замки на дверях і предмети -----
+   Буфер живе в пам'яті й у localStorage — тож можна перенести будинок на іншу карту чи поверх. */
+let clip = (() => { try { return JSON.parse(localStorage.getItem('kuznya.clip') || 'null'); } catch { return null; } })();
+const clipRot = () => (+$('#edit-paste-rot')?.value || 0) & 3;
+const clipFlip = () => !!$('#edit-paste-flip')?.checked;
+function clipSize() {
+  return clipRot() % 2 ? { w: clip.h, h: clip.w } : { w: clip.w, h: clip.h };
+}
+function clipInfo() {
+  const el = $('#edit-clip-info');
+  if (el) el.textContent = clip ? `У буфері: ділянка ${clip.w}×${clip.h}, предметів — ${clip.props.length}. Наведи й клікни, куди вставити.` : 'Спершу скопіюй ділянку інструментом «📋 Копіювати».';
+}
+function copyArea(m, c) {
+  const W = m.width, w = c.x1 - c.x0 + 1, h = c.y1 - c.y0 + 1;
+  const pick = (arr) => (arr ? Array.from({ length: w * h }, (_, k) => arr[(c.y0 + ((k / w) | 0)) * W + c.x0 + (k % w)] || 0) : null);
+  const locks = {};
+  for (const [i, v] of Object.entries(m.locks || {})) {
+    const x = i % W, y = (i / W) | 0;
+    if (x >= c.x0 && x <= c.x1 && y >= c.y0 && y <= c.y1) locks[(y - c.y0) * w + (x - c.x0)] = v;
+  }
+  const props = m.props.filter((p) => inRect(p, c) && p.type !== 'stairs').map((p) => {
+    const q = structuredClone(p);
+    q.x -= c.x0; q.y -= c.y0;
+    if (q.fx != null) q.fx -= c.x0;
+    if (q.fz != null) q.fz -= c.y0;
+    delete q.sd;
+    return q;
+  });
+  clip = { w, h, cells: pick(m.cells), heights: pick(m.heights), tone: pick(m.tone), win: pick(m.win), locks, props };
+  try { localStorage.setItem('kuznya.clip', JSON.stringify(clip)); } catch { /* завеликий — лишається в пам'яті */ }
+  clipInfo();
+  toast(`📋 Скопійовано ділянку ${w}×${h} (предметів: ${props.length}). Тепер — «📌 Вставити»`);
+}
+function pasteArea(m, ox, oy) {
+  const W = m.width, H = m.height, k = clipRot(), flip = clipFlip();
+  const { w: cw, h: ch } = clipSize();
+  const cellT = (x, y) => { // клітинка буфера → клітинка на карті (відносно кута вставки)
+    let a = flip ? clip.w - 1 - x : x, b = y, ww = clip.w, hh = clip.h;
+    for (let i = 0; i < k; i++) { [a, b] = [hh - 1 - b, a]; [ww, hh] = [hh, ww]; }
+    return [a, b];
+  };
+  const ptT = (fx, fz) => { // дробова точка (fx, fz у клітинках від кута буфера)
+    let a = flip ? clip.w - fx : fx, b = fz, ww = clip.w, hh = clip.h;
+    for (let i = 0; i < k; i++) { [a, b] = [hh - b, a]; [ww, hh] = [hh, ww]; }
+    return [a, b];
+  };
+  const area = { x0: ox, y0: oy, x1: Math.min(W - 1, ox + cw - 1), y1: Math.min(H - 1, oy + ch - 1) };
+  m.props = m.props.filter((p) => !inRect(p, area) || p.type === 'stairs');
+  for (const key of ['heights', 'tone', 'win']) if (clip[key]?.some(Boolean)) m[key] ||= new Array(W * H).fill(0);
+  m.locks ||= {};
+  for (let y = 0; y < clip.h; y++) for (let x = 0; x < clip.w; x++) {
+    const [a, b] = cellT(x, y), tx = ox + a, ty = oy + b;
+    if (tx < 0 || ty < 0 || tx >= W || ty >= H) continue;
+    const i = ty * W + tx, j = y * clip.w + x;
+    m.cells[i] = clip.cells[j];
+    for (const key of ['heights', 'tone', 'win']) if (m[key]) m[key][i] = clip[key]?.[j] || 0;
+    if (clip.locks[j]) m.locks[i] = clip.locks[j]; else delete m.locks[i];
+    if (m.doors?.[i]) delete m.doors[i];
+  }
+  const turn = (-k * Math.PI) / 2; // поворот предмета навколо вертикалі (за годинниковою на карті)
+  for (const p0 of clip.props) {
+    const p = structuredClone(p0);
+    const pw = p.w || 1, ph = p.h || 1;
+    // кут предмета: беремо протилежні кути його прямокутника й знаходимо новий лівий верхній
+    const c1 = cellT(p.x, p.y), c2 = cellT(p.x + pw - 1, p.y + ph - 1);
+    p.x = ox + Math.min(c1[0], c2[0]); p.y = oy + Math.min(c1[1], c2[1]);
+    if (k % 2 && (p.w || p.h)) [p.w, p.h] = [p.h, p.w];
+    if (p.fx != null && p.fz != null) { const [a, b] = ptT(p.fx, p.fz); p.fx = +(ox + a).toFixed(3); p.fz = +(oy + b).toFixed(3); }
+    if (k || flip) {
+      if (p.type === 'obj') p.rot = ((p.rot || 0) + k) & 3;
+      else if (p.type === 'log' || typeof p.rot === 'number') p.rot = (p.rot || 0) + turn;
+      if (p.r) { let ry = p.r[1]; if (flip) ry = -ry; p.r = [p.r[0], ry + turn, p.r[2]]; }
+      if (p.dir) p.dir = rotDir(p.dir, k, flip);
+    }
+    if (p.x < 0 || p.y < 0 || p.x >= W || p.y >= H) continue;
+    p.sd = [p.x, p.y];
+    m.props.push(p);
+  }
+  autoWalls(m);
+  if (m.win && !m.win.some(Boolean)) m.win = null;
+  toast(`📌 Вставлено ділянку ${cw}×${ch}`);
+}
+function rotDir(d, k, flip) {
+  const order = ['n', 'e', 's', 'w'];
+  let i = order.indexOf(d);
+  if (i < 0) return d;
+  if (flip && (d === 'e' || d === 'w')) i = (i + 2) % 4;
+  return order[(i + k) % 4];
 }
 
 // Карта, згенерована за зерном/планом ШІ, перетворюється на "намальовану" — тепер її можна змінювати по клітинці
@@ -2505,6 +2757,27 @@ const pW = (p) => (p.w || 1) * (p.k || 1), pH = (p) => (p.h || 1) * (p.k || 1); 
 const inRect = (p, r) => p.x + pW(p) - 1 >= r.x0 && p.x <= r.x1 && p.y + pH(p) - 1 >= r.y0 && p.y <= r.y1;
 // Покліткові масиви карти, крім самих клітинок (обрізаються разом із картою)
 const CELL_ARRAYS = ['heights', 'elev', 'tone', 'win'];
+// 🏠 Куди дивитиметься вхід будинку: на бік, де за межами ділянки стежка чи прохідна земля
+function houseFront(m, c) {
+  const W = m.width, score = { n: 0, s: 0, w: 0, e: 0 };
+  const val = (x, y) => {
+    if (x < 0 || y < 0 || x >= W || y >= m.height) return 0;
+    const t = m.cells[y * W + x];
+    return t === T.PATH ? 3 : t === T.FLOOR || t === T.GRASS || t === T.DOOR ? 1 : 0;
+  };
+  for (let x = c.x0; x <= c.x1; x++) { score.n += val(x, c.y0 - 1); score.s += val(x, c.y1 + 1); }
+  for (let y = c.y0; y <= c.y1; y++) { score.w += val(c.x0 - 1, y); score.e += val(c.x1 + 1, y); }
+  return ['s', 'e', 'w', 'n'].reduce((a, b) => (score[b] > score[a] ? b : a), 's');
+}
+// Подвір'я будинку: земля лишається, але скеля чи стіна стають травою
+const keepGround = (t) => (t === T.VOID || t === T.WALL || t === T.DOOR ? T.GRASS : t);
+// Підписи з плану (назва будівлі, нотатки майстру) — у зведення локації
+function addAreas(m, areas, c) {
+  if (!areas?.length) return;
+  m.layout ||= state.map.layout || { name: state.map.layout?.name || '', areas: [] };
+  m.layout.areas ||= [];
+  for (const a of areas) if (a.label || a.notes) m.layout.areas.push({ ...a, x: (a.x | 0) + c.x0, y: (a.y | 0) + c.y0 });
+}
 function setH(m, i, v, keepWin = false) {
   if (keepWin && m.win?.[i]) return; // інструмент «Висота»: вікно лишається (підвіконня те саме, скло й перемичка — за сусідніми стінами)
   if (m.win) m.win[i] = 0;
@@ -2618,6 +2891,31 @@ async function applyEdit(tool, r) {
     each((x, y, i) => { m.cells[i] = base; setH(m, i, 0); });
     m.props = m.props.filter((p) => !inRect(p, c));
     autoWalls(m);
+  } else if (tool === 'window') {
+    // 🪟 Вікно: стіна стає низьким підвіконням, над ним — скло до висоти сусідніх стін (малює board.js)
+    const walls = [];
+    each((x, y, i) => { if (m.cells[i] === T.WALL) walls.push(i); });
+    if (!walls.length) return toast('Вікно ставиться на стіну', true);
+    m.win ||= new Array(W * H).fill(0);
+    m.heights ||= new Array(W * H).fill(0);
+    const off = walls.every((i) => m.win[i]); // усі вже вікна — прибрати
+    const sill = clamp(parseFloat($('#edit-sill').value) || 0.45, 0.1, 1.5);
+    for (const i of walls) {
+      if (off) {
+        m.win[i] = 0;
+        // висота — як у сусідніх стін
+        const x = i % W, y = (i / W) | 0;
+        const nb = [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]].filter(([a, b]) => a >= 0 && b >= 0 && a < W && b < H && m.cells[b * W + a] === T.WALL && !m.win[b * W + a]);
+        m.heights[i] = nb.length ? Math.max(...nb.map(([a, b]) => m.heights[b * W + a] || 1)) : 1;
+      } else { m.win[i] = 1; m.heights[i] = sill; }
+    }
+    if (!m.win.some(Boolean)) m.win = null;
+  } else if (tool === 'copy') {
+    copyArea(m, c);
+    return;
+  } else if (tool === 'paste') {
+    if (!clip) return toast('Спершу скопіюй ділянку інструментом «📋 Копіювати»', true);
+    pasteArea(m, c.x0, c.y0);
   } else if (tool === 'door') {
     let n = 0;
     const lock = $('#edit-door-lock').value;
@@ -2676,6 +2974,51 @@ async function applyEdit(tool, r) {
       e[i] = Math.round(clamp(v, -4, 8) * 20) / 20;
     });
     if (!e.some((v) => v !== 0)) m.elev = null;
+  } else if ((tool === 'gen' || tool === 'aigen') && $('#edit-gen-theme').value.startsWith('b:')) {
+    // 🏠 Одна будівля у виділеній ділянці: генератор міста або ШІ-пензель
+    if (cw < 5 || ch < 5) return toast('Для будинку потрібна область щонайменше 5×5', true);
+    const type = $('#edit-gen-theme').value.slice(2), wish = tool === 'aigen' ? $('#edit-gen-ai').value.trim() : '';
+    if (tool === 'aigen' && !wish) { $('#edit-gen-ai').focus(); return toast('Опиши словами, який це будинок', true); }
+    const front = houseFront(m, c);
+    const label = buildingLabel(type);
+    if (wish) {
+      toast('🤖 ШІ малює будинок…');
+      let layout;
+      try {
+        ({ layout } = await generateLayout($('#ai-provider').value, {
+          description: `Одна будівля (${label.replace(/^\S+\s/, '')}): ${wish}. Ділянка ${cw}×${ch} клітинок — будівля займає її майже всю (по краю можна лишити 1 клітинку подвір'я), зовнішні стіни по периметру, вхідні двері на ${{ n: 'верхній', s: 'нижній', w: 'лівій', e: 'правій' }[front]} стіні. Усередині — кімнати з дверима між ними й меблі за призначенням.`,
+          width: cw, height: ch, withCreatures: false,
+        }, (s) => aiStatus(s, 'busy')));
+        aiStatus('');
+      } catch (err) { aiStatus(err.message || String(err), 'err'); return toast(`ШІ не впорався: ${err.message || err}`, true); }
+      const sub = layoutToMap(layout, cw, ch);
+      each((x, y, i) => {
+        const v = sub.cells[(y - c.y0) * sub.width + (x - c.x0)];
+        m.cells[i] = v === T.VOID ? keepGround(m.cells[i]) : v; // порожнеча з плану ШІ — це подвір'я: лишаємо землю як була
+        setH(m, i, v === T.WALL ? 1.3 : 0); if (m.tone) m.tone[i] = 0;
+      });
+      m.props = m.props.filter((p) => !inRect(p, c));
+      for (const p of sub.props) if (p.x < cw && p.y < ch) m.props.push({ ...p, x: p.x + c.x0, y: p.y + c.y0 });
+      addAreas(m, layout.areas, c);
+    } else {
+      const hs = genHouse(cw, ch, makeRng(`house|${randomSeed()}`), { type, front });
+      const b = hs.building;
+      m.tone ||= new Array(W * m.height).fill(0);
+      m.win ||= new Array(W * m.height).fill(0);
+      each((x, y, i) => {
+        const lx = x - c.x0, ly = y - c.y0, j = ly * cw + lx;
+        const inB = lx >= b.x && ly >= b.y && lx < b.x + b.w && ly < b.y + b.h;
+        m.cells[i] = inB ? hs.grid.c[j] : keepGround(m.cells[i]);
+        setH(m, i, inB ? hs.heights[j] : 0);
+        m.tone[i] = inB ? hs.tone[j] : 0;
+        m.win[i] = inB ? hs.win[j] : 0;
+      });
+      m.props = m.props.filter((p) => !inRect(p, c));
+      for (const p of hs.props) m.props.push({ ...p, x: p.x + c.x0, y: p.y + c.y0 });
+      addAreas(m, hs.areas, c);
+    }
+    autoWalls(m);
+    log(`🏠 Збудовано: ${esc(wish || label)} (${cw}×${ch})`, 'info');
   } else if (tool === 'gen' || tool === 'aigen') {
     if (cw < 8 || ch < 8) return toast('Для генерації потрібна область щонайменше 8×8', true);
     const wish = tool === 'aigen' ? $('#edit-gen-ai').value.trim() : '', kind = $('#edit-gen-theme').value;
@@ -3545,6 +3888,8 @@ function stepHop(v, dt, k, held) {
       v.yaw += d * Math.min(1, dt * 9);
     }
     f.rotation.y = v.yaw;
+  } else if (f && stepFall(v, f, dt)) {
+    // лежить без тями чи загинула — див. stepFall
   } else if (f) {
     // плоска фігурка: стоїть нерухомо, але коли камера зайшла збоку (> ~52°) — її переставляють на чверть оберту.
     // Перед і зад однакові (ззаду — дзеркально), тож розвертати на 180° ніколи не треба
@@ -3576,7 +3921,8 @@ renderer.setAnimationLoop(() => {
     stepHop(v, dt, k, drag?.id === id && drag.moved);
     const sel = id === selectedId, act = id === activeId;
     v.ring.material.color.copy(sel ? GOLD : act ? CYAN : WHITE);
-    v.ring.material.opacity = sel || act ? 1 : 0.55;
+    v.ring.visible = sel || act; // кільце — лише підсвітка вибраної фігурки чи тієї, що ходить
+    v.ring.material.opacity = 1;
     const pulse = act ? 1 + Math.sin(time * 5) * 0.08 : 1;
     v.ring.scale.setScalar(pulse);
     // Вибрана фігурка злегка "підстрибує"
@@ -3946,6 +4292,7 @@ function applyTokenPatch(t, patch, dropZones) {
     if (t.rv.stats) t.ac = revAC(t);
     saveRvToSheet(t);
   }
+  if (patch.deathSave) deathSave(t);
   if (patch.train && isRev()) { const g = revTrain(t); refreshLabel(t); log(`🏋️ ${esc(t.name)} тренується: +${g} до найбільших хітів (${t.maxHp})`, 'info'); }
   if ('manaMax' in patch && isRev()) {
     const base = revMax({ ...t, rb: { ...(t.rb || {}), mana: 0 } }).mana;

@@ -89,6 +89,38 @@ export function outlineCanvas(src, thick, color) {
   return out;
 }
 
+// Текстура дерева для обводки мальованих фігурок: теплі волокна з легкими хвилями
+const woodRims = new Map();
+// tint — колір сторони: деревину фарбуємо (як підставку) — червона, синя тощо, волокна лишаються видно
+function woodTexture(tint = null) {
+  const key = tint || '';
+  if (woodRims.has(key)) return woodRims.get(key);
+  const c = makeCanvas(96, 96), g = c.getContext('2d');
+  g.fillStyle = tint ? '#e6ddd2' : '#a0703f'; g.fillRect(0, 0, 96, 96);
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 26; i++) {
+    const x0 = rnd() * 96, amp = 1 + rnd() * 3, ph = rnd() * 6.28, l = rnd();
+    g.strokeStyle = l < 0.55 ? `rgba(92,58,28,${0.25 + rnd() * 0.35})` : `rgba(214,166,110,${0.2 + rnd() * 0.3})`;
+    g.lineWidth = 0.6 + rnd() * 1.6;
+    for (const dx of [-96, 0, 96]) {
+      g.beginPath();
+      for (let y = -4; y <= 100; y += 4) { const x = x0 + dx + Math.sin((y / 96) * 6.283 * 2 + ph) * amp; y === -4 ? g.moveTo(x, y) : g.lineTo(x, y); }
+      g.stroke();
+    }
+  }
+  if (tint) { // множимо на колір сторони, змішаний з коричневим і притемнений
+    const h = tint.replace('#', ''), f = h.length === 3 ? h.split('').map((d) => parseInt(d + d, 16)) : [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+    const mix = f.map((v, i) => Math.round((v * 0.65 + [138, 90, 50][i] * 0.35) * 0.72));
+    g.globalCompositeOperation = 'multiply';
+    g.fillStyle = `rgb(${mix.join(',')})`; g.fillRect(0, 0, 96, 96);
+    g.globalCompositeOperation = 'source-over';
+  }
+  woodRims.set(key, c);
+  return c;
+}
+// Фігурка «випиляна з дошки»: дерев'яний край і тонкий темний зріз
+export const woodOutline = (src, thick = 6, tint = null) => outlineCanvas(outlineCanvas(src, thick, woodTexture(tint)), 1.5, tint ? '#1e120a' : '#3b2412');
+
 const circle = (ctx, x, y, r) => { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); };
 const rrect = (ctx, x, y, w, h, r) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); };
 

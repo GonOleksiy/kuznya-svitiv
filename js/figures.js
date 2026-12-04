@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { makeCanvas, outlineCanvas } from './maprender.js';
+import { makeCanvas, woodOutline } from './maprender.js';
 
 const Q = new URL(import.meta.url).search;
 const figUrl = (k) => new URL(`../assets/figures/fig_${k}.glb${Q}`, import.meta.url).href;
@@ -86,7 +86,7 @@ const BEST_TILE = [
 ];
 
 // Монстри → мальована ШІ фігурка (FLUX.1 schnell) — для суворих карт це перший вибір
-const ART = new Set(['bandit', 'brown_bear', 'bugbear', 'cultist', 'dragon_red', 'gargoyle', 'gelatinous_cube', 'ghoul', 'giant_rat', 'giant_spider', 'gnoll', 'goblin', 'harpy', 'hill_giant', 'hobgoblin', 'horned_devil', 'kobold', 'lich', 'minotaur', 'mummy', 'ogre', 'orc', 'owlbear', 'skeleton', 'troll', 'vampire', 'vrock', 'werewolf', 'wight', 'wolf', 'wraith', 'zombie']);
+const ART = new Set(['aboleth', 'acolyte', 'air_elemental', 'androsphinx', 'animated_armor', 'ankheg', 'ape', 'archmage', 'assassin', 'awakened_shrub', 'awakened_tree', 'axe_beak', 'azer', 'baboon', 'badger', 'balor', 'bandit', 'bandit_captain', 'barbed_devil', 'basilisk', 'bat', 'bearded_devil', 'behir', 'berserker', 'black_bear', 'black_pudding', 'blink_dog', 'blood_hawk', 'boar', 'bone_devil', 'brown_bear', 'bugbear', 'bulette', 'camel', 'cat', 'centaur', 'chain_devil', 'chimera', 'chuul', 'clay_golem', 'cloaker', 'cloud_giant', 'cockatrice', 'commoner', 'constrictor_snake', 'couatl', 'crab', 'crocodile', 'cult_fanatic', 'cultist', 'darkmantle', 'death_dog', 'deep_gnome', 'deer', 'deva', 'dire_wolf', 'djinni', 'doppelganger', 'draft_horse', 'dragon_black', 'dragon_blue', 'dragon_brass', 'dragon_bronze', 'dragon_copper', 'dragon_gold', 'dragon_green', 'dragon_red', 'dragon_silver', 'dragon_turtle', 'dragon_white', 'dretch', 'drider', 'drow', 'druid', 'dryad', 'duergar', 'dust_mephit', 'eagle', 'earth_elemental', 'efreeti', 'elder', 'elephant', 'elk', 'erinyes', 'ettercap', 'ettin', 'fire_elemental', 'fire_giant', 'flame', 'flesh_golem', 'flying_snake', 'flying_sword', 'frog', 'frost_giant', 'gargoyle', 'gelatinous_cube', 'ghast', 'ghost', 'ghoul', 'giant_ape', 'giant_badger', 'giant_bat', 'giant_boar', 'giant_centipede', 'giant_constrictor_snake', 'giant_crab', 'giant_crocodile', 'giant_eagle', 'giant_elk', 'giant_fire_beetle', 'giant_frog', 'giant_goat', 'giant_hyena', 'giant_lizard', 'giant_octopus', 'giant_owl', 'giant_poisonous_snake', 'giant_rat', 'giant_scorpion', 'giant_sea_horse', 'giant_shark', 'giant_spider', 'giant_toad', 'giant_vulture', 'giant_wasp', 'giant_weasel', 'giant_wolf_spider', 'gibbering_mouther', 'glabrezu', 'gladiator', 'gnoll', 'goat', 'goblin', 'gorgon', 'gray_ooze', 'green_hag', 'grick', 'griffon', 'grimlock', 'guard', 'guardian_naga', 'gynosphinx', 'half_red_dragon_veteran', 'harpy', 'hawk', 'hell_hound', 'hero_alchemist', 'hero_barbarian', 'hero_bard', 'hero_cleric', 'hero_druid', 'hero_fighter', 'hero_monk', 'hero_paladin', 'hero_ranger', 'hero_rogue', 'hero_runecarver', 'hero_sorcerer', 'hero_stargazer', 'hero_warlock', 'hero_wizard', 'hezrou', 'hill_giant', 'hippogriff', 'hobgoblin', 'homunculus', 'horned_devil', 'hunter_shark', 'hydra', 'hyena', 'ice_devil', 'ice_mephit', 'imp', 'invisible_stalker', 'iron_golem', 'jackal', 'killer_whale', 'knight', 'kobold', 'kraken', 'lamia', 'lemure', 'lich', 'lion', 'lizard', 'lizardfolk', 'mage', 'magma_mephit', 'magmin', 'mammoth', 'manticore', 'marilith', 'mastiff', 'medusa', 'merfolk', 'merrow', 'mimic', 'minotaur', 'minotaur_skeleton', 'mule', 'mummy', 'mummy_lord', 'nalfeshnee', 'night_hag', 'nightmare', 'noble', 'ochre_jelly', 'octopus', 'ogre', 'ogre_zombie', 'oni', 'orc', 'otyugh', 'owl', 'owlbear', 'panther', 'pegasus', 'phase_spider', 'pit_fiend', 'planetar', 'plesiosaurus', 'poisonous_snake', 'polar_bear', 'pony', 'priest', 'pseudodragon', 'purple_worm', 'quasit', 'quipper', 'rakshasa', 'rat', 'raven', 'reef_shark', 'remorhaz', 'rhinoceros', 'riding_horse', 'roc', 'roper', 'rug_of_smothering', 'rust_monster', 'saber_toothed_tiger', 'sahuagin', 'salamander', 'satyr', 'scorpion', 'scout', 'sea_hag', 'sea_horse', 'shadow', 'shambling_mound', 'shield_guardian', 'shrieker', 'skeleton', 'solar', 'specter', 'spectral_hand', 'spider', 'spirit_naga', 'sprite', 'spy', 'steam_mephit', 'stirge', 'stone_giant', 'stone_golem', 'storm_giant', 'succubus', 'swarm_of_bats', 'swarm_of_beetles', 'swarm_of_centipedes', 'swarm_of_insects', 'swarm_of_poisonous_snakes', 'swarm_of_quippers', 'swarm_of_rats', 'swarm_of_ravens', 'swarm_of_spiders', 'swarm_of_wasps', 'tarrasque', 'thug', 'tiger', 'treant', 'tribal_warrior', 'triceratops', 'troll', 'tyrannosaurus_rex', 'unicorn', 'vampire', 'vampire_mist', 'vampire_spawn', 'veteran', 'violet_fungus', 'vrock', 'vulture', 'warhorse', 'warhorse_skeleton', 'water_elemental', 'weasel', 'werebear', 'wereboar', 'wererat', 'weretiger', 'werewolf', 'wight', 'will_o_wisp', 'winter_wolf', 'wolf', 'worg', 'wraith', 'wyvern', 'xorn', 'zombie']);
 const BEST_ART = [
   [/^Orc|Half-Orc|^Orog/, 'orc'], [/^Goblin/, 'goblin'], [/Hobgoblin/, 'hobgoblin'], [/Bugbear/, 'bugbear'], [/Kobold/, 'kobold'], [/Gnoll/, 'gnoll'],
   [/Skeleton/, 'skeleton'], [/Zombie/, 'zombie'], [/^(Ghoul|Ghast)$/, 'ghoul'], [/^Wight$/, 'wight'], [/^(Wraith|Specter)$/, 'wraith'], [/Mummy/, 'mummy'],
@@ -96,8 +96,30 @@ const BEST_ART = [
   [/Werewolf/, 'werewolf'], [/Harpy/, 'harpy'], [/Gargoyle/, 'gargoyle'], [/^(Cultist|Cult Fanatic)$/, 'cultist'], [/^(Bandit|Bandit Captain|Thug)$/, 'bandit'],
   [/^(Giant Rat|Rat|Swarm of Rats)$/, 'giant_rat'], [/^(Brown Bear|Black Bear|Werebear, Bear Form)$/, 'brown_bear'], [/Gelatinous Cube/, 'gelatinous_cube'],
 ];
-const ICON_ART = { skeleton: 'skeleton', goblin: 'goblin', ogre: 'ogre', troll: 'troll', ghost: 'wraith', dragon: 'dragon_red', zombie: 'zombie', vampire: 'vampire', wolf: 'wolf', spider: 'giant_spider', bear: 'brown_bear' };
-const bestArt = (en) => { const k = (BEST_ART.find(([re]) => re.test(en)) || [])[1]; return ART.has(k) ? k : null; };
+const ICON_ART = {
+  skeleton: 'skeleton', goblin: 'goblin', ogre: 'ogre', troll: 'troll', ghost: 'ghost', dragon: 'dragon_red', zombie: 'zombie', vampire: 'vampire', wolf: 'wolf',
+  spider: 'giant_spider', bear: 'brown_bear', warrior: 'hero_fighter', wizard: 'hero_wizard', elf: 'hero_ranger', rogue: 'hero_rogue', cleric: 'hero_cleric',
+  bard: 'hero_bard', noble: 'noble', peasant: 'commoner', elder: 'elder', hand: 'spectral_hand', wisp: 'will_o_wisp', blade: 'flying_sword', flame: 'flame',
+  guardian: 'shield_guardian',
+};
+// Ключ картинки з англійської назви SRD (те саме правило, яким її малювали): дракони — один на колір, форми перевертнів — звір чи людина
+const WERE_FORM = { Wolf: 'wolf', Bear: 'brown_bear', Boar: 'boar', Tiger: 'tiger', Rat: 'giant_rat' };
+const ART_ALIAS = { 'Giant Rat (Diseased)': 'giant_rat', 'Deep Gnome (Svirfneblin)': 'deep_gnome', 'Succubus/Incubus': 'succubus' };
+function artKey(en) {
+  let m = /^(?:Ancient|Adult|Young) (\w+) Dragon$/.exec(en) || /^(\w+) Dragon Wyrmling$/.exec(en);
+  if (m) return 'dragon_' + m[1].toLowerCase();
+  m = /^(Were\w+), (\w+) Form$/.exec(en);
+  if (m) return m[2] === 'Hybrid' ? m[1].toLowerCase() : m[2] === 'Human' ? 'commoner' : WERE_FORM[m[2]];
+  m = /^Vampire, (.+)$/.exec(en);
+  if (m) return { 'Vampire Form': 'vampire', 'Bat Form': 'bat', 'Mist Form': 'vampire_mist' }[m[1]];
+  return ART_ALIAS[en] || en.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+}
+const bestArt = (en) => {
+  const k = artKey(en);
+  if (ART.has(k)) return k;
+  const f = (BEST_ART.find(([re]) => re.test(en)) || [])[1]; // свої/змінені монстри — за схожою назвою
+  return ART.has(f) ? f : null;
+};
 
 // Звичайні «вигляди» (іконки форми) → модель або плитка
 const ICON_FIG = {
@@ -123,8 +145,9 @@ export function figureSpec(t, cartoon = false) {
   let model = !USE_3D ? null : t.en ? bestFig(t.en) : t.cls ? classFig(t.cls) : ICON_FIG[t.icon];
   if (model && isCartoonModel(model) && !cartoon) model = null;
   if (t.img && !(t.kind === 'hero' && model)) return { flat: true };
-  // Монстрам на суворій карті — мальована фігурка замість іграшкової 3D-моделі; героям лишаємо модель
-  const art = t.cls ? null : t.en ? bestArt(t.en) : ART.has(ICON_ART[t.icon]) ? ICON_ART[t.icon] : null;
+  // Мальована фігурка: монстр за назвою SRD, герой за класом, інакше за іконкою
+  const own = (k) => (ART.has(k) ? k : null);
+  const art = (t.en && bestArt(t.en)) || (t.cls && own('hero_' + t.cls)) || own(ICON_ART[t.icon]);
   if (art && !(cartoon && model)) return { art };
   if (model) return { model };
   const tile = t.en ? bestTile(t.en) : ICON_TILE[t.icon];
@@ -197,7 +220,7 @@ function loadAtlas() {
   return atlas;
 }
 // Піксельна плитка → велике полотно з білим контуром (як вирізана фігурка)
-export async function drawTile(name) {
+export async function drawTile(name, tint = null) {
   const { map, img } = await loadAtlas();
   const r = map[name];
   if (!r) throw new Error('no tile ' + name);
@@ -206,31 +229,11 @@ export async function drawTile(name) {
   const c = makeCanvas(FW, FH), g = c.getContext('2d');
   g.imageSmoothingEnabled = false;
   g.drawImage(img, x, y, w, h, (FW - w * k) / 2, FH - 12 - h * k, w * k, h * k);
-  return outlineCanvas(c, 7, '#ffffff');
+  return woodOutline(c, 6, tint);
 }
 
 /* ---------- Плоска дерев'яна фігурка ---------- */
-// Текстура дерева для обводки мальованих фігурок: теплі волокна з легкими хвилями
-let woodRim = null;
-export function woodTexture() {
-  if (woodRim) return woodRim;
-  const c = makeCanvas(96, 96), g = c.getContext('2d');
-  g.fillStyle = '#a0703f'; g.fillRect(0, 0, 96, 96);
-  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < 26; i++) {
-    const x0 = rnd() * 96, amp = 1 + rnd() * 3, ph = rnd() * 6.28, l = rnd();
-    g.strokeStyle = l < 0.55 ? `rgba(92,58,28,${0.25 + rnd() * 0.35})` : `rgba(214,166,110,${0.2 + rnd() * 0.3})`;
-    g.lineWidth = 0.6 + rnd() * 1.6;
-    for (const dx of [-96, 0, 96]) {
-      g.beginPath();
-      for (let y = -4; y <= 100; y += 4) { const x = x0 + dx + Math.sin((y / 96) * 6.283 * 2 + ph) * amp; y === -4 ? g.moveTo(x, y) : g.lineTo(x, y); }
-      g.stroke();
-    }
-  }
-  return (woodRim = c);
-}
-const WOOD = new THREE.MeshLambertMaterial({ color: 0x9a6b3f });
-const WOOD_DARK = new THREE.MeshLambertMaterial({ color: 0x6e4a2a });
+
 // Силует картинки → маска для торця (той самий контур, залитий деревом)
 function edgeTexture(canvas) {
   const c = makeCanvas(canvas.width, canvas.height), g = c.getContext('2d');
@@ -242,8 +245,54 @@ function edgeTexture(canvas) {
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
+// 🪵 Текстура дерева для підставки: зверху — волокна вздовж дошки з легкими річними кільцями, збоку — поздовжні волокна.
+// Світла деревина, яку потім тонуємо кольором сторони (червоні — вороги, сині — герої тощо).
+const woodCanvas = (side, neutral) => {
+  const W = 256, H = side ? 64 : 256, c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  x.fillStyle = neutral ? '#e6ddd2' : '#c99a66'; x.fillRect(0, 0, W, H); // нейтральна (майже сіра) — під фарбування
+  let seed = side ? 7 : 3; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 70; i++) {
+    const y0 = rnd() * H, a = 1.5 + rnd() * 4, f = 0.01 + rnd() * 0.03, ph = rnd() * 6;
+    x.strokeStyle = rnd() < 0.5 ? `rgba(90,52,24,${0.10 + rnd() * 0.22})` : `rgba(240,200,150,${0.08 + rnd() * 0.15})`;
+    x.lineWidth = 0.6 + rnd() * 1.8;
+    x.beginPath();
+    for (let px = 0; px <= W; px += 4) x.lineTo(px, y0 + Math.sin(px * f + ph) * a);
+    x.stroke();
+  }
+  if (!side) { // кільця на зрізі
+    x.strokeStyle = 'rgba(100,60,28,0.18)';
+    for (let r = 14; r < 180; r += 10 + rnd() * 10) { x.lineWidth = 1 + rnd() * 1.5; x.beginPath(); x.ellipse(W * 0.42, H * 0.55, r * 1.3, r, 0.3, 0, Math.PI * 2); x.stroke(); }
+  }
+  for (let i = 0; i < (side ? 3 : 2); i++) { // сучки
+    const cx = rnd() * W, cy = rnd() * H, r = 3 + rnd() * 5;
+    const g = x.createRadialGradient(cx, cy, 0, cx, cy, r * 2);
+    g.addColorStop(0, 'rgba(70,38,16,0.7)'); g.addColorStop(1, 'rgba(70,38,16,0)');
+    x.fillStyle = g; x.beginPath(); x.ellipse(cx, cy, r * 2.2, r, 0, 0, Math.PI * 2); x.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+  return t;
+};
+const WOOD_TEX = {};
+const standMats = new Map();
+// Тонована деревина: колір сторони змішуємо з білим, щоб текстура лишилась видно
+function standMaterials(tint) {
+  const key = tint || '';
+  if (standMats.has(key)) return standMats.get(key);
+  const tx = (WOOD_TEX[!!tint] ||= { top: woodCanvas(false, !!tint), side: woodCanvas(true, !!tint) });
+  const col = new THREE.Color(0xffffff);
+  if (tint) col.copy(new THREE.Color(tint)).lerp(new THREE.Color(0x8a5a32), 0.35).multiplyScalar(0.6); else col.setScalar(0.7); // темна фарбована деревина: колір сторони, але волокна видно
+  const side = new THREE.MeshLambertMaterial({ map: tx.side, color: col.clone().multiplyScalar(0.72) });
+  const top = new THREE.MeshLambertMaterial({ map: tx.top, color: col });
+  const mats = { stand: [side, top, top], slot: new THREE.MeshLambertMaterial({ map: tx.side, color: col.clone().multiplyScalar(0.5) }) };
+  for (const m of [side, top, mats.slot]) m.userData.shared = true;
+  standMats.set(key, mats);
+  return mats;
+}
 // Повертає { obj, height, pick } — фігурка стоїть на дерев'яній підставці, малюнок наклеєно з обох боків
-export function makeWoodenFigure(canvas, hgt, s = 1, ghost = false, pixel = false) {
+export function makeWoodenFigure(canvas, hgt, s = 1, ghost = false, pixel = false, tint = null) {
   const w = (hgt * canvas.width) / canvas.height;
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -262,11 +311,12 @@ export function makeWoodenFigure(canvas, hgt, s = 1, ghost = false, pixel = fals
   front.castShadow = true;
   g.add(front, rear);
   for (let i = 1; i < 6; i++) { const e = new THREE.Mesh(geo, edgeMat); e.position.z = -T / 2 + (T * i) / 6; g.add(e); }
-  // Підставка: дерев'яний диск із прорізом
-  const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.3 * s, 0.33 * s, 0.07, 28), WOOD);
+  // Підставка: дерев'яний диск із прорізом, тонований кольором сторони
+  const sm = standMaterials(tint);
+  const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.3 * s, 0.33 * s, 0.07, 28), sm.stand);
   stand.position.y = 0.035;
   stand.castShadow = stand.receiveShadow = true;
-  const slot = new THREE.Mesh(new THREE.BoxGeometry(Math.min(w * 0.7, 0.5 * s), 0.03, 0.09), WOOD_DARK);
+  const slot = new THREE.Mesh(new THREE.BoxGeometry(Math.min(w * 0.7, 0.5 * s), 0.03, 0.09), sm.slot);
   slot.position.y = 0.075;
   g.add(stand, slot);
   return { obj: g, height: hgt + 0.05, pick: front, fixed: true };

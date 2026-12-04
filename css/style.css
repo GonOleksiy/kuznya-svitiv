@@ -150,6 +150,18 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12.5px; margi
 .ti-name .kind { font-weight: 400; font-size: 11px; color: var(--muted); margin-left: 4px; }
 .ti-hp { display: flex; align-items: center; gap: 4px; margin-top: 3px; font-size: 12px; }
 .ti-hp input { width: 46px; padding: 2px 4px; }
+/* 💀 Кидки від смерті */
+.ti-ds { display: flex; align-items: center; gap: 4px; margin-top: 4px; padding: 3px 6px; border-radius: 8px; background: rgba(120, 20, 20, 0.22); font-size: 12px; }
+.ti-ds i { display: inline-block; width: 11px; height: 11px; margin: 0 1px; border-radius: 50%; border: 2px solid currentColor; vertical-align: -2px; box-sizing: border-box; }
+.ti-ds .ds-s { color: #5fd068; margin-right: 6px; }
+.ti-ds .ds-f { color: #e5493a; }
+.ti-ds i.ok, .ti-ds i.bad { background: currentColor; }
+.ti-ds button { margin: 0 0 0 auto; padding: 2px 8px; }
+.ti-ds button + button { margin-left: 4px; }
+.ti-ds.dead { background: rgba(60, 10, 10, 0.5); color: #ff8a7a; font-weight: 600; }
+.ti-ds.stable { background: rgba(40, 90, 50, 0.3); color: #a8e0aa; font-weight: 600; }
+.ds-marks .ds-ok { color: #5fd068; letter-spacing: 1px; }
+.ds-marks .ds-bad { color: #e5493a; letter-spacing: 1px; }
 .ti-hp button, .ti-actions button { margin: 0; padding: 2px 7px; }
 .ti-actions { display: grid; grid-template-columns: repeat(3, auto); gap: 3px; }
 

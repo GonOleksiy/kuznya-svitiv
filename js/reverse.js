@@ -5,7 +5,7 @@
 //   ОД   = 12 + 2×СПР + ІНТ            (8 ОД ≈ основна дія, 4 ОД ≈ додаткова)
 //   ОР   = 2 + ⌈(СПР + 2×ІНТ) / 3⌉      (кожна дія в чужий хід — 1 ОР)
 //   Мана = 120 + 10×ІНТ, відновлення 6 + ІНТ за раунд
-//   КЗ   = 10 + СТА + СПР + броня;  тренування: +5 + 2×СТА хітів;  вантаж = (40 + 10×СТА ± бонус) × множник, кг
+//   КЗ   = 8 + 1.5×СТА + 0.5×СПР (вниз) + броня;  тренування: +5 + 2×СТА хітів;  вантаж = (40 + 10×СТА ± бонус) × множник, кг
 //   Сила прийомів — модифікатор Статури. Ціна заклинань у мані: 5 + 10 × круг.
 //
 // Книга персонажа t.rv:
@@ -80,7 +80,7 @@ export function revMax(t) {
 }
 export function revAC(t) {
   const { body, dex } = revMods(t);
-  return 10 + body + dex + n(t.rv?.armor) + activeItems(t).reduce((a, i) => a + n(i.b_ac), 0);
+  return 8 + Math.floor(1.5 * body + 0.5 * dex) + n(t.rv?.armor) + activeItems(t).reduce((a, i) => a + n(i.b_ac), 0);
 }
 export function revLoad(t) {
   const { body } = revMods(t), L = t.rv?.load || {};
@@ -316,7 +316,7 @@ export function rvPanelHtml(t, view, edit, owner) {
         <input type="number" data-st="${k}" value="${n(s[k])}" min="1" max="40" ${ro}><b>${pm(md[k])}</b>
         <button data-rk="check" data-s="${k}" title="Перевірка: к20 ${pm(md[k])}">🎲</button></div>`).join('')}</div>
       <div class="rk-derived">
-        <div><span>🛡 КЗ</span><b>${revAC(t)}</b><small>10 + СТА ${pm(md.body)} + СПР ${pm(md.dex)} + броня</small>
+        <div><span>🛡 КЗ</span><b>${revAC(t)}</b><small>8 + 1.5×СТА ${pm(md.body)} + ½×СПР ${pm(md.dex)} + броня</small>
           <label>броня <input type="number" data-sx="armor" value="${n(rv.armor)}" ${ro}></label></div>
         <div><span>❤️ Хіти</span><span class="rk-vx"><input type="number" data-vx="hp" value="${n(t.hp)}" title="Зараз" ${ro}> / <input type="number" data-vx="maxHp" min="0" value="${n(t.maxHp)}" title="Найбільше" ${ro}></span>${n(t.thp) ? `<small>+${n(t.thp)} тимчасових</small>` : ''}</div>
         <div><span>💧 Мана</span><span class="rk-vx"><input type="number" data-vx="mana" min="0" value="${n(t.mana)}" title="Зараз" ${ro}> / <input type="number" data-vx="manaMax" min="0" value="${m.mana}" title="Найбільше" ${ro}></span><small>+${m.regen} за раунд</small></div>

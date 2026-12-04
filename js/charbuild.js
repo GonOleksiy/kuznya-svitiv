@@ -1,6 +1,6 @@
 // 🧙 Конструктор персонажа: правила (розрахунки аркуша) і вікно з кроками та живим аркушем.
 import {
-  SRD_CREDIT, ABILITIES, AB, SKILLS, SPECIES, BACKGROUNDS, FEATS, FIGHTING_STYLES, ARMOR, WEAPONS,
+  SRD_CREDIT, ABILITIES, AB, SKILLS, SPECIES, BACKGROUNDS, FEATS, FEAT_INFO, FIGHTING_STYLES, ARMOR, WEAPONS,
   CLASSES, FULL_SLOTS, PACT_SLOTS, ASI_LEVELS,
 } from './srd.js';
 import { revFromSheet, revSummary } from './reverse.js';
@@ -149,7 +149,7 @@ export function computeSheet(s) {
       const where = multi ? `${CLASSES[c.id].name} ${lvl}` : `Рівень ${lvl}`;
       const ak = asiKey(c, lvl);
       if (o.mode === 'feat') {
-        if (o.feat) feats.push({ name: o.feat, level: lvl });
+        if (o.feat) feats.push({ name: o.feat, desc: FEAT_INFO[o.feat], level: lvl });
         if (lvl === 19 && o.a) ab[o.a] = Math.min(cap, ab[o.a] + 1);
         if (!o.feat) W(`${where}: обери рису`, 'levels', `[data-k="${ak}.feat"]`);
       } else if (o.mode === '11') {
@@ -169,7 +169,7 @@ export function computeSheet(s) {
 
   // Риси походження
   feats.unshift({ name: B.feat[0], desc: B.feat[1], level: 1, origin: true });
-  if (s.speciesId === 'human' && s.humanFeat) feats.unshift({ name: s.humanFeat, level: 1, origin: true });
+  if (s.speciesId === 'human' && s.humanFeat) feats.unshift({ name: s.humanFeat, desc: FEAT_INFO[s.humanFeat], level: 1, origin: true });
   const hasFeat = (n) => feats.some((f) => f.name.startsWith(n));
 
   // Володіння: перший клас повністю, додаткові — за таблицею мультикласу
@@ -229,6 +229,7 @@ export function computeSheet(s) {
   let hp = C.hd + m.con + (cls[0].level - 1) * (C.hd / 2 + 1 + m.con);
   for (const c of cls.slice(1)) hp += c.level * (CLASSES[c.id].hd / 2 + 1 + m.con);
   if (S.hpPerLevel) hp += S.hpPerLevel * L;
+  if (hasFeat('Залізне здоров')) hp += 2 * L;
   if (sorcSub) hp += lvOf('sorcerer'); // драконяча стійкість
   hp = Math.max(L, hp);
   const hitDice = cls.map((c) => `${c.level}к${CLASSES[c.id].hd}`).join(' + ');
@@ -262,9 +263,11 @@ export function computeSheet(s) {
   const ml = lvOf('monk');
   if (ml >= 2 && armor.type === 'none' && !s.shield) speed += [10, 15, 20, 25, 30][[2, 6, 10, 14, 18].filter((x) => ml >= x).length - 1];
   if (lvOf('ranger') >= 6) speed += 10;
-  if (armor.str && ab.str < armor.str) speed -= 10;
+  if (hasFeat('Швидконогий')) speed += 10;
+  if (armor.str && ab.str < armor.str && s.speciesId !== 'stonekin') speed -= 10; // гранітнику важкий обладунок не заважає
   const init = m.dex + (hasFeat('Пильність') ? pb : 0);
-  const darkvision = lin?.darkvision || S.darkvision;
+  let darkvision = lin?.darkvision || S.darkvision;
+  if (hasFeat('Нічне око')) darkvision = darkvision ? darkvision + 30 : 60;
 
   // Атаки
   const weaponProf = (w) => w.cat === 'simple' || martial
