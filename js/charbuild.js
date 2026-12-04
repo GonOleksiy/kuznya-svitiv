@@ -3,7 +3,8 @@ import {
   SRD_CREDIT, ABILITIES, AB, SKILLS, SPECIES, BACKGROUNDS, FEATS, FEAT_INFO, FIGHTING_STYLES, ARMOR, WEAPONS,
   CLASSES, FULL_SLOTS, PACT_SLOTS, ASI_LEVELS,
 } from './srd.js';
-import { revFromSheet, revSummary } from './reverse.js';
+import { revFromSheet } from './reverse.js';
+import { openRevBuilder, revSheetToToken, revSummaryLine, revSheetHtml, revBuilderPortrait } from './revbuild.js';
 import { GEAR, GEAR_CATS, RARITY } from './gear.js';
 import { tr } from './i18n.js';
 import { SPELL, SCHOOLS, DMG_TYPES, spellsForClass } from './spells.js';
@@ -402,6 +403,7 @@ export function computeSheet(s) {
 }
 
 export function sheetSummary(s) {
+  if (s.mode === 'reverse') return revSummaryLine(s);
   const S = speciesOf(s);
   return `${classLevels(s).map((c) => `${(c.primary ? classOf(s, c.id) : CLASSES[c.id])?.name || ''} ${c.level}`).join(' / ')} · ${S?.lineages?.[s.lineage]?.name || S?.name || ''}`;
 }
@@ -409,6 +411,7 @@ export function sheetSummary(s) {
 // Фігурка для карти з аркуша
 const CLASS_ICON = { shadowweaver: 'rogue', beastheart: 'warrior', bellwarden: 'cleric', fatecard: 'rogue', bannerlord: 'noble', runecarver: 'warrior', alchemist: 'rogue', stargazer: 'wizard', barbarian: 'warrior', bard: 'bard', cleric: 'cleric', druid: 'elf', fighter: 'warrior', monk: 'rogue', paladin: 'noble', ranger: 'elf', rogue: 'rogue', sorcerer: 'wizard', warlock: 'wizard', wizard: 'wizard' };
 export function sheetToToken(s) {
+  if (s.mode === 'reverse') return revSheetToToken(s, sheetSnapshot(s));
   const d = computeSheet(s);
   let spellSrc = null;
   if (d.spells && d.spells.classes.length > 1) {
@@ -462,7 +465,7 @@ export function openSheetView(sheet, { img = null, owner = '' } = {}) {
   document.querySelector('.shv-wrap')?.remove();
   const s = { ...newSheet(), ...sheet, portrait: null };
   let html;
-  try { html = sheetHtml(s); } catch { html = '<p class="note">Аркуш не вдалося прочитати</p>'; }
+  try { html = sheet.mode === 'reverse' ? revSheetHtml(sheet, false) : sheetHtml(s); } catch { html = '<p class="note">Аркуш не вдалося прочитати</p>'; }
   const w = document.createElement('div');
   w.className = 'shv-wrap';
   w.innerHTML = `<div class="shv"><div class="shv-top"><b>📜 Аркуш героя${owner ? ` · 🎮 ${esc(owner)}` : ''}</b><button class="shv-x" title="Закрити">✖</button></div>
@@ -482,15 +485,16 @@ export function openSheetView(sheet, { img = null, owner = '' } = {}) {
 }
 
 // Аркуш у PDF: окреме вікно з тим самим виглядом, усі вміння розгорнуті, далі «Зберегти як PDF» у вікні друку
-function printSheet() {
+function printSheet() { return printSheetEl(ui.sheetEl, ui.sheet.name); }
+export function printSheetEl(sheetEl, name) {
   const w = window.open('', '_blank');
   if (!w) return alert('Дозволь спливні вікна для сайту, щоб зберегти аркуш');
-  const sh = ui.sheetEl.cloneNode(true);
+  const sh = sheetEl.cloneNode(true);
   sh.querySelectorAll('details').forEach((x) => { x.open = true; });
   sh.querySelectorAll('.sh-warn').forEach((x) => x.remove());
   const css = [...document.querySelectorAll('link[rel="stylesheet"], style')].map((l) => l.outerHTML.replace(/href="(?!https?:)/, `href="${new URL('.', location.href).href}`)).join('');
   const de = document.documentElement;
-  w.document.write(`<!doctype html><html lang="${de.lang}" class="${de.className}"><head><meta charset="utf-8"><title>${esc(ui.sheet.name || 'Герой')}</title><base href="${new URL('.', location.href).href}">${css}
+  w.document.write(`<!doctype html><html lang="${de.lang}" class="${de.className}"><head><meta charset="utf-8"><title>${esc(name || 'Герой')}</title><base href="${new URL('.', location.href).href}">${css}
     <style>*{-webkit-print-color-adjust:exact;print-color-adjust:exact}html,body{height:auto!important;overflow:visible!important}body{margin:0;background:#1c130c}
     .cb-sheet{position:static!important;display:block!important;overflow:visible!important;max-height:none!important;height:auto!important;width:auto!important;border:0!important;padding:18px 22px!important}
     details>summary{list-style:none}details>summary::-webkit-details-marker{display:none}@page{margin:8mm}</style></head>
@@ -749,7 +753,6 @@ function sheetHtml(s) {
       <div class="rollable" ${roll(`1d20${sign(d.init)}`, 'Ініціатива')}><b>${sign(d.init)}</b><small>Ініціатива</small></div>
       <div><b>${d.speed}</b><small>Швидкість</small></div><div><b>+${d.pb}</b><small>Майстерність</small></div><div><b>${d.passive}</b><small>Пас. уважн.</small></div>
     </div>
-    ${(() => { const r = revSummary(d.m.dex, d.m.int); return `<div class="sh-rev" title="Правила «Реверс»: ОД = 12 + 2×СПР + ІНТ · ОР = 2 + ⌈(СПР + 2×ІНТ)/3⌉ · мана = 120 + 10×ІНТ, відновлення 6 + ІНТ за раунд"><span class="sh-rev-t">🔄 Реверс</span><div><b>${r.od}</b><small>ОД</small></div><div><b>${r.or}</b><small>ОР</small></div><div><b>${r.mana}</b><small>Мана</small></div><div><b>+${r.regen}</b><small>за раунд</small></div></div>`; })()}
     <div class="sh-abil">${ABILITIES.map((a) => `<div class="rollable" ${roll(`1d20${sign(d.m[a.id])}`, `Перевірка: ${a.name}`)}><small>${a.short}</small><b>${sign(d.m[a.id])}</b><span>${d.ab[a.id]}</span></div>`).join('')}</div>
     <div class="sh-cols">
       <div><h4>Рятівні кидки</h4>${d.saves.map((v) => `<div class="sh-line rollable ${v.prof ? 'p' : ''}" ${roll(`1d20${sign(v.value)}`, `Рятівний кидок: ${AB[v.id].name}`)}><i>${v.prof ? '●' : '○'}</i>${AB[v.id].name}<b>${sign(v.value)}</b></div>`).join('')}
@@ -1079,6 +1082,7 @@ async function finish(doSave) {
 // Відкрити конструктор. opts: { save(sheet), place(sheet), paint(info, status) → dataURL, imageFile(file) → dataURL, roll(formula, label), canPlace, placeLabel }
 // Готовий портрет: якщо цей герой зараз відкритий у конструкторі — показати одразу
 export function builderPortrait(id, url, status = '') {
+  if (revBuilderPortrait(id, url, status)) return true;
   if (!ui || ui.root.classList.contains('hidden') || ui.sheet?.id !== id) return false;
   if (url) { ui.sheet.portrait = url; changed(); }
   const el = document.getElementById('cb-paint-status');
@@ -1087,6 +1091,7 @@ export function builderPortrait(id, url, status = '') {
 }
 
 export function openBuilder(sheet, opts = {}) {
+  if (sheet?.mode === 'reverse' || (!sheet && opts.reverse)) return openRevBuilder(sheet, opts);
   if (!ui) {
     const root = document.createElement('div');
     root.id = 'cb-modal';

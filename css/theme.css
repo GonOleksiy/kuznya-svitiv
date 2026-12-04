@@ -582,9 +582,9 @@ body.rev-mode #tabs button[data-tab="lib"], body.rev-mode[data-tab="lib"] { --ta
 body.rev-mode #tabs button[data-tab="fight"], body.rev-mode[data-tab="fight"] { --tab: #d8683a; --tab-hi: #f9bfa2; --tab-lo: #7a2a12; }
 body.rev-mode #tabs button[data-tab="scene"], body.rev-mode[data-tab="scene"] { --tab: #e2bc62; --tab-hi: #fcebc0; --tab-lo: #8e6a2a; }
 body.rev-mode #sidebar, body.rev-mode #cam-bar, body.rev-mode #music-pop, body.rev-mode #levels-bar, body.rev-mode #dice-panel,
-body.rev-mode #hint, body.rev-mode #toast, body.rev-mode #roll-toast, body.rev-mode #cb-modal, body.rev-mode #rv-panel,
+body.rev-mode #hint, body.rev-mode #toast, body.rev-mode #roll-toast, body.rev-mode #cb-modal, body.rev-mode #rb-modal, body.rev-mode #rv-panel,
 body.rev-mode .isel-menu, body.rev-mode #travel { filter: hue-rotate(245deg) saturate(1.15); }
-body.rev-mode #sidebar img, body.rev-mode #sidebar canvas, body.rev-mode #cb-modal img, body.rev-mode #cb-modal canvas,
+body.rev-mode #sidebar img, body.rev-mode #sidebar canvas, body.rev-mode #cb-modal img, body.rev-mode #cb-modal canvas, body.rev-mode #rb-modal img,
 body.rev-mode #travel canvas, body.rev-mode #travel img, body.rev-mode .cb-card .gi { filter: saturate(.87) hue-rotate(-245deg); }
 body.rev-mode #sidebar::before { box-shadow: inset 0 0 40px #8a4fd040; }
 

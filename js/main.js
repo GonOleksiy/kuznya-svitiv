@@ -1615,7 +1615,7 @@ async function aiProfile(t) {
   if (t.sheetId) {
     try {
       const s = (await sheetsAll()).find((x) => x.id === t.sheetId);
-      if (s) {
+      if (s && s.mode !== 'reverse') {
         const d = computeSheet(s);
         return { ac: d.ac, speed: d.speed, spells, attacks: [...d.attacks.map((a) => ({ name: a.name, hit: a.hit, dmg: a.dmgFormula, ranged: !!a.ranged })), ...cantrips] };
       }
@@ -1863,6 +1863,7 @@ async function fillSheetMods() {
     for (const t of state.tokens.filter(need)) {
       const s = all.find((x) => x.id === t.sheetId);
       if (!s) continue;
+      if (s.mode === 'reverse') { if (!t.sheet) t.sheet = sheetSnapshot(s); continue; }
       const d = computeSheet(s);
       t.dexMod = d.m.dex; t.intMod = d.m.int;
       if (!t.sheet) t.sheet = sheetSnapshot(s);
@@ -3959,15 +3960,15 @@ function renderHeroes() {
   const client = net.role === 'client';
   $('#hero-list').innerHTML = heroes.map((h) => {
     let d = null;
-    try { d = computeSheet(h); } catch { /* пошкоджений аркуш */ }
+    try { d = h.mode === 'reverse' ? null : computeSheet(h); } catch { /* пошкоджений аркуш */ }
     const onMap = !client && state.tokens.some((t) => t.sheetId === h.id);
     return `<li class="hero-card" draggable="true" data-id="${h.id}" title="Перетягни на карту або натисни 🗺️">
-      ${h.portrait ? `<img src="${h.portrait}" alt="">` : `<div class="hc-ic">${d?.C.icon || '🧙'}</div>`}
+      ${h.portrait ? `<img src="${h.portrait}" alt="">` : `<div class="hc-ic">${h.mode === 'reverse' ? '🔄' : d?.C.icon || '🧙'}</div>`}
       <div class="hc-main"><b>${esc(h.name || 'Безіменний герой')}</b><small>${esc(sheetSummary(h))}</small>
         ${d ? `<small>КЗ ${d.ac} · ❤ ${d.hp} · ініц. ${fmtMod(d.init) || '0'}</small>` : ''}</div>
       <div class="hc-actions">
         <button class="hc-open" title="Відкрити аркуш">✏️</button>
-        <button class="hc-up" title="Підвищити рівень">⬆️</button>
+        ${h.mode === 'reverse' ? '' : '<button class="hc-up" title="Підвищити рівень">⬆️</button>'}
         <button class="hc-place" title="${client ? 'Надіслати майстру' : onMap ? 'Уже на карті — оновити' : 'Поставити на карту'}">${client ? '📨' : onMap ? '🔄' : '🗺️'}</button>
         <button class="hc-del" title="Видалити">✖</button>
       </div></li>`;
@@ -4104,7 +4105,7 @@ function receiveHero(peerId, name, tok) {
   save();
 }
 
-$('#hero-new').addEventListener('click', () => openBuilder(null, builderOpts()));
+$('#hero-new').addEventListener('click', () => openBuilder(null, { ...builderOpts(), reverse: isRev() }));
 $('#hero-list').addEventListener('click', async (e) => {
   const li = e.target.closest('.hero-card');
   if (!li) return;
