@@ -830,11 +830,17 @@ function applyFmt(f) {
   else if (f === 'num') { let i = 0; lines((l) => (/^\d+[.)]\s/.test(l) ? l.replace(/^\d+[.)]\s+/, '') : `${++i}. ${l.replace(/^(?:•|-|>)\s+/, '')}`)); }
   else if (f === 'quote') lines((l) => (/^>\s?/.test(l) ? l.replace(/^>\s?/, '') : `> ${l}`));
   else if (f === 'hr') { const ins = `${a && v[a - 1] !== '\n' ? '\n' : ''}---\n`; nv = v.slice(0, a) + ins + v.slice(b); na = nb = a + ins.length; }
+  // Зберігаємо прокрутку: заміна value кидає курсор і прокрутку в кінець тексту
+  const keep = [[ta, ta.scrollTop]];
+  for (let el = ta.parentElement; el; el = el.parentElement) if (el.scrollTop) keep.push([el, el.scrollTop]);
+  const pageY = window.scrollY;
   ta.value = nv;
   ui.sheet.notes = nv;
-  ta.focus();
+  ta.focus({ preventScroll: true });
   ta.setSelectionRange(na, nb);
   changed(false);
+  for (const [el, y] of keep) el.scrollTop = y;
+  if (window.scrollY !== pageY) window.scrollTo(window.scrollX, pageY);
 }
 
 function changed(full = true) {
