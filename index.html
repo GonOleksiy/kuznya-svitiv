@@ -6,47 +6,69 @@
   <title>Кузня Світів</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya:ital,wght@0,400;0,600;1,400&family=Cinzel+Decorative:wght@700&family=Cinzel:wght@500;600;700;900&display=swap">
-  <link rel="stylesheet" href="css/style.css?v=202612041629">
-  <link rel="stylesheet" href="css/theme.css?v=202612041629">
+  <link rel="stylesheet" href="css/style.css?v=202612041638">
+  <link rel="stylesheet" href="css/theme.css?v=202612041638">
+  <script>
+    // Помилки під час запуску показуємо на екрані (перші 20 с) — щоб гравець міг надіслати скриншот
+    (function () {
+      var t0 = Date.now(), box = null;
+      function show(msg) {
+        if (Date.now() - t0 > 20000) return;
+        if (!box) {
+          box = document.createElement('div');
+          box.id = 'boot-err';
+          box.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:9999;background:#3a1210;color:#ffd8cc;border:1px solid #b5452f;border-radius:8px;padding:8px 10px;font:12px/1.4 monospace;white-space:pre-wrap;max-height:40vh;overflow:auto';
+          (document.body || document.documentElement).appendChild(box);
+        }
+        box.textContent += msg + String.fromCharCode(10);
+      }
+      window.addEventListener('error', function (e) {
+        var tg = e.target && e.target.tagName;
+        if (e.message) show('Error: ' + e.message + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : ''));
+        else if (tg === 'SCRIPT' || tg === 'LINK') show('Error: не завантажився ' + (e.target.src || e.target.href)); // картинки не рахуємо
+      }, true);
+      window.addEventListener('unhandledrejection', function (e) { var r = e.reason; show('Error: ' + (r && (r.stack || r.message) || r)); });
+    })();
+  </script>
   <script type="importmap">
     {
       "imports": {
         "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
         "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
         "@anthropic-ai/sdk": "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.8.0/+esm",
-        "./js/ai.js": "./js/ai.js?v=202612041629",
-        "./js/aiplayer.js": "./js/aiplayer.js?v=202612041629",
-        "./js/art.js": "./js/art.js?v=202612041629",
-        "./js/charbuild.js": "./js/charbuild.js?v=202612041629",
-        "./js/board.js": "./js/board.js?v=202612041629",
-        "./js/dice.js": "./js/dice.js?v=202612041629",
-        "./js/figures.js": "./js/figures.js?v=202612041629",
-        "./js/fog.js": "./js/fog.js?v=202612041629",
-        "./js/i18n.js": "./js/i18n.js?v=202612041629",
-        "./js/guide.js": "./js/guide.js?v=202612041629",
-        "./js/reverse.js": "./js/reverse.js?v=202612041629",
-        "./js/revbuild.js": "./js/revbuild.js?v=202612041629",
-        "./js/travel.js": "./js/travel.js?v=202612041629",
-        "./js/icons.js": "./js/icons.js?v=202612041629",
-        "./js/icons-data.js": "./js/icons-data.js?v=202612041629",
-        "./js/lang-ru.js": "./js/lang-ru.js?v=202612041629",
-        "./js/library.js": "./js/library.js?v=202612041629",
-        "./js/gear.js": "./js/gear.js?v=202612041629",
-        "./js/main.js": "./js/main.js?v=202612041629",
-        "./js/mapgen.js": "./js/mapgen.js?v=202612041629",
-        "./js/citygen.js": "./js/citygen.js?v=202612041629",
-        "./js/bestiary.js": "./js/bestiary.js?v=202612041629",
-        "./js/roomkit.js": "./js/roomkit.js?v=202612041629",
-        "./js/maprender.js": "./js/maprender.js?v=202612041629",
-        "./js/music.js": "./js/music.js?v=202612041629",
-        "./js/net.js": "./js/net.js?v=202612041629",
-        "./js/props3d.js": "./js/props3d.js?v=202612041629",
-        "./js/spells.js": "./js/spells.js?v=202612041629",
-        "./js/spellfx.js": "./js/spellfx.js?v=202612041629",
-        "./js/srd.js": "./js/srd.js?v=202612041629",
-        "./js/storage.js": "./js/storage.js?v=202612041629",
-        "./js/tokens.js": "./js/tokens.js?v=202612041629",
-        "./js/translate.js": "./js/translate.js?v=202612041629"
+        "./js/ai.js": "./js/ai.js?v=202612041638",
+        "./js/aiplayer.js": "./js/aiplayer.js?v=202612041638",
+        "./js/art.js": "./js/art.js?v=202612041638",
+        "./js/charbuild.js": "./js/charbuild.js?v=202612041638",
+        "./js/board.js": "./js/board.js?v=202612041638",
+        "./js/dice.js": "./js/dice.js?v=202612041638",
+        "./js/figures.js": "./js/figures.js?v=202612041638",
+        "./js/fog.js": "./js/fog.js?v=202612041638",
+        "./js/i18n.js": "./js/i18n.js?v=202612041638",
+        "./js/guide.js": "./js/guide.js?v=202612041638",
+        "./js/reverse.js": "./js/reverse.js?v=202612041638",
+        "./js/revbuild.js": "./js/revbuild.js?v=202612041638",
+        "./js/travel.js": "./js/travel.js?v=202612041638",
+        "./js/icons.js": "./js/icons.js?v=202612041638",
+        "./js/icons-data.js": "./js/icons-data.js?v=202612041638",
+        "./js/lang-ru.js": "./js/lang-ru.js?v=202612041638",
+        "./js/library.js": "./js/library.js?v=202612041638",
+        "./js/gear.js": "./js/gear.js?v=202612041638",
+        "./js/main.js": "./js/main.js?v=202612041638",
+        "./js/mapgen.js": "./js/mapgen.js?v=202612041638",
+        "./js/citygen.js": "./js/citygen.js?v=202612041638",
+        "./js/bestiary.js": "./js/bestiary.js?v=202612041638",
+        "./js/roomkit.js": "./js/roomkit.js?v=202612041638",
+        "./js/maprender.js": "./js/maprender.js?v=202612041638",
+        "./js/music.js": "./js/music.js?v=202612041638",
+        "./js/net.js": "./js/net.js?v=202612041638",
+        "./js/props3d.js": "./js/props3d.js?v=202612041638",
+        "./js/spells.js": "./js/spells.js?v=202612041638",
+        "./js/spellfx.js": "./js/spellfx.js?v=202612041638",
+        "./js/srd.js": "./js/srd.js?v=202612041638",
+        "./js/storage.js": "./js/storage.js?v=202612041638",
+        "./js/tokens.js": "./js/tokens.js?v=202612041638",
+        "./js/translate.js": "./js/translate.js?v=202612041638"
       }
     }
   </script>
@@ -527,7 +549,7 @@
     <div id="toast"></div>
   </main>
 </div>
-<script type="module" src="./js/i18n.js?v=202612041629"></script>
-<script type="module" src="./js/main.js?v=202612041629"></script>
+<script type="module" src="./js/i18n.js?v=202612041638"></script>
+<script type="module" src="./js/main.js?v=202612041638"></script>
 </body>
 </html>
