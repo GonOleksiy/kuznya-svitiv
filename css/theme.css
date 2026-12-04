@@ -583,9 +583,12 @@ body.rev-mode #tabs button[data-tab="fight"], body.rev-mode[data-tab="fight"] { 
 body.rev-mode #tabs button[data-tab="scene"], body.rev-mode[data-tab="scene"] { --tab: #e2bc62; --tab-hi: #fcebc0; --tab-lo: #8e6a2a; }
 body.rev-mode #sidebar, body.rev-mode #cam-bar, body.rev-mode #music-pop, body.rev-mode #levels-bar, body.rev-mode #dice-panel,
 body.rev-mode #hint, body.rev-mode #toast, body.rev-mode #roll-toast, body.rev-mode #cb-modal, body.rev-mode #rb-modal, body.rev-mode #rv-panel,
-body.rev-mode .isel-menu, body.rev-mode #travel { filter: hue-rotate(245deg) saturate(1.15); }
+body.rev-mode .isel-menu, body.rev-mode #travel { filter: hue-rotate(245deg) saturate(.82) brightness(.97); }
 body.rev-mode #sidebar img, body.rev-mode #sidebar canvas, body.rev-mode #cb-modal img, body.rev-mode #cb-modal canvas, body.rev-mode #rb-modal img,
-body.rev-mode #travel canvas, body.rev-mode #travel img, body.rev-mode .cb-card .gi { filter: saturate(.87) hue-rotate(-245deg); }
+body.rev-mode #travel canvas, body.rev-mode #travel img { filter: saturate(1.2) hue-rotate(-245deg); }
+/* Реверс: фон фіолетовий, а значки лишаються своїх кольорів (золото, стихії) — щоб не все було однотонним */
+body.rev-mode #sidebar .gi, body.rev-mode #cam-bar .gi, body.rev-mode #cb-modal .gi, body.rev-mode #rb-modal .gi, body.rev-mode #rv-panel .gi,
+body.rev-mode #music-pop .gi, body.rev-mode #dice-panel .gi, body.rev-mode #travel .gi, body.rev-mode #toast .gi, body.rev-mode .isel-menu .gi { filter: hue-rotate(-245deg) saturate(1.2); }
 body.rev-mode #sidebar::before { box-shadow: inset 0 0 40px #8a4fd040; }
 
 /* Список фігурок: кнопки — окремим рядком унизу, щоб хітам вистачало місця */
@@ -871,3 +874,19 @@ body.rev-mode .isel-label svg.gi[data-e="⬛"], body.rev-mode .isel-opt svg.gi[d
 .rk-derived .rk-vx input { width: 64px; flex: none; }
 .rk-row .rk-name { flex: 1 1 90px; min-width: 90px; }
 .rk-row .rk-tools { margin-left: auto; }
+
+/* Кольори значків у конструкторі «Реверсу»: стихії, стилі бою, вкладки */
+#rb-modal .gi[data-e^="💧"] path { fill: url(#gi-azure); }
+#rb-modal .gi[data-e^="🪨"] path { fill: url(#gi-stone); }
+#rb-modal .gi[data-e^="🌪"] path { fill: url(#gi-teal); }
+#rb-modal .gi[data-e^="🔥"] path { fill: url(#gi-ember); }
+#rb-modal .gi[data-e^="🌀"] path, #rb-modal .gi[data-e^="🔄"] path { fill: url(#gi-fel); }
+#rb-modal .gi[data-e^="✨"] path, .gd-wrap .gi[data-e^="✨"] path { fill: url(#gi-holy); }
+#rb-modal .gi[data-e^="⚔"] path, #rb-modal .gi[data-e^="🗡"] path { fill: url(#gi-steel); }
+#rb-modal .gi[data-e^="🏹"] path { fill: url(#gi-forest); }
+#rb-modal .gi[data-e^="🛡"] path { fill: url(#gi-silver); }
+#rb-modal .gi[data-e^="🧠"] path { fill: url(#gi-rose); }
+#rb-modal .gi[data-e^="💪"] path, #rb-modal .gi[data-e^="🏋"] path { fill: url(#gi-rust); }
+#rb-modal .gi[data-e^="🌑"] path { fill: url(#gi-shadow); }
+#rb-modal .gi[data-e^="✅"] path { fill: url(#gi-green); }
+#rb-modal .gi[data-e^="⚠"] path { fill: url(#gi-crimson); }

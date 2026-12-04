@@ -3,6 +3,7 @@
 // стартові прийоми й уміння (з прогресом тренувань) і окремий блок питань кампанії.
 import { revMax, STATS, STAT_SHORT, CATS, smod } from './reverse.js';
 import { printSheetEl } from './charbuild.js';
+import { tr } from './i18n.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -37,14 +38,16 @@ const Q = [
   ['sacrifice', 'Чим він готовий пожертвувати заради досягнення своєї мети?', 'motive', '', 2],
   ['weapons', 'Які види зброї або бойові техніки він використовує?', 'fight', '', 2],
   ['fear', 'Чого він боїться найбільше?', 'fight', '', 2],
-  ['loss', 'Чи втрачав він когось через Голод або ВОКС-психоз?', 'camp', '', 3],
-  ['leave', 'Чому він хоче покинути захищену територію?', 'camp', '', 3],
-  ['hope', 'Що він сподівається знайти за стінами?', 'camp', '', 3],
-  ['hunger', 'Чи має він особисту причину шукати джерело Голоду?', 'camp', '', 3],
 ];
+// Готові набори питань кампанії (у кожної кампанії свої — майстер може дати власні)
+const CAMP_SETS = {
+  hunger: ['🌑 Голод і стіни', ['Чи втрачав він когось через Голод або ВОКС-психоз?', 'Чому він хоче покинути захищену територію?', 'Що він сподівається знайти за стінами?', 'Чи має він особисту причину шукати джерело Голоду?']],
+  bonds: ['🤝 Зв\'язки з групою', ['Звідки він знає когось із інших героїв?', 'Кому з групи він довіряє найбільше — і чому?', 'Яку таємницю він приховує від інших?']],
+  world: ['🗺️ Світ кампанії', ['Яку фракцію чи організацію він підтримує або ненавидить?', 'Яка чутка про цей світ його найбільше тривожить?', 'Кого він вважає своїм ворогом?']],
+};
 const STEPS = [
   ['base', '👤 Основне'], ['magic', '✨ Магія й здібності'], ['stats', '💪 Характеристики'], ['train', '🏋️ Прийоми й тренування'],
-  ['past', '📜 Минуле'], ['motive', '🎯 Мотивація'], ['fight', '⚔️ Бій і страхи'], ['camp', '🌑 Кампанія'], ['notes', '📝 Нотатки'],
+  ['past', '📜 Минуле'], ['motive', '🎯 Мотивація'], ['fight', '⚔️ Бій і страхи'], ['camp', '❓ Питання кампанії'], ['notes', '📝 Нотатки'],
 ];
 
 export function newRevSheet() {
@@ -54,7 +57,7 @@ export function newRevSheet() {
     magic: { el: [], own: false, ownName: '', ownDesc: '', approved: false },
     style: [], danger: '', dangerNote: '',
     stats: { body: 10, dex: 10, int: 10, wis: 10 }, hp: 20,
-    skills: [],
+    skills: [], campQ: [],
   };
 }
 
@@ -68,6 +71,7 @@ export function revWarnings(s) {
   if (m.own && !m.approved) w.push({ step: 'magic', f: 'magic.approved', t: 'Свій тип магії ще не погоджено з ДМ' });
   if (!(s.style || []).length) w.push({ step: 'fight', f: 'style', t: 'Як він поводиться в бою? Обери стиль' });
   if (!s.danger) w.push({ step: 'fight', f: 'danger', t: 'Як він поводиться перед обличчям небезпеки?' });
+  (s.campQ || []).forEach((x, i) => { if (x.q?.trim() && !x.a?.trim()) w.push({ step: 'camp', f: `campQ.${i}.a`, t: x.q }); });
   return w;
 }
 const revT = (s) => ({ rv: { stats: s.stats } });
@@ -111,7 +115,7 @@ export function revSheetHtml(s, warn = true) {
       ${(s.style || []).length ? `<div class="rb-qa"><small>У бою</small><p>${(s.style || []).map((x) => esc(STYLES[x] || '')).join(', ')}</p></div>` : ''}
       ${sec('', ['weapons', 'fear']).replace('<h4></h4>', '')}
       ${s.danger ? `<div class="rb-qa"><small>Перед обличчям небезпеки</small><p>${esc(DANGER[s.danger] || '')}${s.dangerNote ? ` — ${br(s.dangerNote)}` : ''}</p></div>` : ''}` : ''}
-    ${(() => { const x = sec('🌑 Кампанія: Голод і стіни', ['loss', 'leave', 'hope', 'hunger']); return x ? `<div class="rb-camp">${x}</div>` : ''; })()}
+    ${(() => { const x = (s.campQ || []).filter((q) => q.q?.trim() && q.a?.trim()).map((q) => `<div class="rb-qa"><small>${esc(q.q)}</small><p>${br(q.a)}</p></div>`).join(''); return x ? `<div class="rb-camp"><h4>❓ Питання кампанії</h4>${x}</div>` : ''; })()}
     ${s.notes?.trim() ? `<h4>Нотатки</h4><p class="sh-p">${br(s.notes)}</p>` : ''}`;
 }
 
@@ -173,7 +177,7 @@ function stepHtml() {
       <button data-act="sk-add">➕ Додати прийом або вміння</button>`;
   }
   if (st === 'past') return `${qf('born')}${qf('lived')}${qf('events')}${qf('before')}`;
-  if (st === 'motive') return `${qf('goal')}${qf('sacrifice')}<p class="note">Питання про стіни й Голод — у вкладці «🌑 Кампанія».</p>`;
+  if (st === 'motive') return `${qf('goal')}${qf('sacrifice')}`;
   if (st === 'fight') {
     return `<h4>Як ваш персонаж поводиться під час бою?</h4>
       <div class="cb-checks" data-f="style">${Object.entries(STYLES).map(([id, nm]) => `<label class="check"><input type="checkbox" data-style="${id}" ${s.style.includes(id) ? 'checked' : ''}> ${nm}</label>`).join('')}</div>
@@ -181,7 +185,14 @@ function stepHtml() {
       <label>Як він поводиться перед обличчям небезпеки?<select data-k="danger"><option value="">— обери —</option>${Object.entries(DANGER).map(([id, nm]) => `<option value="${id}" ${s.danger === id ? 'selected' : ''}>${nm}</option>`).join('')}</select></label>
       ${field('dangerNote', 'Як саме (за бажанням)', 2)}`;
   }
-  if (st === 'camp') return `<p class="note">🌑 Питання лише для нашої кампанії: Голод, ВОКС-психоз і життя за стінами. На аркуші вони йдуть окремим блоком.</p>${qf('loss')}${qf('leave')}${qf('hope')}${qf('hunger')}`;
+  if (st === 'camp') {
+    return `<p class="note">У кожної кампанії свої питання. Якщо майстер дав вам питання — додай їх сюди й дай відповіді (додані питання стають обов'язковими). Якщо ні — вкладку можна пропустити.</p>
+      ${(s.campQ || []).map((x, i) => `<div class="cb-ownbox"><div class="row"><label>Питання<input data-k="campQ.${i}.q" value="${esc(x.q)}" placeholder="Напр. Чому він приєднався до загону?"></label>
+        <button class="shrink" data-act="cq-del" data-i="${i}" title="Видалити">🗑️</button></div>
+        <label>Відповідь<textarea rows="3" data-k="campQ.${i}.a">${esc(x.a)}</textarea></label></div>`).join('')}
+      <button data-act="cq-add">➕ Додати своє питання</button>
+      <h4>Готові набори</h4><div class="rb-sets">${Object.entries(CAMP_SETS).map(([k, [nm, qs]]) => `<button data-act="cq-set" data-set="${k}" title="${esc(qs.join(' · '))}">${nm}</button>`).join('')}</div>`;
+  }
   return `${field('notes', 'Нотатки (усе, що не влізло в анкету)', 14)}`;
 }
 
@@ -245,6 +256,9 @@ async function onClick(e) {
     return ui.opts.place?.(s);
   }
   if (act === 'sk-add') { s.skills.push({ id: uid(), name: '', cat: 'mv', desc: '', cost: 4, type: 'od', mana: 0, training: false, cur: 0, target: 10, unit: UNITS[0] }); return changed(true); }
+  if (act === 'cq-add') { s.campQ.push({ q: '', a: '' }); return changed(true); }
+  if (act === 'cq-del') { s.campQ.splice(+a.dataset.i, 1); return changed(true); }
+  if (act === 'cq-set') { for (const q0 of CAMP_SETS[a.dataset.set][1]) { const q = tr(q0); if (!s.campQ.some((x) => x.q === q)) s.campQ.push({ q, a: '' }); } return changed(true); }
   if (act === 'sk-del') { s.skills.splice(+a.dataset.i, 1); return changed(true); }
   if (act === 'unportrait') { s.portrait = null; return changed(true); }
   if (act === 'paint') {
@@ -306,6 +320,12 @@ export function openRevBuilder(sheet, opts = {}) {
   ui.sheet.stats = { ...base.stats, ...(ui.sheet.stats || {}) };
   ui.sheet.style ||= [];
   ui.sheet.skills ||= [];
+  ui.sheet.campQ ||= [];
+  CAMP_SETS.hunger[1].forEach((q, i) => {
+    const k = ['loss', 'leave', 'hope', 'hunger'][i], v = ui.sheet[k];
+    if (v?.trim() && !ui.sheet.campQ.some((x) => x.q === q)) ui.sheet.campQ.push({ q, a: v });
+    delete ui.sheet[k];
+  });
   ui.opts = opts;
   ui.dirty = !sheet?.id;
   ui.step = 'base';

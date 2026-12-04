@@ -21,6 +21,7 @@ import { SPELLS, SPELL, DMG_TYPES } from './spells.js';
 import { SpellFX, inShape } from './spellfx.js';
 import { sideOf, gap, bestAttack, critFormula, canSee, planMove, botPlan, aiPrompt, parsePlan } from './aiplayer.js';
 import { aiLangWord, tr } from './i18n.js';
+import { openGuide } from './guide.js';
 import { RULES, COST, revMax, revEnsure, revStartTurn, revRegen, revRest, spellCost, revBadge, rvOf, rvPanelHtml, rvSaveForm, useSkill, skillCost, sanitizeRv, STATE_PRESETS, rid, STATS, revMods, revInitStats, revAC, revTrain, revPassDays, grantTemp, learning } from './reverse.js';
 import { Net, hashStr } from './net.js';
 import { FogLayer, computeVisible, emptyExplored, mergeExplored, setExploredRect } from './fog.js';
@@ -1036,6 +1037,14 @@ window.addEventListener('paste', async (e) => {
 });
 
 // Дані з форми персонажа
+// «Реверс»: підсумок характеристик у формі персонажа
+function tokRevSum() {
+  const t = { rv: { stats: Object.fromEntries(['body', 'dex', 'int', 'wis'].map((k) => [k, parseInt($(`#tok-${k}`).value, 10) || 10])) } };
+  const m = revMax(t);
+  $('#tok-rev-sum').textContent = `КЗ ${revAC(t)} · ОД ${m.od} · ОР ${m.or} · мана ${m.mana} (+${m.regen})`;
+}
+['body', 'dex', 'int', 'wis'].forEach((k) => $(`#tok-${k}`).addEventListener('input', tokRevSum));
+setTimeout(tokRevSum);
 function readForm() {
   const icon = $('#tok-icon').value;
   const maxHp = Math.max(0, parseInt($('#tok-hp').value, 10) || 0);
@@ -1046,7 +1055,8 @@ function readForm() {
     color: $('#tok-color').value,
     size: $('#tok-size').value,
     maxHp,
-    initBonus: parseInt($('#tok-init').value, 10) || 0,
+    initBonus: isRev() ? Math.floor(((parseInt($('#tok-dex').value, 10) || 10) - 10) / 2) : parseInt($('#tok-init').value, 10) || 0,
+    ...(isRev() ? { rv: { stats: Object.fromEntries(['body', 'dex', 'int', 'wis'].map((k) => [k, clamp(parseInt($(`#tok-${k}`).value, 10) || 10, 1, 40)]).concat([['cha', 10]])), armor: 0, load: { bonus: 0, mult: 1 }, trains: 0, skills: [], states: [], items: [] } } : {}),
     desc: $('#art-desc').value.trim(),
     img: pendingImg,
     fig: $('#tok-fig').value || null,
@@ -1060,6 +1070,8 @@ function fillForm(e) {
   $('#tok-size').value = e.size || 'medium';
   $('#tok-hp').value = e.maxHp ?? 10;
   $('#tok-init').value = e.initBonus || 0;
+  for (const k of ['body', 'dex', 'int', 'wis']) $(`#tok-${k}`).value = e.rv?.stats?.[k] ?? 10;
+  tokRevSum();
   $('#art-desc').value = e.desc || '';
   setPendingImg(e.img || null);
   $('#tok-fig').value = e.fig || '';
@@ -1286,7 +1298,7 @@ function renderTokenList() {
     <li class="token-item ${t.id === selectedId ? 'selected' : ''} ${t.id === active && state.init.round ? 'active' : ''}" data-id="${t.id}">
       <img class="thumb" src="${views.get(t.id)?.thumb || ''}" alt="">
       <div class="ti-main">
-        <div class="ti-name">${esc(t.name)}${t.conc ? ' <span title="Концентрація">🔁</span>' : ''}${(t.keys || []).map((c) => ` <span class="ti-key" style="color:${KEY_HEX[c] || '#d9783a'}" title="${esc(KEY_COLORS[c] || '')} ключ">🗝</span>`).join('')}<span class="kind">${esc(KINDS[t.kind]?.label || '')}${t.initBonus ? ` · ініц. ${fmtMod(t.initBonus)}` : ''}</span></div>
+        <div class="ti-name">${esc(t.name)}${t.conc ? ' <span title="Концентрація">🔁</span>' : ''}${(t.keys || []).map((c) => ` <span class="ti-key" style="color:${KEY_HEX[c] || '#d9783a'}" title="${esc(KEY_COLORS[c] || '')} ключ">🗝</span>`).join('')}<span class="kind">${esc(KINDS[t.kind]?.label || '')}${isRev() ? ` · КЗ ${revAC(t)}` : ''}${t.initBonus ? ` · ініц. ${fmtMod(t.initBonus)}` : ''}</span></div>
         <div class="ti-hp">${hideHp(t) ? `<span class="ti-dmg" title="Завдано шкоди">💥 ${Math.max(0, (+t.maxHp || 0) - (+t.hp || 0))}</span><span class="hidden">` : ''}❤
           <input class="hp" type="number" value="${t.hp}" title="Поточні HP" ${net.role === 'client' ? 'disabled' : ''}>/
           <input class="maxhp" type="number" min="0" value="${t.maxHp}" title="Макс. HP" ${net.role === 'client' ? 'disabled' : ''}>
@@ -1410,6 +1422,11 @@ function monsterToken(m) {
     name: m.n, en: m.en, kind: 'monster', icon: bestIcon(m), color: KINDS.monster.color, size: m.s, maxHp: m.hp, initBonus: bestMod(m.ab[1]),
     desc: `${BEST.TYPES[m.t] || ''}, НС ${BEST.crText(m.cr)}. ${(m.tr || []).map((k) => BEST.TRAITS[k]?.[0] || k).join(', ')}`.trim(),
     ac: m.ac, speed: parseInt(m.sp[0], 10) || 30,
+    // Для «Реверсу»: характеристики з бестіарію, броня — щоб КЗ лишився як у статблоці
+    rv: (() => {
+      const [str, dex, con, int, wis, cha] = m.ab, body = Math.max(str, con), md = (v) => Math.floor((v - 10) / 2);
+      return { stats: { body, dex, int, wis, cha }, armor: m.ac - (8 + Math.floor(1.5 * md(body) + 0.5 * md(dex))), load: { bonus: 0, mult: 1 }, trains: 0, skills: [], states: [], items: [] };
+    })(),
     ...(a ? { atk: { name: a.n.slice(0, 30), hit: a.hit, dmg: (a.dmg || '1').replace(/\+(\d+d)/g, '+$1'), ranged: !!a.r } } : {}),
   };
 }
@@ -1773,6 +1790,7 @@ async function aiTurn(t, auto) {
 
 /* ================= 🔄 Правила бою: класика або «Реверс» (ОД · ОР · мана) ================= */
 function isRev() { return state.rules === 'reverse'; }
+var heroesMode = null; // для якого режиму зараз показано список героїв
 // Шкода: спершу знімає тимчасові хіти (стани Реверсу), потім звичайні
 function hurt(t, dmg) {
   const temp = Math.min(+t.thp || 0, dmg);
@@ -1913,6 +1931,7 @@ function revVitals(t, m, host, mine) {
 
 function renderRev() {
   const box = $('#rev-box'), on = isRev(), sel = $('#rules-select');
+  if (heroesMode !== on) { heroesMode = on; renderHeroes(); }
   if (sel.value !== (state.rules || 'srd')) sel.value = state.rules || 'srd';
   sel.disabled = net.role === 'client';
   const rb = $('#rules-btn');
@@ -3950,15 +3969,17 @@ renderer.setAnimationLoop(() => {
 });
 
 /* ================= 📜 Герої (конструктор персонажа) ================= */
-let heroes = [];
+var heroes = []; // var: список може малюватися ще до цього рядка (renderRev на старті)
 async function reloadHeroes() {
   try { heroes = await sheetsAll(); } catch { heroes = []; }
   renderHeroes();
 }
+// У «Реверсі» видно лише героїв Реверсу, у класиці — лише звичайних
 function renderHeroes() {
-  $('#hero-empty').classList.toggle('hidden', heroes.length > 0);
+  const list = (heroes || []).filter((h) => (h.mode === 'reverse') === isRev());
+  $('#hero-empty').classList.toggle('hidden', list.length > 0);
   const client = net.role === 'client';
-  $('#hero-list').innerHTML = heroes.map((h) => {
+  $('#hero-list').innerHTML = list.map((h) => {
     let d = null;
     try { d = h.mode === 'reverse' ? null : computeSheet(h); } catch { /* пошкоджений аркуш */ }
     const onMap = !client && state.tokens.some((t) => t.sheetId === h.id);
@@ -4105,6 +4126,7 @@ function receiveHero(peerId, name, tok) {
   save();
 }
 
+$('#guide-btn').addEventListener('click', () => openGuide());
 $('#hero-new').addEventListener('click', () => openBuilder(null, { ...builderOpts(), reverse: isRev() }));
 $('#hero-list').addEventListener('click', async (e) => {
   const li = e.target.closest('.hero-card');
