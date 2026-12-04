@@ -15,7 +15,7 @@ import { rollFormula, describeRoll } from './dice.js';
 import * as store from './storage.js';
 import { ART_AIS, ART_STYLES, getArtStyle, setArtStyle, paintCharacter, smartCutout, recutDataURL } from './art.js';
 import { libAll, libPut, libDelete, mapsList, mapGet, mapPut, mapDelete, sheetsAll, sheetPut, sheetDelete } from './library.js';
-import { openBuilder, builderPortrait, sheetSummary, sheetToToken, computeSheet } from './charbuild.js';
+import { openBuilder, builderPortrait, sheetSummary, sheetToToken, computeSheet, cleanSheet, openSheetView, sheetSnapshot } from './charbuild.js';
 import { SRD_CREDIT, AB } from './srd.js';
 import { SPELLS, SPELL, DMG_TYPES } from './spells.js';
 import { SpellFX, inShape } from './spellfx.js';
@@ -844,6 +844,14 @@ function setRay(e) {
   raycaster.setFromCamera(ndc, camera);
 }
 
+// Подвійний клік по герою на карті — відкрити його аркуш (будь-хто в кімнаті може почитати)
+stage.addEventListener('dblclick', (e) => {
+  if (e.target !== renderer.domElement || casting || editTool) return;
+  setRay(e);
+  const t = getToken(pickToken(raycaster));
+  if (t?.sheet) openSheetView(t.sheet, { img: t.img, owner: t.owner });
+});
+
 // capture на батьківському елементі → спрацьовує раніше за OrbitControls
 stage.addEventListener('pointerdown', (e) => {
   if (e.target !== renderer.domElement) return;
@@ -1301,6 +1309,7 @@ function renderTokenList() {
       </div>
       <div class="ti-actions">
         <button class="focus" title="Показати на карті">🎯</button>
+        ${t.sheet ? '<button class="sheet-open" title="Аркуш героя — відкрити й почитати">📜</button>' : ''}
         ${(net.role !== 'client' || canMove(t)) && !isRev() ? `<button class="cast" title="Заклинання">✨</button>` : ''}
         ${isRev() ? `<button class="rv-open" title="Книга: уміння, стани, предмети (Реверс)">📖</button>` : ''}
         <button class="ai-tog host-only ${t.ai ? 'on' : ''}" title="${t.ai ? 'Грає ШІ — натисни, щоб забрати' : 'Віддати персонажа ШІ: сам ходить і б\'ється у свою чергу'}">🤖</button>
@@ -1319,6 +1328,7 @@ $('#token-list').addEventListener('click', async (e) => {
   const id = li.dataset.id;
   const t = getToken(id);
   if (!t) return;
+  if (e.target.closest('.sheet-open')) return openSheetView(t.sheet, { img: t.img, owner: t.owner });
   if (e.target.closest('.cast')) return openSpellPanel(id);
   if (e.target.closest('.ds-roll')) return net.role === 'client' ? net.send({ t: 'tpatch', id, patch: { deathSave: 1 } }) : deathSave(t);
   if (e.target.closest('.ds-stab')) return net.role !== 'client' && stabilize(t);
@@ -1846,7 +1856,7 @@ function deathTrack(t, prev) {
 }
 // Герої, поставлені на карту раніше, ще не мають СПР/ІНТ — беремо з їхніх аркушів
 async function fillSheetMods() {
-  const need = (t) => t.sheetId && (t.dexMod == null || (isRev() && !t.rv?.stats));
+  const need = (t) => t.sheetId && (t.dexMod == null || !t.sheet || (isRev() && !t.rv?.stats));
   if (net.role === 'client' || !state.tokens.some(need)) return;
   try {
     const all = await sheetsAll();
@@ -1855,6 +1865,7 @@ async function fillSheetMods() {
       if (!s) continue;
       const d = computeSheet(s);
       t.dexMod = d.m.dex; t.intMod = d.m.int;
+      if (!t.sheet) t.sheet = sheetSnapshot(s);
       if (isRev()) { if (!t.rv?.stats) revInitStats(t, d.ab); revRest(t); }
     }
     renderInit();
@@ -4049,7 +4060,7 @@ function syncSheetTokens(s) {
   let n = 0;
   for (const t of state.tokens.filter((o) => o.sheetId === s.id)) {
     const full = t.hp >= t.maxHp;
-    Object.assign(t, { name: src.name, color: src.color, size: src.size, initBonus: src.initBonus, maxHp: src.maxHp, img: src.img, desc: src.desc });
+    Object.assign(t, { name: src.name, color: src.color, size: src.size, initBonus: src.initBonus, maxHp: src.maxHp, img: src.img, desc: src.desc, sheet: src.sheet });
     for (const k of ['spells', 'spellDC', 'spellAtk', 'castMod', 'charLevel', 'slotsMax', 'pact', 'spellSrc', 'dexMod', 'intMod']) t[k] = src[k] ?? null;
     t.hp = full ? src.maxHp : Math.min(t.hp, src.maxHp);
     upsertTokenView(t);
@@ -4069,7 +4080,7 @@ function receiveHero(peerId, name, tok) {
     maxHp: clamp(parseInt(tok.maxHp, 10) || 1, 1, 999), initBonus: clamp(parseInt(tok.initBonus, 10) || 0, -10, 30),
     desc: String(tok.desc || '').slice(0, 400),
     img: typeof tok.img === 'string' && tok.img.startsWith('data:image/') && tok.img.length < 2_000_000 ? tok.img : null,
-    sheetId: String(tok.sheetId || '').slice(0, 20) || null, owner: name,
+    sheetId: String(tok.sheetId || '').slice(0, 20) || null, owner: name, sheet: cleanSheet(tok.sheet),
     spells: Array.isArray(tok.spells) ? tok.spells.filter((id) => SPELL[id]).slice(0, 60) : null,
     spellDC: tok.spellDC != null ? clamp(tok.spellDC | 0, 1, 40) : null, spellAtk: tok.spellAtk != null ? clamp(tok.spellAtk | 0, -5, 25) : null,
     castMod: tok.castMod != null ? clamp(tok.castMod | 0, -5, 15) : null, charLevel: clamp(tok.charLevel | 0, 1, 20),

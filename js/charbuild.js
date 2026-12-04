@@ -40,6 +40,28 @@ export function customArmorOf(s) {
   const typeName = { light: 'легкий', medium: 'середній', heavy: 'важкий' }[type];
   return { name: `${o.name?.trim() || 'Свій обладунок'} (${typeName})`, type, base, str: clampN(o.str, 0, 20, 0) || undefined, stealthDis: !!o.stealthDis, mine: true, bonus: clampN(o.bonus, 0, 3, 0) };
 }
+// Опис для ШІ-художника з усього аркуша; текст гравця (стиль, деталі) — першим, щоб мав найбільшу вагу
+export function heroArtDesc(s, d) {
+  const cls = d.cls.map((c) => {
+    const C = c.primary ? d.C : CLASSES[c.id];
+    return c.level >= 3 && C.subclass ? `${C.name} (${C.subclass.name})` : C.name;
+  }).join(' і ');
+  const age = d.L >= 11 ? 'легендарний ветеран' : d.L >= 5 ? 'досвідчений шукач пригод' : 'молодий шукач пригод';
+  const armor = s.armor === 'custom' ? customArmorOf(s).name : s.armor && s.armor !== 'none' ? ARMOR[s.armor]?.name : '';
+  const weapons = [...(s.weapons || []).map((id) => WEAPONS[id]?.name), ...customWeaponsOf(s).map((w) => w.name)].filter(Boolean).slice(0, 3);
+  const magic = d.items.filter((g) => g.cat === 'magic' || g.cat === 'forge').map((g) => g.name).slice(0, 3);
+  return [
+    s.desc?.trim(),
+    `${s.name ? `${s.name}, ` : ''}${d.lineage?.name || d.S.name}, ${cls}, ${age}`,
+    `передісторія: ${d.B.name}`,
+    s.alignment ? `світогляд: ${s.alignment}` : '',
+    armor ? `обладунок: ${armor.replace(/ \(.*\)$/, '')}${s.shield ? ', щит' : ''}` : s.shield ? 'щит' : '',
+    weapons.length ? `зброя: ${weapons.join(', ')}` : '',
+    magic.length ? `чарівні речі: ${magic.join(', ')}` : '',
+    // Нотатки (історія, характер) — коротко, щоб ШІ взяв звідти образ, а не переказував усю історію
+    s.notes?.trim() ? `історія й характер: ${notesPlain(s.notes).trim().replace(/\s+/g, ' ').slice(0, 600)}` : '',
+  ].filter(Boolean).join('. ');
+}
 export function customWeaponsOf(s) {
   return (s.customWeapons || []).map((o, i) => ({
     id: `cw${i}`, name: o.name?.trim() || 'Своя зброя', dmg: DMG_DICE.includes(o.dmg) ? o.dmg : '1к6', type: WEAPON_DMG_TYPES.includes(o.type) ? o.type : 'рубальна',
@@ -395,7 +417,7 @@ export function sheetToToken(s) {
   }
   return {
     name: s.name || `${d.C.name}`, kind: 'hero', icon: CLASS_ICON[s.classId] || 'warrior', color: s.color || '#3d7bd9',
-    size: d.size === 'Малий' ? 'small' : 'medium', maxHp: d.hp, initBonus: d.init, desc: s.desc || '', img: s.portrait || null, sheetId: s.id, cls: s.classId,
+    size: d.size === 'Малий' ? 'small' : 'medium', maxHp: d.hp, initBonus: d.init, desc: s.desc || '', img: s.portrait || null, sheetId: s.id, cls: s.classId, sheet: sheetSnapshot(s),
     ...revFromSheet(d),
     ...(s.rev ? { rv: structuredClone(s.rev) } : {}),
     ...(d.spells ? {
@@ -403,6 +425,60 @@ export function sheetToToken(s) {
       charLevel: d.L, slotsMax: d.spells.slots.length ? d.spells.slots : null, pact: d.spells.pact, spellSrc,
     } : { charLevel: d.L, spells: null, slotsMax: null, pact: null, spellSrc: null }),
   };
+}
+
+/* ================= Аркуш для інших гравців (лише читання) ================= */
+// Копія аркуша без портрета (портрет і так їде з фігуркою) — її бачать інші гравці в кімнаті
+export function sheetSnapshot(s) {
+  const { portrait, ...rest } = s;
+  const snap = structuredClone(rest);
+  return JSON.stringify(snap).length < 120000 ? snap : null;
+}
+// Аркуш, що прийшов від іншого гравця: лише прості дані, без розмітки в рядках, обмежений розмір
+export function cleanSheet(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  let n = 0;
+  const walk = (x, depth) => {
+    if (++n > 6000 || depth > 8) return null;
+    if (typeof x === 'string') return x.slice(0, 4000).replace(/[<>"\x60&]/g, (c) => ({ '<': '‹', '>': '›', '"': '”', '\x60': 'ˋ', '&': '＆' }[c]));
+    if (typeof x === 'number') return Number.isFinite(x) ? x : 0;
+    if (typeof x === 'boolean' || x == null) return x ?? null;
+    if (Array.isArray(x)) return x.slice(0, 200).map((y) => walk(y, depth + 1));
+    if (typeof x === 'object') {
+      const o = {};
+      for (const [k, y] of Object.entries(x).slice(0, 200)) if (/^[\w.-]{1,40}$/.test(k) && k !== '__proto__' && k !== 'constructor' && k !== 'prototype') o[k] = walk(y, depth + 1);
+      return o;
+    }
+    return null;
+  };
+  const out = walk(v, 0);
+  if (!out || n > 6000) return null;
+  out.portrait = null;
+  try { computeSheet({ ...newSheet(), ...out }); } catch { return null; }
+  return out;
+}
+// Вікно з чужим аркушем: усе видно, нічого не змінюється
+export function openSheetView(sheet, { img = null, owner = '' } = {}) {
+  document.querySelector('.shv-wrap')?.remove();
+  const s = { ...newSheet(), ...sheet, portrait: null };
+  let html;
+  try { html = sheetHtml(s); } catch { html = '<p class="note">Аркуш не вдалося прочитати</p>'; }
+  const w = document.createElement('div');
+  w.className = 'shv-wrap';
+  w.innerHTML = `<div class="shv"><div class="shv-top"><b>📜 Аркуш героя${owner ? ` · 🎮 ${esc(owner)}` : ''}</b><button class="shv-x" title="Закрити">✖</button></div>
+    <div class="cb-sheet shv-body">${html}</div></div>`;
+  // Лише перегляд: кидки й переходи до кроків конструктора тут не працюють
+  w.querySelectorAll('.sh-warn').forEach((x) => x.remove());
+  w.querySelectorAll('[data-roll]').forEach((x) => { x.removeAttribute('data-roll'); x.classList.remove('rollable'); });
+  if (img && /^data:image\/|^https?:|^assets\//.test(img)) {
+    const ph = w.querySelector('.sh-noimg');
+    if (ph) { const im = document.createElement('img'); im.src = img; im.alt = ''; ph.replaceWith(im); }
+  }
+  const close = () => { w.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  w.addEventListener('click', (e) => { if (e.target === w || e.target.closest('.shv-x')) close(); });
+  document.addEventListener('keydown', onKey);
+  document.body.append(w);
 }
 
 /* ================= Вікно конструктора ================= */
@@ -528,6 +604,7 @@ function renderStep() {
       const ca = s.customArmor || {}, cws = s.customWeapons || [];
       const opt = (v, cur, label) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${label}</option>`;
       const armorBox = s.armor !== 'custom' ? '' : `<div class="cb-ownbox"><div class="row"><label>Назва обладунку<input data-k="customArmor.name" data-text="1" value="${esc(ca.name || '')}" placeholder="Напр. Луска василіска"></label>
+          <button class="shrink" data-act="ca-off" title="Прибрати свій обладунок">🗑️</button>
           <label>Тип<select data-k="customArmor.type">${opt('light', ca.type || 'light', 'Легкий (+ Спритність)')}${opt('medium', ca.type, 'Середній (+ Спритність, макс. 2)')}${opt('heavy', ca.type, 'Важкий (без Спритності)')}</select></label></div>
         <div class="row"><label>Базовий КЗ<input type="number" min="10" max="20" data-k="customArmor.base" data-num="1" value="${customArmorOf(s).base}"></label>
           <label>Чари (+КЗ)<input type="number" min="0" max="3" data-k="customArmor.bonus" data-num="1" value="${ca.bonus || 0}"></label>
@@ -541,14 +618,15 @@ function renderStep() {
         <div class="row"><label>Категорія<select data-k="customWeapons.${i}.cat">${opt('simple', w.cat || 'simple', 'Проста')}${opt('martial', w.cat, 'Бойова')}</select></label>
           <label>Бій<select data-k="customWeapons.${i}.range">${opt('melee', w.range || 'melee', 'Ближній')}${opt('ranged', w.range, 'Дальній')}</select></label></div>
         <div class="cb-checks">${WEAPON_PROPS.map((p) => `<label class="check"><input type="checkbox" data-list="customWeapons.${i}.props" value="${p}" ${(w.props || []).includes(p) ? 'checked' : ''}> ${p}</label>`).join('')}</div></div>`).join('');
-      h = `<div class="row"><label>Обладунок<select data-k="armor">${allowedArmor.map(([k, a]) => `<option value="${k}" ${k === s.armor ? 'selected' : ''}>${a.name}${a.base ? ` — КЗ ${a.base}` : ''}${a.own ? ' ✦' : ''}</option>`).join('')}${opt('custom', s.armor, '✏️ Свій обладунок…')}</select></label>
+      const nW = (cat) => s.weapons.filter((id) => WEAPONS[id]?.cat === cat).length;
+      h = `<p class="cb-sub">✏️ Своя зброя й свій обладунок — придумай назву, кубик шкоди й властивості:</p>
+        <div class="row"><button class="shrink" data-act="cw-add">⚔️ Створити свою зброю</button>${s.armor === 'custom' ? '' : '<button class="shrink" data-act="ca-on">🛡️ Створити свій обладунок</button>'}</div>
+        ${armorBox}${cwBox}
+        <div class="row"><label>🛡️ Обладунок<select data-k="armor">${allowedArmor.map(([k, a]) => `<option value="${k}" ${k === s.armor ? 'selected' : ''}>${a.name}${a.base ? ` — КЗ ${a.base}` : ''}${a.own ? ' ✦' : ''}</option>`).join('')}${opt('custom', s.armor, '✏️ Свій обладунок…')}</select></label>
         ${C.shield || d.cls.slice(1).some((c) => MC_GAINS[c.id]?.shield) ? `<label class="check shrink"><input type="checkbox" data-k="shield" ${s.shield ? 'checked' : ''}> Щит (+2)</label>` : ''}</div>
-        ${armorBox}
         <p class="cb-sub">Зброя (атаки з'являться на аркуші):</p>
-        <details open><summary>Проста</summary><div class="cb-checks">${wl('simple')}</div></details>
-        <details ${C.martial || d.cls.slice(1).some((c) => MC_GAINS[c.id]?.martial) ? 'open' : ''}><summary>Бойова</summary><div class="cb-checks">${wl('martial')}</div></details>
-        <p class="cb-sub">✏️ Своя зброя — придумай назву, кубик шкоди й властивості:</p>${cwBox}
-        <div class="row"><button class="shrink" data-act="cw-add">✏️ Створити свою зброю</button></div>
+        <details open><summary>🗡️ Проста${nW('simple') ? ` <small>(${nW('simple')})</small>` : ''}</summary><div class="cb-checks">${wl('simple')}</div></details>
+        <details ${C.martial || d.cls.slice(1).some((c) => MC_GAINS[c.id]?.martial) || nW('martial') ? 'open' : ''}><summary>⚔️ Бойова${nW('martial') ? ` <small>(${nW('martial')})</small>` : ''}</summary><div class="cb-checks">${wl('martial')}</div></details>
         <p class="cb-sub">Рюкзак і чарівні речі (наведи на назву — опис; чарівні предмети одразу змінюють аркуш):</p>
         ${Object.entries(GEAR_CATS).map(([cat, [ic, nm]]) => `<details ${nIn(cat) ? 'open' : ''}><summary>${ic} ${nm}${nIn(cat) ? ` <small>(${nIn(cat)})</small>` : ''}</summary><div class="cb-checks">${il(cat)}</div></details>`).join('')}`;
       break;
@@ -622,11 +700,13 @@ function renderStep() {
     case 'about':
       h = `<div class="row"><label>Ім'я<input data-k="name" data-text="1" value="${esc(s.name)}" placeholder="Напр. Арвен"></label><label class="shrink">Колір<input type="color" data-k="color" value="${esc(s.color)}"></label></div>
         <label>Світогляд<select data-k="alignment">${ALIGN.map((a) => `<option value="${a}" ${a === s.alignment ? 'selected' : ''}>${a || '— обери —'}</option>`).join('')}</select></label>
-        <label>Як виглядає (для ШІ-художника)<textarea rows="3" data-k="desc" data-text="1" placeholder="Напр.: молода ельфійка-лучниця в зеленому плащі">${esc(s.desc)}</textarea></label>
-        <div class="row"><button data-act="paint">🎨 Намалювати портрет</button><label class="file btn">🖼️ Своя картинка<input type="file" accept="image/*" data-act="portrait-file"></label></div>
+        <label>Як виглядає або що додати від себе (для ШІ-художника)<textarea class="cb-desc" rows="3" data-k="desc" data-text="1" placeholder="Напр.: аніме-стиль, дворецький у фраку, шрам через око, руде волосся">${esc(s.desc)}</textarea></label>
+        <div class="cb-paint-row"><button class="primary" data-act="paint-auto" title="Збирає все з аркуша — ім'я, вид, клас, передісторію, світогляд, обладунок, зброю, чарівні речі, нотатки — і додає твій текст вище">✨ Згенерувати за описом</button>
+          <button data-act="paint" title="Малює лише за текстом вище">🎨 Лише за текстом</button>
+          <label class="file btn">🖼️ Своя картинка<input type="file" accept="image/*" data-act="portrait-file"></label></div>
         <div id="cb-paint-status" class="note"></div>
         ${s.portrait ? `<div class="cb-portrait"><img src="${s.portrait}" alt=""><button data-act="portrait-clear">✖ Прибрати</button></div>` : ''}
-        <label>Нотатки (історія, риси характеру, спорядження)<textarea rows="5" data-k="notes" data-text="1">${esc(s.notes)}</textarea></label>`;
+        <label class="cb-notes-l">Нотатки (історія, риси характеру, спорядження)<span class="cb-fmt">${FMT.map(([f, ic, t]) => `<button type="button" data-act="fmt" data-f="${f}" title="${t}">${ic}</button>`).join('')}</span><textarea class="cb-notes" rows="12" data-k="notes" data-text="1">${esc(s.notes)}</textarea></label>`;
       break;
   }
   ui.body.innerHTML = h;
@@ -634,10 +714,13 @@ function renderStep() {
 }
 
 function renderSheet() {
-  const s = ui.sheet, d = computeSheet(s);
+  ui.sheetEl.innerHTML = sheetHtml(ui.sheet);
+}
+function sheetHtml(s) {
+  const d = computeSheet(s);
   const roll = (f, label) => `data-roll="${esc(f)}" data-label="${esc(label)}"`;
   const slots = d.spells ? [d.spells.slots.map((n, i) => `<span class="slot"><small>${i + 1}</small>${n}</span>`).join(''), d.spells.pact ? `${d.spells.pact.count} × ${d.spells.pact.level} рів. (договір)` : ''].filter(Boolean).join(' · ') : '';
-  ui.sheetEl.innerHTML = `
+  return `
     <div class="sh-head">${s.portrait ? `<img src="${s.portrait}" alt="">` : `<div class="sh-noimg">${d.C.icon}</div>`}
       <div><div class="sh-name">${esc(s.name || 'Безіменний герой')}</div>
       <div class="sh-sub">${d.cls.map((c) => `${(c.primary ? d.C : CLASSES[c.id]).name} ${c.level}${c.level >= 3 ? ` (${CLASSES[c.id].subclass.name})` : ''}`).join(' / ')}${d.multi ? ` · рівень ${d.L}` : d.L < 3 ? ' (підклас з 3 рів.)' : ''} · ${esc(d.lineage?.name || d.S.name)} · ${d.B.name}${s.alignment ? ` · ${esc(s.alignment)}` : ''}</div></div></div>
@@ -672,7 +755,7 @@ function renderSheet() {
     <div class="sh-feats">${[...d.feats.map((f) => ({ level: f.level, name: f.name, desc: f.desc || '', src: f.origin ? 'Походження' : 'Риса' })),
       ...d.S.traits.map(([n, t]) => ({ level: 1, name: n, desc: t, src: d.S.name })), ...d.features]
       .map((f) => `<details><summary><small>${f.level}</small> ${esc(f.name)} <i>${esc(f.src)}</i></summary>${esc(f.desc)}</details>`).join('')}</div>
-    ${s.notes ? `<h4>Нотатки</h4><p class="sh-p">${esc(s.notes).replace(/\n/g, '<br>')}</p>` : ''}
+    ${s.notes ? `<h4>Нотатки</h4><div class="sh-p sh-notes">${notesHtml(s.notes)}</div>` : ''}
     <p class="sh-credit">${SRD_CREDIT}</p>`;
 }
 
@@ -692,6 +775,66 @@ function setPath(obj, path, val) {
   let o = obj;
   for (let i = 0; i < ks.length - 1; i++) { o[ks[i]] ??= {}; o = o[ks[i]]; }
   o[ks.at(-1)] = val;
+}
+
+// ─── Форматування нотаток: прості позначки в тексті (як у месенджерах), на аркуші — гарний вигляд ───
+// **жирний**, _курсив_, ~~закреслений~~, «## » заголовок, «• » або «- » список, «1. » нумерований, «> » цитата, «---» лінія
+const FMT = [
+  ['bold', '<b>Ж</b>', 'Жирний (**текст**)'], ['italic', '<i>К</i>', 'Курсив (_текст_)'], ['strike', '<s>З</s>', 'Закреслений (~~текст~~)'],
+  ['h', 'H', 'Заголовок (## на початку рядка)'], ['bullet', '•', 'Список з крапками'], ['num', '1.', 'Нумерований список'],
+  ['quote', '❝', 'Цитата (> на початку рядка)'], ['hr', '―', 'Розділова лінія'],
+];
+function notesInline(t) {
+  return esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/~~(.+?)~~/g, '<s>$1</s>').replace(/(^|[\s(«"])_(.+?)_(?=$|[\s.,!?:;)»"])/g, '$1<i>$2</i>');
+}
+export function notesHtml(text) {
+  const out = [];
+  let list = null;
+  const close = () => { if (list) { out.push(`</${list}>`); list = null; } };
+  for (const raw of String(text || '').split('\n')) {
+    const l = raw.trimEnd();
+    let m;
+    if ((m = l.match(/^\s*(?:•|-|\*)\s+(.*)$/))) { if (list !== 'ul') { close(); out.push('<ul>'); list = 'ul'; } out.push(`<li>${notesInline(m[1])}</li>`); continue; }
+    if ((m = l.match(/^\s*\d+[.)]\s+(.*)$/))) { if (list !== 'ol') { close(); out.push('<ol>'); list = 'ol'; } out.push(`<li>${notesInline(m[1])}</li>`); continue; }
+    close();
+    if (/^\s*(?:---+|―+)\s*$/.test(l)) out.push('<hr>');
+    else if ((m = l.match(/^\s*#{1,3}\s+(.*)$/))) out.push(`<h5>${notesInline(m[1])}</h5>`);
+    else if ((m = l.match(/^\s*>\s?(.*)$/))) out.push(`<blockquote>${notesInline(m[1])}</blockquote>`);
+    else out.push(l ? `<p>${notesInline(l)}</p>` : '<p class="sp"></p>');
+  }
+  close();
+  return out.join('');
+}
+export const notesPlain = (t) => String(t || '').replace(/^\s*(?:---+|―+)\s*$/gm, '').replace(/^\s*(?:#{1,3}|>|•|-|\d+[.)])\s+/gm, '').replace(/\*\*|~~/g, '').replace(/(^|\s)_(.+?)_(?=\s|$|[.,!?])/g, '$1$2');
+function applyFmt(f) {
+  const ta = ui.body.querySelector('.cb-notes');
+  if (!ta) return;
+  const v = ta.value, a = ta.selectionStart, b = ta.selectionEnd;
+  const ls = v.lastIndexOf('\n', a - 1) + 1; // початок першого вибраного рядка
+  let le = v.indexOf('\n', b);
+  if (le < 0) le = v.length;
+  let nv, na, nb;
+  const wrap = (mk, ph) => {
+    const sel = v.slice(a, b) || ph;
+    nv = v.slice(0, a) + mk + sel + mk + v.slice(b); na = a + mk.length; nb = na + sel.length;
+  };
+  const lines = (fn) => {
+    const block = v.slice(ls, le).split('\n').map(fn).join('\n');
+    nv = v.slice(0, ls) + block + v.slice(le); na = ls; nb = ls + block.length;
+  };
+  if (f === 'bold') wrap('**', 'жирний текст');
+  else if (f === 'italic') wrap('_', 'курсив');
+  else if (f === 'strike') wrap('~~', 'закреслено');
+  else if (f === 'h') lines((l) => (/^##\s/.test(l) ? l.replace(/^##\s+/, '') : `## ${l.replace(/^#+\s*/, '')}`));
+  else if (f === 'bullet') lines((l) => (/^•\s/.test(l) ? l.replace(/^•\s+/, '') : `• ${l.replace(/^(?:\d+[.)]|-|>)\s+/, '')}`));
+  else if (f === 'num') { let i = 0; lines((l) => (/^\d+[.)]\s/.test(l) ? l.replace(/^\d+[.)]\s+/, '') : `${++i}. ${l.replace(/^(?:•|-|>)\s+/, '')}`)); }
+  else if (f === 'quote') lines((l) => (/^>\s?/.test(l) ? l.replace(/^>\s?/, '') : `> ${l}`));
+  else if (f === 'hr') { const ins = `${a && v[a - 1] !== '\n' ? '\n' : ''}---\n`; nv = v.slice(0, a) + ins + v.slice(b); na = nb = a + ins.length; }
+  ta.value = nv;
+  ui.sheet.notes = nv;
+  ta.focus();
+  ta.setSelectionRange(na, nb);
+  changed(false);
 }
 
 function changed(full = true) {
@@ -830,10 +973,22 @@ async function onClick(e) {
     s.custom = { ...s.custom, cls: { ...(s.custom?.cls || {}), on: true } };
     return changed();
   }
+  if (act === 'ca-on') { s.armor = 'custom'; s.customArmor ||= { type: 'light' }; return changed(); }
+  if (act === 'ca-off') { s.armor = 'none'; return changed(); }
   if (act === 'cw-add') { s.customWeapons = [...(s.customWeapons || []), { name: '', dmg: '1к8', type: 'рубальна', cat: 'martial', range: 'melee', props: [], bonus: 0 }]; return changed(); }
   if (act === 'cw-del') { s.customWeapons = (s.customWeapons || []).filter((_, i) => i !== +a.dataset.i); return changed(); }
   if (act === 'spcls') { ui.spellCls = +a.dataset.i; return renderStep(); }
   if (act === 'portrait-clear') { s.portrait = null; return changed(); }
+  if (act === 'fmt') return applyFmt(a.dataset.f);
+  if (act === 'paint-auto') {
+    // Портрет з усього аркуша: вид, клас, передісторія, світогляд, обладунок, зброя, чарівні речі + те, що гравець дописав від себе
+    const d = computeSheet(s);
+    const desc = heroArtDesc(s, d);
+    ui.opts.paint(s.id, { name: `${s.name} ${d.S.name} ${d.C.name}`, desc, kind: 'hero', label: s.name || d.C.name });
+    const el = document.getElementById('cb-paint-status');
+    if (el) el.textContent = `✨ Малюю за описом: ${desc}`;
+    return;
+  }
   if (act === 'paint') {
     // Малювання йде в загальній черзі: вікно можна закрити — портрет сам допишеться в збереженого героя
     const d = computeSheet(s);

@@ -528,3 +528,25 @@ body.cb-open { overflow: hidden; }
 .cb-tag { position: absolute; top: 3px; right: 4px; font-size: 9px; font-style: normal; padding: 0 4px; border-radius: 6px; background: #3f7a3a; color: #e8ffd8; }
 
 .cb-checks .cb-tag.sm { position: static; display: inline-block; margin-left: 4px; font-size: 9px; font-style: normal; font-weight: 600; padding: 0 4px; border-radius: 6px; background: #3f7a3a; color: #e8ffd8; vertical-align: middle; }
+/* Кнопки портрета: однакова висота й ширина */
+.cb-paint-row { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 6px; align-items: stretch; margin: 4px 0; }
+.cb-paint-row > button, .cb-paint-row > label.file.btn { margin: 0 !important; min-height: 40px; height: 100%; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 8px; font-size: 14px; line-height: 1.2; text-align: center; }
+@media (max-width: 560px) { .cb-paint-row { grid-template-columns: 1fr; } }
+/* Нотатки героя: на всю висоту вікна й читабельний шрифт */
+.cb-body textarea.cb-notes, .cb-body textarea.cb-desc { font-family: var(--f-body, inherit); font-weight: 400; font-size: 15px; line-height: 1.55; letter-spacing: 0; padding: 8px 10px; }
+.cb-body textarea.cb-notes { min-height: max(260px, calc(100vh - 460px)); }
+/* Панель форматування нотаток і їхній вигляд на аркуші */
+.cb-fmt { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.cb-fmt button { margin: 0; min-width: 34px; height: 30px; padding: 0 8px; font-size: 14px; line-height: 1; }
+.sh-notes p { margin: 0 0 4px; }
+.sh-notes p.sp { height: 6px; }
+.sh-notes h5 { margin: 8px 0 4px; font-size: 14px; color: var(--accent); }
+.sh-notes ul, .sh-notes ol { margin: 2px 0 6px; padding-left: 20px; }
+.sh-notes blockquote { margin: 4px 0; padding: 2px 10px; border-left: 3px solid var(--accent); font-style: italic; opacity: .9; }
+.sh-notes hr { border: 0; border-top: 1px solid var(--line); margin: 8px 0; }
+/* Чужий аркуш (лише читання) */
+.shv-wrap { position: fixed; inset: 0; z-index: 900; background: rgba(8, 5, 3, .72); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.shv { width: min(820px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; background: var(--panel, #24180f); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 40px rgba(0, 0, 0, .6); }
+.shv-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.shv-top button { margin: 0; }
+.shv-body { overflow-y: auto; }
