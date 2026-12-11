@@ -457,7 +457,8 @@ export function cleanSheet(v) {
   const out = walk(v, 0);
   if (!out || n > 6000) return null;
   out.portrait = null;
-  try { computeSheet({ ...newSheet(), ...out }); } catch { return null; }
+  // Аркуш «Реверсу» має свою будову — перевіряємо, що він малюється, а не рахується за правилами D&D
+  try { if (out.mode === 'reverse') revSheetHtml(out, false); else computeSheet({ ...newSheet(), ...out }); } catch { return null; }
   return out;
 }
 // Вікно з чужим аркушем: усе видно, нічого не змінюється

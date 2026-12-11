@@ -7,6 +7,8 @@ const FT = 1 / 5;
 export const CONE_HALF = Math.atan(0.5); // ширина конуса на кінці дорівнює його довжині
 
 const colorOf = (type) => new THREE.Color(DMG_TYPES[type]?.color ?? 0x7fd6ff);
+// Свій колір (ефекти поля) або колір за типом шкоди
+const colorFor = (o) => (o?.color ? new THREE.Color(o.color) : colorOf(o?.type));
 
 // Чи потрапляє точка (світові x,z) у фігуру заклинання
 export function inShape(sh, px, pz) {
@@ -81,7 +83,7 @@ export class SpellFX {
   showPreview(sh, ok = true) {
     this.hidePreview();
     if (!sh) return;
-    this.preview = shapeMesh(sh, ok ? colorOf(sh.type) : new THREE.Color(0xff3030), 0.22);
+    this.preview = shapeMesh(sh, ok ? colorFor(sh) : new THREE.Color(0xff3030), 0.22);
     this.preview.renderOrder = 25;
     this.preview.position.y += this.groundY(this.preview.position.x, this.preview.position.z);
     this.scene.add(this.preview);
@@ -98,13 +100,24 @@ export class SpellFX {
     this.zoneGroup.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
     this.zoneGroup.clear();
     for (const z of zones) {
-      const c = colorOf(z.type);
-      const g = shapeMesh(z, z.type === 'dark' ? new THREE.Color(0x1a1030) : c, z.type === 'dark' ? 0.75 : 0.16);
+      const c = colorFor(z);
+      const g = shapeMesh(z, z.type === 'dark' ? new THREE.Color(0x1a1030) : c, z.type === 'dark' ? 0.75 : z.flat ? 0.3 : 0.16);
       g.position.y += this.groundY(g.position.x, g.position.z);
       g.userData.pulse = Math.random() * 6;
       g.userData.base = g.children[0].material.opacity;
       // Об'ємна «завіса» для круглих ділянок
-      if (['sphere', 'cyl', 'aura'].includes(z.shape)) {
+      // Магічне коло: два кільця й зірка-руна на підлозі
+      if (z.ring) {
+        const r = z.size * FT, mat = glowMat(c, 0.55);
+        const add = (geo) => { const m = new THREE.Mesh(geo, mat); m.rotation.x = -Math.PI / 2; m.position.y = 0.03; g.add(m); };
+        if (z.shape === 'cube') { add(new THREE.RingGeometry(r * 0.36, r * 0.4, 48)); add(new THREE.RingGeometry(r * 0.44, r * 0.46, 4, 1, Math.PI / 4)); }
+        else { add(new THREE.RingGeometry(r * 0.9, r * 0.96, 64)); add(new THREE.RingGeometry(r * 0.7, r * 0.73, 64)); }
+        const R = (z.shape === 'cube' ? 0.4 : 0.7) * r, pts = [];
+        for (let i = 0; i <= 5; i++) { const a = (i * 2 * 2 * Math.PI) / 5 - Math.PI / 2; pts.push(new THREE.Vector3(Math.cos(a) * R, 0.04, Math.sin(a) * R)); }
+        const star = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: c, transparent: true, opacity: 0.8 }));
+        g.add(star);
+      }
+      if (!z.flat && ['sphere', 'cyl', 'aura'].includes(z.shape)) {
         const r = z.size * FT;
         const hgt = z.shape === 'sphere' ? r : z.shape === 'cyl' ? Math.min(6, Math.max(2, r)) : 1.6;
         const wall = new THREE.Mesh(new THREE.CylinderGeometry(r, r, hgt, 48, 1, true),
@@ -125,7 +138,7 @@ export class SpellFX {
   // ---------- Одноразові ефекти ----------
   // fx = { shape, type, x, z, ox, oz, dir, size, w, self, targets:[{x,z}], n }
   play(fx) {
-    const c = colorOf(fx.type);
+    const c = colorFor(fx);
     const life = { t: 0, dur: 1.6, objs: [], update: [] };
     const add = (o) => { this.scene.add(o); life.objs.push(o); return o; };
     const r = (fx.size || 5) * FT;

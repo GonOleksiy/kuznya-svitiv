@@ -4,6 +4,7 @@
 import { revMax, STATS, STAT_SHORT, CATS, smod } from './reverse.js';
 import { printSheetEl } from './charbuild.js';
 import { tr } from './i18n.js';
+import { SPECIES } from './srd.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -127,6 +128,8 @@ const field = (k, label, rows, ph = '') => {
     : `<label>${esc(label)}<input data-k="${k}" value="${v}" placeholder="${esc(ph)}"></label>`;
 };
 const qf = (k) => { const q = Q.find((x) => x[0] === k); return field(k, q[1], q[4], q[3]); };
+// Підказки рас для анкети: усі раси конструктора (можна вписати й свою)
+const raceList = () => `<datalist id="rb-races">${Object.values(SPECIES).map((x) => `<option value="${esc(tr(x.name))}">`).join('')}</datalist>`;
 function getPath(o, k) { return k.split('.').reduce((a, p) => a?.[p], o); }
 function setPath(o, k, v) { const p = k.split('.'); let x = o; for (const q of p.slice(0, -1)) x = x[q] ??= {}; x[p.at(-1)] = v; }
 
@@ -134,7 +137,7 @@ function stepHtml() {
   const s = ui.sheet, st = ui.step;
   if (st === 'base') {
     return `<div class="row">${qf('name')}<label class="shrink">Колір<input type="color" data-k="color" value="${esc(s.color)}"></label></div>
-      <div class="row">${qf('race')}${qf('age')}</div>${qf('desc')}${qf('character')}
+      <div class="row">${qf('race').replace('<input ', '<input list="rb-races" autocomplete="off" ')}${qf('age')}</div>${raceList()}${qf('desc')}${qf('character')}
       <div class="cb-paint-row"><button class="primary" data-act="paint">✨ Згенерувати за описом</button>
         <label class="file btn">🖼️ Своя картинка<input type="file" accept="image/*" data-act="portrait-file"></label>
         ${s.portrait ? '<button data-act="unportrait">🗑️ Прибрати</button>' : ''}</div>
@@ -157,7 +160,7 @@ function stepHtml() {
       <div class="row">${Object.entries(STATS).map(([k, nm]) => `<label>${nm} (${STAT_SHORT[k]})<input type="number" min="1" max="30" data-k="stats.${k}" data-num="1" value="${s.stats[k]}"></label>`).join('')}</div>
       <div class="row"><label>Стартові хіти<input type="number" min="1" max="999" data-k="hp" data-num="1" value="${s.hp}"></label></div>
       <p class="note">КЗ = 8 + 1.5×СТА + 0.5×СПР = <b>${d.ac}</b> · ОД = 12 + 2×СПР + ІНТ = <b>${d.od}</b> · ОР = <b>${d.or}</b> · Мана = 120 + 10×ІНТ = <b>${d.mana}</b> (+${d.regen} за раунд)<br>
-      Вантаж ≈ ${d.load} кг · 🏋️ Кожне тренування дає +${d.train} хітів (5 + 2×СТА).</p>`;
+      Вантаж ≈ ${d.load} кг.</p>`;
   }
   if (st === 'train') {
     return `<p class="note">У «Реверсі» немає рівнів: герой росте тренуваннями й боями. Запиши прийоми, заклинання й уміння, які він уже знає. Те, що він ще <b>старанно тренує</b>, познач «тренується» з умовою — у грі прогрес росте, і вміння відкривається, коли умову виконано.</p>
@@ -227,7 +230,7 @@ function onInput(e) {
   let v = el.type === 'checkbox' ? el.checked : el.value;
   if (el.dataset.num) v = Math.max(0, parseInt(v, 10) || 0);
   setPath(s, k, v);
-  changed(el.type === 'checkbox' || el.tagName === 'SELECT' || (el.dataset.num && e.type === 'change'));
+  changed(!!(el.type === 'checkbox' || el.tagName === 'SELECT' || (el.dataset.num && e.type === 'change')));
 }
 
 async function onClick(e) {

@@ -822,3 +822,15 @@ body.travel-on #cam-bar [data-view], body.travel-on #cam-bar [data-rot] { displa
 /* «➕ На карту»: золотий плюс з темним контуром, щоб було видно на світлій кнопці */
 #tok-add .gi path, #tok-add .gi g { fill: url(#gi-gold) !important; }
 #tok-add .gi { filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000c) !important; }
+/* ✏️ Перейменування на місці */
+.ti-nm, .lc-name { cursor: text; }
+.renaming { outline: 1px solid var(--gold); outline-offset: 1px; border-radius: 3px; background: #0008; padding: 0 3px; user-select: text; -webkit-user-select: text; white-space: nowrap; }
+/* 🔮 Ефекти поля */
+.fx-presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 4px; margin-bottom: 8px; }
+.fx-presets button { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px; font-size: 11.5px; line-height: 1.15; min-height: 56px; }
+.fx-presets button .gi { width: 22px; height: 22px; }
+.fx-presets button.on { border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold), 0 0 10px #e2b25744; }
+.fx-form .row { gap: 6px; }
+.fx-form .fx-col { flex: 0 0 64px; }
+.fx-form input[type=color] { width: 100%; height: 34px; padding: 2px; }
+.fx-when { margin-bottom: 8px; }

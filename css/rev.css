@@ -453,3 +453,5 @@ body.rev-mode .rv-v.dmg span { color: #b199e7; }
 body.rev-mode .rv-dmg { border: 1px solid #a8382a; background: rgba(98, 37, 62, .25); }
 body.rev-mode .ti-dmg { color: #b199e7; }
 body.rev-mode #tok-add .gi { filter: drop-shadow(0 0 1px #000000) drop-shadow(0 0 1px #000000cc) !important; }
+body.rev-mode .renaming { outline: 1px solid var(--gold); background: #00000088; }
+body.rev-mode .fx-presets button.on { border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold), 0 0 10px #8b6dd244; }
