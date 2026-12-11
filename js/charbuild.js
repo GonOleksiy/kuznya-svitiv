@@ -517,7 +517,7 @@ function cards(obj, selected, key, own) {
   const ownCard = own ? `<button class="cb-card cb-own ${own.on ? 'on' : ''}" ${own.attrs}>
       <span class="cb-ic">✏️</span><b>Свій варіант</b><small>${own.hint}</small></button>` : '';
   return `<div class="cb-cards">${ownCard}${Object.entries(obj).filter(([id]) => id !== 'custom').map(([id, o]) => `
-    <button class="cb-card ${id === selected ? 'on' : ''}" data-set="${key}" data-val="${id}">
+    <button class="cb-card ${id === selected ? 'on' : ''}" data-set="${key}" data-val="${id}" ${o.meaning ? `title="${esc(tr(o.meaning))}"` : ''}>
       ${o.own ? '<i class="cb-tag" title="Власний варіант «Кузні Світів»">нове</i>' : ''}<span class="cb-ic">${o.icon || '📜'}</span><b>${esc(o.name)}</b>
       ${o.hd ? `<small>к${o.hd} · ${AB[o.primary].short}</small>` : o.speed ? `<small>${o.size} · ${o.speed} фт</small>` : ''}
     </button>`).join('')}</div>`;
@@ -561,6 +561,7 @@ function renderStep() {
           <label>Риси виду (кожна з нового рядка, «Назва: опис»)<textarea rows="3" data-k="custom.sp.traits" data-text="1" placeholder="Копита: удар без зброї завдає 1к6 дробильної шкоди">${esc(s.custom?.sp?.traits || '')}</textarea></label></div>` : ''}
         ${S.lineages ? `<label>${s.speciesId === 'dragonborn' ? 'Драконячий предок' : s.speciesId === 'goliath' ? 'Велетенський родовід' : 'Родовід'}<select data-k="lineage"><option value="">— обери —</option>${Object.entries(S.lineages).map(([k, v]) => `<option value="${k}" ${k === s.lineage ? 'selected' : ''}>${v.name}</option>`).join('')}</select></label>` : ''}
         ${d.lineage?.note ? `<p class="note">${esc(d.lineage.note)}</p>` : ''}
+        ${S.meaning ? `<p class="note cb-mean">📜 ${esc(tr(S.name))} — ${esc(tr(S.meaning))}</p>` : ''}
         ${S.skillFrom ? `<p class="cb-sub">Гострі чуття — 1 навичка:</p>${checkList('speciesSkills', S.skillFrom.from, s.speciesSkills, 1)}` : ''}
         ${S.skillAny ? `<p class="cb-sub">Вправність — 1 будь-яка навичка:</p>${checkList('speciesSkills', Object.keys(SKILLS), s.speciesSkills, 1)}` : ''}
         ${s.speciesId === 'human' ? `<label>Риса походження (Різнобічність)<select data-k="humanFeat">${FEATS.origin.map((f) => `<option value="${f}" ${f === s.humanFeat ? 'selected' : ''}>${f}</option>`).join('')}</select></label>` : ''}

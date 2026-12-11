@@ -149,7 +149,7 @@ export const SPECIES = {
   },
   /* ---- Власні види «Кузні Світів» (не з SRD): баланс як у SRD-видів — 3–4 риси, одна активна здібність ---- */
   mossfolk: {
-    name: 'Лісовик', icon: '🌿', size: 'Середній', speed: 30, darkvision: 0, own: true,
+    name: 'Кодама', meaning: 'яп. 木霊 «дух дерева» — лісові духи, що живуть у старих деревах', icon: '🌿', size: 'Середній', speed: 30, darkvision: 0, own: true,
     skillFrom: { n: 1, from: ['nature', 'stealth', 'survival'] },
     traits: [
       ['Коріння', 'Перевага на рятівні кидки й перевірки проти того, щоб тебе зсунули чи збили з ніг, поки стоїш на землі.'],
@@ -159,7 +159,7 @@ export const SPECIES = {
     ],
   },
   ashborn: {
-    name: 'Жарич', icon: '🔥', size: 'Середній', speed: 30, darkvision: 60, own: true,
+    name: 'Хіноко', meaning: 'яп. 火の粉 «іскри, що злітають з вогню»', icon: '🔥', size: 'Середній', speed: 30, darkvision: 60, own: true,
     traits: [
       ['Жар у крові', 'Опір шкоді вогнем.'],
       ['Тліючі долоні', 'Знаєш замовляння «Вогняний снаряд»; характеристика — Інтелект, Мудрість чи Харизма (обери).'],
@@ -168,7 +168,7 @@ export const SPECIES = {
     ],
   },
   windkin: {
-    name: 'Вихорець', icon: '🌬️', size: 'Малий', speed: 30, darkvision: 0, own: true,
+    name: 'Кадзеко', meaning: 'яп. 風子 «дитя вітру»', icon: '🌬️', size: 'Малий', speed: 30, darkvision: 0, own: true,
     skillFrom: { n: 1, from: ['acrobatics', 'perception'] },
     traits: [
       ['Легкі кістки', 'Падаючи, можеш реакцією розправити крила: шкоди від падіння немає, спускаєшся на 60 фт за раунд і пролітаєш уперед стільки ж.'],
@@ -177,7 +177,7 @@ export const SPECIES = {
     ],
   },
   tidekin: {
-    name: 'Водяник', icon: '🌊', size: 'Середній', speed: 30, darkvision: 60, own: true,
+    name: 'Мідзучі', meaning: 'яп. 蛟 — давній водяний дух-дракон річок і морів', icon: '🌊', size: 'Середній', speed: 30, darkvision: 60, own: true,
     traits: [
       ['Дитя глибин', 'Дихаєш і повітрям, і водою; швидкість плавання дорівнює швидкості ходьби.'],
       ['Холодна кров', 'Опір шкоді холодом.'],
@@ -186,7 +186,7 @@ export const SPECIES = {
     ],
   },
   dreamer: {
-    name: 'Сноплут', icon: '👁️', size: 'Середній', speed: 30, darkvision: 0, own: true,
+    name: 'Юмемі', meaning: 'яп. 夢見 «той, хто бачить сни»', icon: '👁️', size: 'Середній', speed: 30, darkvision: 0, own: true,
     skillFrom: { n: 1, from: ['insight', 'perception', 'persuasion'] },
     traits: [
       ['Тиха мова', 'Телепатично говориш з істотою, яку бачиш, у межах 30 фт (вона може відповісти тобі думкою).'],
@@ -196,7 +196,7 @@ export const SPECIES = {
     ],
   },
   cogborn: {
-    name: 'Кованець', icon: '⚙️', size: 'Середній', speed: 30, darkvision: 0, own: true, hpPerLevel: 1, natAc: 13,
+    name: 'Каракурі', meaning: 'яп. からくり — старовинні механічні ляльки, що рухаються самі', icon: '⚙️', size: 'Середній', speed: 30, darkvision: 0, own: true, hpPerLevel: 1, natAc: 13,
     traits: [
       ['Мідний корпус', 'Без обладунку твій КЗ — щонайменше 13 + Спритність (щит додається).'],
       ['Невтомний механізм', 'Не потребуєш їжі, води й повітря; опір шкоді отрутою й перевага проти стану «Отруєний».'],
@@ -205,7 +205,7 @@ export const SPECIES = {
     ],
   },
   harefolk: {
-    name: 'Довговух', icon: '🐇', size: 'Малий', speed: 35, darkvision: 0, own: true,
+    name: 'Цукіуса', meaning: 'яп. 月兎 «місячний заєць» — заєць, що живе на Місяці', icon: '🐇', size: 'Малий', speed: 35, darkvision: 0, own: true,
     skillFrom: { n: 1, from: ['perception', 'stealth', 'survival', 'acrobatics'] },
     traits: [
       ['Чуйні вуха', 'Перевага на перевірки Мудрості (Уважність), що покладаються на слух; тебе не можна захопити зненацька, поки ти не непритомний.'],
@@ -214,7 +214,7 @@ export const SPECIES = {
     ],
   },
   mirefolk: {
-    name: 'Болотяник', icon: '🐸', size: 'Малий', speed: 30, darkvision: 60, own: true,
+    name: 'Кадзіка', meaning: 'яп. 河鹿 — співоча річкова жаба', icon: '🐸', size: 'Малий', speed: 30, darkvision: 60, own: true,
     skillFrom: { n: 1, from: ['athletics', 'stealth', 'survival'] },
     traits: [
       ['Земноводний', 'Затримуєш подих на годину; швидкість плавання дорівнює швидкості ходьби.'],
@@ -225,7 +225,7 @@ export const SPECIES = {
     ],
   },
   frostborn: {
-    name: 'Крижаник', icon: '❄️', size: 'Середній', speed: 30, darkvision: 0, own: true,
+    name: 'Юкібіто', meaning: 'яп. 雪人 «сніговий люд»', icon: '❄️', size: 'Середній', speed: 30, darkvision: 0, own: true,
     skillFrom: { n: 1, from: ['athletics', 'survival', 'intimidation'] },
     traits: [
       ['Крижана кров', 'Опір шкоді холодом; лютий мороз і крига під ногами тобі не шкодять і не сповільнюють.'],
@@ -234,7 +234,7 @@ export const SPECIES = {
     ],
   },
   starborn: {
-    name: 'Зорич', icon: '✨', size: 'Середній', speed: 30, darkvision: 60, own: true,
+    name: 'Хосіно', meaning: 'яп. 星の «той, що від зірок»', icon: '✨', size: 'Середній', speed: 30, darkvision: 60, own: true,
     skillFrom: { n: 1, from: ['arcana', 'insight', 'religion'] },
     traits: [
       ['Зоряне сяйво', 'Знаєш замовляння «Світло»; характеристика — Інтелект, Мудрість чи Харизма (обери).'],
@@ -245,7 +245,7 @@ export const SPECIES = {
     ],
   },
   shroomkin: {
-    name: 'Грибовик', icon: '🍄', size: 'Малий', speed: 25, darkvision: 120, own: true,
+    name: 'Кіноко', meaning: 'яп. 茸 «гриб»', icon: '🍄', size: 'Малий', speed: 25, darkvision: 120, own: true,
     skillFrom: { n: 1, from: ['medicine', 'nature', 'stealth'] },
     traits: [
       ['Спорова хмара', 'Бонусною дією випускаєш спори радіусом 10 фт: кожна обрана істота робить рятівний кидок Статури (СЛ 8 + Статура + бонус майстерності), провал — «Отруєний» до кінця твого наступного ходу. Разів = бонус майстерності на довгий відпочинок.'],
@@ -255,7 +255,7 @@ export const SPECIES = {
     ],
   },
   stonekin: {
-    name: 'Скелич', icon: '🪨', size: 'Середній', speed: 25, darkvision: 60, own: true, natAc: 14,
+    name: 'Іваґамі', meaning: 'яп. 岩神 «бог скелі» — духи священних каменів', icon: '🪨', size: 'Середній', speed: 25, darkvision: 60, own: true, natAc: 14,
     skillFrom: { n: 1, from: ['athletics', 'history', 'intimidation'] },
     traits: [
       ['Кам\'яна шкіра', 'Без обладунку твій КЗ — щонайменше 14 + Спритність (щит додається).'],
@@ -265,7 +265,7 @@ export const SPECIES = {
     ],
   },
   foxkin: {
-    name: 'Рудохвіст', icon: '🦊', size: 'Малий', speed: 35, darkvision: 60, own: true,
+    name: 'Кіцуне', meaning: 'яп. 狐 «лисиця» — хитрі лисиці-перевертні з легенд', icon: '🦊', size: 'Малий', speed: 35, darkvision: 60, own: true,
     skillFrom: { n: 2, from: ['deception', 'persuasion', 'sleight', 'stealth'] },
     traits: [
       ['Хитра личина', 'Знаєш замовляння «Мала ілюзія»; характеристика — Харизма.'],
@@ -275,7 +275,7 @@ export const SPECIES = {
     ],
   },
   owlkin: {
-    name: 'Нічнокрил', icon: '🦉', size: 'Малий', speed: 30, darkvision: 120, own: true,
+    name: 'Фукуро', meaning: 'яп. 梟 «сова»; співзвучно з «без лиха»', icon: '🦉', size: 'Малий', speed: 30, darkvision: 120, own: true,
     skillFrom: { n: 1, from: ['perception', 'investigation', 'arcana'] },
     traits: [
       ['Нічний зір', 'Темнозір 120 фт; тьмяне світло не заважає перевіркам Уважності.'],
@@ -284,7 +284,7 @@ export const SPECIES = {
     ],
   },
   sandkin: {
-    name: 'Суховій', icon: '🏜️', size: 'Середній', speed: 30, darkvision: 60, own: true,
+    name: 'Сабаку', meaning: 'яп. 砂漠 «пустеля»', icon: '🏜️', size: 'Середній', speed: 30, darkvision: 60, own: true,
     skillFrom: { n: 1, from: ['survival', 'stealth', 'perception'] },
     traits: [
       ['Дитя пустелі', 'Опір шкоді вогнем; спека й нестача води втомлюють тебе вдвічі повільніше.'],
@@ -294,7 +294,7 @@ export const SPECIES = {
     ],
   },
   duskborn: {
-    name: 'Сутінник', icon: '🦇', size: 'Середній', speed: 30, darkvision: 120, own: true,
+    name: 'Тасоґаре', meaning: 'яп. 黄昏 «сутінки»; давнє «хто там?» — час, коли не впізнати обличчя', icon: '🦇', size: 'Середній', speed: 30, darkvision: 120, own: true,
     skillFrom: { n: 1, from: ['stealth', 'deception', 'insight'] },
     traits: [
       ['Темнозір', '120 фт.'],
@@ -304,7 +304,7 @@ export const SPECIES = {
     ],
   },
   bearkin: {
-    name: 'Бурмило', icon: '🐻', size: 'Середній', speed: 30, darkvision: 0, own: true, natAc: 12,
+    name: 'Кума', meaning: 'яп. 熊 «ведмідь»', icon: '🐻', size: 'Середній', speed: 30, darkvision: 0, own: true, natAc: 12,
     skillFrom: { n: 1, from: ['athletics', 'intimidation', 'survival'] },
     traits: [
       ['Густе хутро', 'Без обладунку КЗ = 12 + модифікатор Спритності. Опір шкоді холодом.'],
@@ -314,7 +314,7 @@ export const SPECIES = {
     ],
   },
   crowkin: {
-    name: 'Крукан', icon: '🐦', size: 'Малий', speed: 30, darkvision: 60, own: true,
+    name: 'Карасу', meaning: 'яп. 烏 «ворон» — у легендах вісники богів', icon: '🐦', size: 'Малий', speed: 30, darkvision: 60, own: true,
     skillFrom: { n: 1, from: ['investigation', 'deception', 'perception'] },
     traits: [
       ['Темнозір', '60 фт.'],
@@ -324,7 +324,7 @@ export const SPECIES = {
     ],
   },
   crystalkin: {
-    name: 'Самоцвіт', icon: '💎', size: 'Середній', speed: 30, darkvision: 60, own: true, natAc: 13,
+    name: 'Тама', meaning: 'яп. 玉 / 魂 — «коштовний камінь» і водночас «душа»', icon: '💎', size: 'Середній', speed: 30, darkvision: 60, own: true, natAc: 13,
     skillFrom: { n: 1, from: ['arcana', 'insight', 'persuasion'] },
     traits: [
       ['Кришталевий панцир', 'Без обладунку КЗ = 13 + модифікатор Спритності.'],
@@ -334,7 +334,7 @@ export const SPECIES = {
     ],
   },
   serpentkin: {
-    name: 'Полоз', icon: '🐍', size: 'Середній', speed: 30, darkvision: 60, own: true,
+    name: 'Орочі', meaning: 'яп. 大蛇 «великий змій» з давніх міфів', icon: '🐍', size: 'Середній', speed: 30, darkvision: 60, own: true,
     skillFrom: { n: 1, from: ['stealth', 'persuasion', 'perception'] },
     traits: [
       ['Отруйні ікла', 'Укус — удар без зброї: 1к4 колючої шкоди + 1к4 шкоди отрутою.'],
@@ -344,7 +344,7 @@ export const SPECIES = {
     ],
   },
   ghostkin: {
-    name: 'Навій', icon: '👻', size: 'Середній', speed: 30, darkvision: 60, own: true,
+    name: 'Юрей', meaning: 'яп. 幽霊 «тьмяна душа» — привид', icon: '👻', size: 'Середній', speed: 30, darkvision: 60, own: true,
     skillFrom: { n: 1, from: ['religion', 'stealth', 'insight'] },
     traits: [
       ['Безтілесний крок', 'Бонусною дією до кінця ходу проходиш крізь істоти й предмети як крізь важку місцевість (закінчити хід усередині не можна). Разів = бонус майстерності, відновлюються після довгого відпочинку.'],
@@ -354,7 +354,7 @@ export const SPECIES = {
     ],
   },
   stormborn: {
-    name: 'Перунич', icon: '⚡', size: 'Середній', speed: 30, darkvision: 60, own: true,
+    name: 'Райдзю', meaning: 'яп. 雷獣 «громовий звір», що падає на землю з блискавкою', icon: '⚡', size: 'Середній', speed: 30, darkvision: 60, own: true,
     skillFrom: { n: 1, from: ['athletics', 'intimidation', 'nature'] },
     traits: [
       ['Блискавична кров', 'Опір шкоді блискавкою й громом.'],
