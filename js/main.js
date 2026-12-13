@@ -20,6 +20,8 @@ import { SRD_CREDIT, AB } from './srd.js';
 import { SPELLS, SPELL, DMG_TYPES } from './spells.js';
 import { SpellFX, inShape } from './spellfx.js';
 import { FIELD_PRESETS, FIELD_SAVES, cleanField } from './fields.js';
+import { CONDITIONS, COND, condSvg, cleanConds } from './conditions.js';
+import { randomName } from './names.js';
 import { sideOf, gap, bestAttack, critFormula, canSee, planMove, botPlan, aiPrompt, parsePlan } from './aiplayer.js';
 import { aiLangWord, tr } from './i18n.js';
 import { openGuide } from './guide.js';
@@ -667,7 +669,7 @@ async function upsertTokenView(t) {
 
   const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTexture(t), depthTest: false, transparent: true }));
   label.center.set(0.5, 0);
-  label.scale.set(1.7, 0.51, 1);
+  label.scale.set(1.7, 0.68, 1); // 320×128: верхня смуга — значки станів
   label.position.y = hgt + 0.12;
   label.renderOrder = 10;
 
@@ -1149,6 +1151,7 @@ function placeToken(src, at) {
   return t;
 }
 
+$('#tok-rname')?.addEventListener('click', () => { $('#tok-name').value = randomName($('#tok-icon').value); });
 $('#tok-add').addEventListener('click', () => {
   placeToken(readForm());
   if (!editingLibId) { $('#tok-name').value = ''; setPendingImg(null); }
@@ -1328,6 +1331,47 @@ function dsRow(t) {
 function tokenSheet(t) {
   return t.sheet || (t.sheetId && (heroes || []).find((h) => h.id === t.sheetId)) || null;
 }
+// 🩸 Стани (класичні правила): додати / зняти / відлік раундів
+let condPopFor = null;
+function addCond(t, id, r = 0, quiet = false) {
+  const c = COND[id];
+  if (!c) return;
+  t.conds = cleanConds(t.conds);
+  const had = t.conds.find((o) => o.id === id);
+  if (had && c.lvl) had.lvl = Math.min(6, (had.lvl || 1) + 1);
+  else if (had) { if (r) had.r = r; else delete had.r; }
+  else t.conds.push({ id, ...(r ? { r } : {}), ...(c.lvl ? { lvl: 1 } : {}) });
+  const now = t.conds.find((o) => o.id === id);
+  if (!quiet) log(`${condSvg(id)} ${esc(t.name)}: <b>${esc(tr(c.name))}</b>${now.lvl ? ` ${now.lvl}` : ''}${now.r ? ` (${now.r} ${tr('р.')})` : ''}`, 'info');
+  if (id === 'exhaustion' && now.lvl >= 6) log(`☠ ${esc(t.name)}: ${tr('виснаження 6 рівня — смерть')}`, 'fail');
+  refreshLabel(t);
+  renderTokenList();
+  renderInit();
+  save();
+}
+function removeCond(t, id, quiet = false) {
+  const c = (t.conds || []).find((o) => o.id === id);
+  if (!c) return;
+  if (c.lvl > 1) c.lvl--;
+  else t.conds = t.conds.filter((o) => o.id !== id);
+  if (!quiet) log(`${condSvg(id)} ${esc(t.name)}: ${tr('більше не')} «${esc(tr(COND[id]?.name || id))}»${c.lvl > 0 && t.conds.includes(c) ? ` (${c.lvl})` : ''}`, 'info');
+  refreshLabel(t);
+  renderTokenList();
+  renderInit();
+  save();
+}
+// Початок ходу: стани з тривалістю тануть
+function condsStartTurn(t) {
+  if (!t?.conds?.length || net.role === 'client') return;
+  const gone = [];
+  for (const c of t.conds) if (c.r > 0 && --c.r <= 0) gone.push(c.id);
+  if (gone.length) {
+    t.conds = t.conds.filter((c) => !gone.includes(c.id));
+    log(`⌛ ${esc(t.name)}: ${tr('минуло')} — ${gone.map((id) => esc(tr(COND[id]?.name || id))).join(', ')}`, 'info');
+  }
+  refreshLabel(t);
+  renderTokenList();
+}
 function renderTokenList() {
   const active = state.init.order[state.init.turn];
   const others = state.tokens.filter((t) => (t.level ?? 0) !== viewLevel).length;
@@ -1343,6 +1387,7 @@ function renderTokenList() {
           <label class="ti-alt" title="Висота над поверхнею, фт — політ, левітація (PageUp / PageDown для вибраної фігурки)">🪽<input class="alt" type="number" step="5" min="0" max="500" value="${+t.alt || 0}" ${net.role === 'client' && !canMove(t) ? 'disabled' : ''}></label>
         </div>
         ${t.ds ? dsRow(t) : ''}
+        ${t.conds?.length ? `<div class="ti-conds">${t.conds.map((c) => `<button class="cond-chip" data-cond="${c.id}" title="${esc(tr(COND[c.id]?.text || ''))}${net.role !== 'client' ? `\n${tr('Клік — зняти')}` : ''}">${condSvg(c.id)}<span>${esc(tr(COND[c.id]?.name || c.id))}${c.lvl ? ` ${c.lvl}` : ''}${c.r ? ` · ${c.r} ${tr('р.')}` : ''}</span></button>`).join('')}</div>` : ''}
         ${isRev() ? `<div class="ti-rev">${revBadge(t)}</div>` : ''}
         ${t.ai && net.role !== 'client' && !t.sheetId ? `<div class="ti-ai" title="Бойові дані для ШІ (у героя з аркуша беруться з аркуша)">
           КЗ <input class="ai-ac" type="number" value="${t.ac ?? 12}">
@@ -1360,13 +1405,17 @@ function renderTokenList() {
         <button class="focus" title="Показати на карті">🎯</button>
         ${tokenSheet(t) ? '<button class="sheet-open" title="Аркуш героя — відкрити й почитати">📜</button>' : ''}
         ${(net.role !== 'client' || canMove(t)) && !isRev() ? `<button class="cast" title="Заклинання">✨</button>` : ''}
-        ${isRev() ? `<button class="rv-open" title="Книга: уміння, стани, предмети (Реверс)">📖</button>` : ''}
+        ${isRev() ? `<button class="rv-open" title="Книга: уміння, стани, предмети (Реверс)">📖</button>` : `<button class="conds-btn host-only" title="Стани: збитий з ніг, отруєний, схоплений…">🩸</button>`}
         <button class="ai-tog host-only ${t.ai ? 'on' : ''}" title="${t.ai ? 'Грає ШІ — натисни, щоб забрати' : 'Віддати персонажа ШІ: сам ходить і б\'ється у свою чергу'}">🤖</button>
         <button class="paint host-only" title="Намалювати ШІ">🎨</button>
         <button class="recut host-only" title="Довирізати фон нейромережею">✂️</button>
         <button class="to-lib host-only" title="Зберегти в бібліотеку">📚</button>
         <button class="del host-only" title="Прибрати з карти">✖</button>
       </div>
+      ${condPopFor === t.id && net.role !== 'client' && !isRev() ? `<div class="cond-pop">
+        <div class="cond-grid">${CONDITIONS.map((c) => { const on = (t.conds || []).find((o) => o.id === c.id); return `<button data-addcond="${c.id}" class="${on ? 'on' : ''}" title="${esc(tr(c.text))}">${condSvg(c.id)}<span>${esc(tr(c.name))}${on?.lvl ? ` ${on.lvl}` : ''}</span></button>`; }).join('')}</div>
+        <label class="cond-rl">${tr('Раундів')} <input class="cond-r" type="number" min="0" max="100" value="0" title="${esc(tr('0 — поки не знімеш'))}"> <small>${tr('0 — поки не знімеш')}</small></label>
+      </div>` : ''}
     </li>`).join('') + (others ? `<li class="note">На інших поверхах: ${others} — перемикай поверхи внизу карти 🏰</li>` : '');
   $('#art-all').classList.toggle('hidden', !state.tokens.some((t) => !t.img));
 }
@@ -1422,6 +1471,20 @@ $('#token-list').addEventListener('click', async (e) => {
   if (e.target.closest('.ds-roll')) return net.role === 'client' ? net.send({ t: 'tpatch', id, patch: { deathSave: 1 } }) : deathSave(t);
   if (e.target.closest('.ds-stab')) return net.role !== 'client' && stabilize(t);
   if (e.target.closest('.rv-open')) return openRvPanel(id);
+  const chip = e.target.closest('.cond-chip');
+  if (chip) { if (net.role !== 'client') removeCond(t, chip.dataset.cond); return; }
+  if (e.target.closest('.cond-pop')) {
+    const b = e.target.closest('[data-addcond]');
+    if (b && net.role !== 'client') {
+      const r = parseInt(li.querySelector('.cond-r')?.value, 10) || 0;
+      const has = (t.conds || []).some((c) => c.id === b.dataset.addcond);
+      if (has && !COND[b.dataset.addcond].lvl) removeCond(t, b.dataset.addcond, true); else addCond(t, b.dataset.addcond, r);
+      condPopFor = id;
+      renderTokenList();
+    }
+    return;
+  }
+  if (e.target.closest('.conds-btn')) { condPopFor = condPopFor === id ? null : id; return renderTokenList(); }
   if (net.role === 'client' && !e.target.closest('.focus')) { if (!e.target.closest('input, select')) selectToken(id); return; }
   if (e.target.closest('.del')) return removeToken(id);
   if (e.target.closest('.ai-tog')) {
@@ -2346,7 +2409,7 @@ $('#init-roll').addEventListener('click', () => {
   log(`⚔️ Ініціатива: ${lines.join(', ')}`);
   renderInit();
   const first = getToken(state.init.order[0]);
-  if (first) { fieldsStartTurn(first); selectToken(first.id); toast(`Перший хід: ${first.name}`); }
+  if (first) { condsStartTurn(first); fieldsStartTurn(first); selectToken(first.id); toast(`Перший хід: ${first.name}`); }
   save();
   maybeAiTurn();
 });
@@ -2374,7 +2437,7 @@ function nextTurn() {
     renderRvPanel();
   }
   renderInit();
-  if (t) fieldsStartTurn(t);
+  if (t) { condsStartTurn(t); fieldsStartTurn(t); }
   if (t) { selectToken(t.id); focusToken(t.id); toast(`Хід: ${t.name}`); }
   if (t && dying(t) && !t.ds?.dead && !t.ds?.stable) {
     t.ds ||= { s: 0, f: 0 };
@@ -4828,12 +4891,22 @@ function renderZones() {
   if (list) {
     const all = state.zones || [];
     $('#zones-panel').classList.toggle('hidden', !all.length);
-    list.innerHTML = all.map((z) => z.kind === 'field' ? `<li title="${esc(z.text || '')}"><span>${z.ic || '🔮'} ${esc(z.name)}</span><small>${[z.dmg && `${esc(z.dmg)}`, z.heal && `+${esc(z.heal)}`, z.save && `${esc(AB[z.save]?.name || '')} ${z.dc}`, z.left > 0 && `⌛ ${z.left}`].filter(Boolean).join(' · ')}</small>${net.role !== 'client' ? `<button data-zone="${z.id}" title="Прибрати">✖</button>` : ''}</li>` : `<li><span>✨ ${esc(z.name)}</span><small>${esc(getToken(z.casterId)?.name || '')}${z.conc ? ' · 🔁' : ''}</small>${net.role !== 'client' ? `<button data-zone="${z.id}" title="Прибрати">✖</button>` : ''}</li>`).join('');
+    list.innerHTML = all.map((z) => z.kind === 'field' ? `<li title="${esc(z.text || '')}"><span>${z.ic || '🔮'} ${esc(z.name)}</span><small>${[z.dmg && `${esc(z.dmg)}`, z.heal && `+${esc(z.heal)}`, z.save && `${esc(AB[z.save]?.name || '')} ${z.dc}`, z.left > 0 && `⌛ ${z.left}`].filter(Boolean).join(' · ')}</small>${net.role !== 'client' ? `<button data-zmove="${z.id}" title="Перенести зону: клікни нове місце на карті">✥</button><button data-zplus="${z.id}" title="Ще 1 раунд дії">⌛</button><button data-zone="${z.id}" title="Прибрати">✖</button>` : ''}</li>` : `<li><span>✨ ${esc(z.name)}</span><small>${esc(getToken(z.casterId)?.name || '')}${z.conc ? ' · 🔁' : ''}</small>${net.role !== 'client' ? `<button data-zone="${z.id}" title="Прибрати">✖</button>` : ''}</li>`).join('');
   }
 }
 $('#zones-list').addEventListener('click', (e) => {
+  if (net.role === 'client') return;
   const b = e.target.closest('[data-zone]');
-  if (b) removeZone(b.dataset.zone);
+  if (b) return removeZone(b.dataset.zone);
+  const z = (state.zones || []).find((o) => o.id === e.target.closest('[data-zmove],[data-zplus]')?.dataset[e.target.closest('[data-zmove]') ? 'zmove' : 'zplus']);
+  if (!z) return;
+  if (e.target.closest('[data-zplus]')) {
+    z.left = (z.left || 0) + 1;
+    z.rounds = Math.max(z.rounds || 0, z.left);
+    renderZones();
+    return save();
+  }
+  startFieldMove(z);
 });
 function zonesFrameSig() {
   return JSON.stringify((state.zones || []).filter((z) => (z.level ?? 0) === viewLevel).map((z) => {
@@ -4869,7 +4942,8 @@ function renderFieldPanel() {
       <label>Тип<select data-ff="dtype"><option value="">—</option>${types}</select></label>
       <label>Лікування<input data-ff="heal" value="${esc(f.heal)}" placeholder="1d8"></label></div>
     ${f.save && f.dmg ? `<label class="check"><input type="checkbox" data-ff="half" ${f.half ? 'checked' : ''}> Успіх — половина шкоди</label>` : ''}
-    ${f.save ? `<label>При провалі<input data-ff="fail" value="${esc(f.fail)}" placeholder="Напр. падає, збитий з ніг"></label>` : ''}
+    ${f.save ? `<label>При провалі<input data-ff="fail" value="${esc(f.fail)}" placeholder="Напр. падає, збитий з ніг"></label>
+      <label title="У класичних правилах стан ставиться на фігурку сам">Стан при провалі<select data-ff="cond"><option value="">—</option>${CONDITIONS.map((c) => `<option value="${c.id}" ${f.cond === c.id ? 'selected' : ''}>${esc(tr(c.name))}</option>`).join('')}</select></label>` : ''}
     <label>Опис<textarea rows="2" data-ff="text" placeholder="Що відбувається в зоні">${esc(f.text)}</textarea></label>
     <div class="row fx-when"><label class="check"><input type="checkbox" data-ff="enter" ${f.enter ? 'checked' : ''}> Коли заходить</label>
       <label class="check"><input type="checkbox" data-ff="turn" ${f.turn ? 'checked' : ''}> На початку ходу</label></div>
@@ -4897,13 +4971,26 @@ $('#fx-once')?.addEventListener('click', () => startFieldPlacing(true));
 
 function startFieldPlacing(once) {
   if (casting) cancelCasting();
+  if (fieldPlacing) cancelFieldPlacing();
   fieldPlacing = { once };
   renderer.domElement.style.cursor = 'crosshair';
   $('#hint').dataset.old ??= $('#hint').textContent;
   $('#hint').textContent = `${fieldDraft.ic} ${fieldDraft.name}: ${tr(once ? 'клікни, де спрацює ефект' : 'клікни, де поставити зону')} · ${tr('Esc — скасувати')}`;
   toast(`${fieldDraft.ic} ${tr(once ? 'Клікни на карті, де спрацює ефект' : 'Клікни на карті, де поставити зону')}`);
 }
+// ✥ Перенести наявну зону: прев’ю тієї ж форми під мишею, клік — нове місце
+function startFieldMove(z) {
+  if (casting) cancelCasting();
+  if (fieldPlacing) cancelFieldPlacing();
+  fieldPlacing = { move: z.id, draft: fieldDraft };
+  fieldDraft = cleanField(z);
+  renderer.domElement.style.cursor = 'crosshair';
+  $('#hint').dataset.old ??= $('#hint').textContent;
+  $('#hint').textContent = `${z.ic} ${z.name}: ${tr('клікни нове місце зони')} · ${tr('Esc — скасувати')}`;
+  toast(`${z.ic} ${tr('Клікни нове місце зони')}`);
+}
 function cancelFieldPlacing() {
+  if (fieldPlacing?.draft) fieldDraft = fieldPlacing.draft;
   fieldPlacing = null;
   spellFx.hidePreview();
   renderer.domElement.style.cursor = '';
@@ -4923,8 +5010,19 @@ function fieldShape(e) {
 function clickField(e) {
   const sh = fieldShape(e);
   if (!sh) return;
-  const once = fieldPlacing.once;
+  const { once, move } = fieldPlacing;
   cancelFieldPlacing();
+  if (move) {
+    const z = (state.zones || []).find((o) => o.id === move);
+    if (!z) return;
+    Object.assign(z, { x: sh.x, z: sh.z, ox: sh.x, oz: sh.z, level: viewLevel });
+    // Хто опинився в зоні після перенесення — не «заходить», але на початку ходу вона діє
+    for (const set of fieldIn.values()) set.delete(z.id);
+    for (const t of tokensInShape(z, z.level)) { if (!fieldIn.has(t.id)) fieldIn.set(t.id, new Set()); fieldIn.get(t.id).add(z.id); }
+    log(`${z.ic} ${tr('Зону перенесено')}: <b>${esc(z.name)}</b>`, 'info');
+    renderZones();
+    return save();
+  }
   if (once) return fieldOnce(sh);
   const z = { id: uid(), kind: 'field', ...cleanField(sh), x: sh.x, z: sh.z, ox: sh.x, oz: sh.z, dir: 0, level: viewLevel };
   if (z.rounds) z.left = z.rounds;
@@ -4970,6 +5068,7 @@ function fieldHit(f, targets, why) {
     if (dmgRoll) what.push(dmg ? `${tr('шкода')} <b>${dmg}</b>${f.dtype && DMG_TYPES[f.dtype]?.name ? ` ${esc(tr(DMG_TYPES[f.dtype].name))}` : ''}` : tr('без шкоди'));
     if (healRoll) what.push(`${tr('лікує')} <b>${healRoll.total}</b>`);
     if (ok === false && f.fail) what.push(esc(f.fail));
+    if (ok === false && f.cond && COND[f.cond] && !isRev() && net.role !== 'client') { addCond(t, f.cond, 0, true); what.push(`${condSvg(f.cond)} ${esc(tr(COND[f.cond].name))}`); }
     lines.push(`<b>${esc(t.name)}</b>${saveTxt}${what.length ? ` · ${what.join(' · ')}` : ''}`);
     if (dmg || healRoll) rows.push({ t, amt: dmg ? -dmg : healRoll.total });
   }
@@ -5706,6 +5805,8 @@ travel = createTravel({
       if (bad.has(h.id)) continue;
       h.hp = h.maxHp;
       if (isRev()) revRest(h); else h.slotsUsed = [];
+      const ex = (h.conds || []).find((c) => c.id === 'exhaustion');
+      if (ex) { if (ex.lvl > 1) ex.lvl--; else h.conds = h.conds.filter((c) => c !== ex); }
       refreshLabel(h);
     }
     if (!quiet) log(`🌙 Довгий відпочинок: сили відновлено${weak.length ? ` — крім ${weak.map((h) => esc(h.name)).join(', ')} (голод чи спрага)` : ''}`, 'info');

@@ -33,7 +33,7 @@ MAP = {
     '👻': 'ghost', '🐺': 'wolf-head', '🕷': 'hanging-spider', '🐉': 'dragon-head', '🎨x': 'palette',
     '🆓': 'present', '🟫': 'stone-block', '🟨': 'sand-castle', '⬛': 'stone-block', '↶': 'anticlockwise-rotation',
     '↷': 'clockwise-rotation', '📖': 'open-book', '🟠': 'padlock', '⚪': 'padlock', '🟡': 'padlock', '⚫': 'padlock', '▲': 'arrow-up', '▼': 'plain-arrow', '↕': 'resize', '🎻': 'violin', '🐲': 'dragon-head', '🗿': 'stone-bust', '🍄': 'spotted-mushroom', '🪨': 'rock-golem', '🦊': 'fox-head', '🦉': 'barn-owl', '🕸': 'spider-web', '🐾': 'paw', '🔔': 'ringing-bell', '🃏': 'card-random', '🚩': 'knight-banner', '🧰': 'toolbox', '💍': 'diamond-ring', '🎖': 'medal', '🦉x': 'barn-owl',
-    '😈': 'imp-laugh', '🥋': 'black-belt', '🧒': 'bad-gnome', '🪓': 'battle-axe', '➡': 'arrow-right', '🔍': 'magnifying-glass',
+    '💤': 'night-sleep', '🦝': 'raccoon-head', '🐈': 'cat', '🏮': 'paper-lantern', '😈': 'imp-laugh', '🥋': 'black-belt', '🧒': 'bad-gnome', '🪓': 'battle-axe', '➡': 'arrow-right', '🔍': 'magnifying-glass',
 }
 d = json.load(io.open(sys.argv[1], encoding='utf-8'))
 icons = d['icons']
@@ -42,6 +42,14 @@ missing, used, emo = [], {}, {}
 rot = lambda b, a: f'<g transform="rotate({a} 256 256)">{b}</g>'
 icons['arrow-up'] = {'body': rot(icons['plain-arrow']['body'], 180)}
 icons['arrow-right'] = {'body': rot(icons['plain-arrow']['body'], -90)}
+# Значки без емодзі (стани на фігурках тощо) — беруться за назвою
+EXTRA = ['blindfold', 'heart-inside', 'hearing-disabled', 'tired-eye', 'terror', 'grab', 'swirl-ring', 'electric', 'stone-bust',
+         'poison-bottle', 'falling', 'manacles', 'knockout', 'night-sleep']
+for n in EXTRA:
+    if n in icons:
+        used[n] = icons[n]['body']
+    else:
+        missing.append(f'(extra) {n}')
 for e, n in MAP.items():
     if e.endswith('x'):
         continue

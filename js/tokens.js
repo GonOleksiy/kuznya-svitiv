@@ -1,4 +1,5 @@
 // Малювання фігурок персонажів (паперові мініатюри) і підписів над ними.
+import { COND, condPaths } from './conditions.js';
 import { woodOutline, shade, makeCanvas } from './maprender.js';
 import { tr } from './i18n.js';
 
@@ -202,8 +203,10 @@ export const labelFontReady = document.fonts?.load
 
 export function drawLabel(t) {
   const K = 2; // подвійна чіткість
-  const cv = makeCanvas(320 * K, 96 * K), x = cv.getContext('2d');
+  // Верхня смуга 32 px — значки станів; сама табличка нижче
+  const cv = makeCanvas(320 * K, 128 * K), x = cv.getContext('2d');
   x.scale(K, K);
+  x.translate(0, 32);
   x.font = `700 32px ${LABEL_FONT}`;
   x.textAlign = 'center';
   x.textBaseline = 'middle';
@@ -256,5 +259,29 @@ export function drawLabel(t) {
     }
     carved(x, `${t.hp} / ${t.maxHp}`, 160, 70.5);
   }
+  // 🩸 Стани — ряд круглих значків над табличкою (до 7; більше — «+N» на останньому)
+  const cs = Array.isArray(t.conds) ? t.conds.filter((c) => COND[c.id]) : [];
+  const n = Math.min(cs.length, 7);
+  cs.slice(0, n).forEach((c, i) => {
+    const cx = 160 + (i - (n - 1) / 2) * 36, cy = -15, col = COND[c.id].color;
+    x.beginPath(); x.arc(cx, cy, 15, 0, Math.PI * 2);
+    x.fillStyle = 'rgba(24,16,10,0.94)'; x.fill();
+    x.lineWidth = 2.5; x.strokeStyle = col; x.stroke();
+    if (i === 6 && cs.length > 7) {
+      x.font = `700 14px ${LABEL_FONT}`; x.fillStyle = col; x.fillText(`+${cs.length - 6}`, cx, cy + 1);
+      return;
+    }
+    x.save();
+    x.translate(cx - 10, cy - 10); x.scale(20 / 512, 20 / 512);
+    x.fillStyle = col;
+    for (const p of condPaths(c.id)) x.fill(p);
+    x.restore();
+    const tag = c.lvl > 1 ? String(c.lvl) : c.r > 0 ? String(c.r) : '';
+    if (tag) {
+      x.font = `700 11px ${LABEL_FONT}`;
+      x.beginPath(); x.arc(cx + 11, cy + 10, 7, 0, Math.PI * 2); x.fillStyle = col; x.fill();
+      x.fillStyle = '#1a120c'; x.fillText(tag, cx + 11, cy + 10.5);
+    }
+  });
   return cv;
 }

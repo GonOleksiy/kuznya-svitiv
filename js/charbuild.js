@@ -122,6 +122,7 @@ export const MC_PREREQ = {
   paladin: [['str'], ['cha']], ranger: [['dex'], ['wis']], rogue: [['dex']], sorcerer: [['cha']], warlock: [['cha']], wizard: [['int']],
   runecarver: [['str', 'dex'], ['int']], alchemist: [['int']], stargazer: [['wis']],
   shadowweaver: [['dex'], ['int']], beastheart: [['str'], ['con']], bellwarden: [['cha']], fatecard: [['dex'], ['cha']], bannerlord: [['str'], ['cha']],
+  onmyoji: [['int']], kazeblade: [['dex'], ['wis']], tidecaller: [['wis'], ['str', 'con']], puppeteer: [['int'], ['dex']], bloodmage: [['con'], ['cha']], dreamwalker: [['wis']], chronomancer: [['int']], onislayer: [['str'], ['wis']],
 };
 // Що дає клас, узятий не першим
 export const MC_GAINS = {
@@ -145,6 +146,14 @@ export const MC_GAINS = {
   bellwarden: { armor: ['light'], shield: true, text: 'легкі обладунки, щити' },
   fatecard: { armor: ['light'], skill: 'class', text: 'легкі обладунки, 1 навичка картяра' },
   bannerlord: { armor: ['light', 'medium'], shield: true, martial: true, text: 'легкі й середні обладунки, щити, бойова зброя' },
+  onmyoji: { text: 'нічого додаткового' },
+  kazeblade: { armor: ['light'], martial: true, text: 'легкі обладунки, бойова зброя' },
+  tidecaller: { armor: ['light', 'medium'], shield: true, text: 'легкі й середні обладунки, щити' },
+  puppeteer: { armor: ['light'], text: 'легкі обладунки, інструменти лялькаря' },
+  bloodmage: { armor: ['light'], text: 'легкі обладунки' },
+  dreamwalker: { armor: ['light'], text: 'легкі обладунки' },
+  chronomancer: { text: 'нічого додаткового' },
+  onislayer: { armor: ['light', 'medium'], shield: true, martial: true, text: 'легкі й середні обладунки, щити, бойова зброя' },
 };
 export const prereqText = (id) => `${(MC_PREREQ[id] || []).map((g) => g.map((a) => AB[a].name).join(' або ')).join(' і ')} 13`;
 export const meetsPrereq = (id, ab) => (MC_PREREQ[id] || []).every((g) => g.some((a) => (ab[a] || 0) >= 13));
@@ -409,7 +418,7 @@ export function sheetSummary(s) {
 }
 
 // Фігурка для карти з аркуша
-const CLASS_ICON = { shadowweaver: 'rogue', beastheart: 'warrior', bellwarden: 'cleric', fatecard: 'rogue', bannerlord: 'noble', runecarver: 'warrior', alchemist: 'rogue', stargazer: 'wizard', barbarian: 'warrior', bard: 'bard', cleric: 'cleric', druid: 'elf', fighter: 'warrior', monk: 'rogue', paladin: 'noble', ranger: 'elf', rogue: 'rogue', sorcerer: 'wizard', warlock: 'wizard', wizard: 'wizard' };
+const CLASS_ICON = { onmyoji: 'wizard', kazeblade: 'rogue', tidecaller: 'elf', puppeteer: 'bard', bloodmage: 'wizard', dreamwalker: 'wizard', chronomancer: 'wizard', onislayer: 'warrior', shadowweaver: 'rogue', beastheart: 'warrior', bellwarden: 'cleric', fatecard: 'rogue', bannerlord: 'noble', runecarver: 'warrior', alchemist: 'rogue', stargazer: 'wizard', barbarian: 'warrior', bard: 'bard', cleric: 'cleric', druid: 'elf', fighter: 'warrior', monk: 'rogue', paladin: 'noble', ranger: 'elf', rogue: 'rogue', sorcerer: 'wizard', warlock: 'wizard', wizard: 'wizard' };
 export function sheetToToken(s) {
   if (s.mode === 'reverse') return revSheetToToken(s, sheetSnapshot(s));
   const d = computeSheet(s);
