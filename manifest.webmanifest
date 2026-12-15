@@ -1,0 +1,26 @@
+{
+  "name": "Кузня Світів — стіл D&D",
+  "short_name": "Кузня Світів",
+  "description": "Віртуальний стіл для D&D: карти, герої, бій і гра з друзями.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#1a0f08",
+  "theme_color": "#2a1810",
+  "lang": "uk",
+  "icons": [
+    { "src": "assets/app/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/app/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/app/icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "assets/app/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Кубики", "short_name": "Кубики", "url": "./?tab=fight&dice=1", "icons": [{ "src": "assets/app/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Новий герой", "short_name": "Герой", "url": "./?tab=heroes&new=1", "icons": [{ "src": "assets/app/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Бій", "short_name": "Бій", "url": "./?tab=fight", "icons": [{ "src": "assets/app/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Гра з друзями", "short_name": "Гра", "url": "./?tab=scene", "icons": [{ "src": "assets/app/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

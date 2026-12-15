@@ -5783,7 +5783,33 @@ $('#tabs').addEventListener('click', (e) => {
 });
 let startTab = 'map';
 try { startTab = localStorage.getItem(TAB_KEY) || 'map'; } catch { /* нема сховища */ }
+// Швидкі пункти з іконки застосунку: ?tab=fight&dice=1, ?tab=heroes&new=1
+const appQ = new URLSearchParams(location.search);
+if (appQ.get('tab') && document.querySelector(`#tabs button[data-tab="${CSS.escape(appQ.get('tab'))}"]`)) startTab = appQ.get('tab');
 showTab(startTab);
+if (appQ.get('dice')) setTimeout(() => { $('#dice-panel')?.classList.remove('collapsed'); $('#dice-formula')?.focus(); }, 300);
+if (appQ.get('new') && startTab === 'heroes') setTimeout(() => $('#hero-new')?.click(), 600);
+if (appQ.get('tab')) history.replaceState(null, '', location.pathname + (appQ.get('room') ? `?room=${encodeURIComponent(appQ.get('room'))}` : ''));
+
+// 📲 Застосунок: офлайн-кеш (sw.js) і кнопка встановлення
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('./sw.js').catch(() => { /* без офлайну */ });
+}
+{
+  let installEv = null;
+  const standalone = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone;
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  if (standalone) $('#app-done')?.classList.remove('hidden');
+  else if (ios) $('#app-ios')?.classList.remove('hidden');
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEv = e; $('#app-install')?.classList.remove('hidden'); });
+  window.addEventListener('appinstalled', () => { $('#app-install')?.classList.add('hidden'); $('#app-done')?.classList.remove('hidden'); });
+  $('#app-install')?.addEventListener('click', async () => {
+    if (!installEv) return;
+    installEv.prompt();
+    await installEv.userChoice.catch(() => null);
+    installEv = null; $('#app-install')?.classList.add('hidden');
+  });
+}
 // Під час бою зручно одразу бачити ініціативу
 $('#init-roll').addEventListener('click', () => showTab('fight'));
 
