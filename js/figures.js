@@ -132,6 +132,7 @@ const CLASS_FIG = {
   barbarian: 'barbarian', fighter: 'knight', paladin: 'knight', cleric: 'knight', runecarver: 'knight', ranger: 'ranger', rogue: 'rogue',
   monk: 'rogue', alchemist: 'rogue', bard: 'rogue', druid: 'mage', sorcerer: 'mage', warlock: 'mage', wizard: 'mage', stargazer: 'mage',
   shadowweaver: 'rogue', beastheart: 'barbarian', bellwarden: 'knight', fatecard: 'rogue', bannerlord: 'knight',
+  myrmidon: 'knight', pythia: 'mage', filid: 'rogue', runosinger: 'mage', haruspex: 'ranger', harakternyk: 'ranger', bogatyr: 'knight', volkhv: 'mage', tengri: 'mage', steparcher: 'ranger', ifareader: 'mage', ironsmith: 'knight', mana: 'mage', wayfinder: 'ranger', pahlavan: 'barbarian', firekeeper: 'mage', ashipu: 'mage', chaski: 'ranger', mudang: 'mage', djinnbinder: 'mage',
   xia: 'rogue', mantrik: 'mage', griot: 'rogue', redwalker: 'ranger', frostwarden: 'knight', duatkeeper: 'mage', jaguar: 'barbarian', seidr: 'mage',
   onmyoji: 'mage', kazeblade: 'rogue', tidecaller: 'ranger', puppeteer: 'rogue', bloodmage: 'mage', dreamwalker: 'mage', chronomancer: 'mage', onislayer: 'knight',
 };

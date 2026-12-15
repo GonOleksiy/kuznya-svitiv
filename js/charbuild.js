@@ -122,6 +122,7 @@ export const MC_PREREQ = {
   paladin: [['str'], ['cha']], ranger: [['dex'], ['wis']], rogue: [['dex']], sorcerer: [['cha']], warlock: [['cha']], wizard: [['int']],
   runecarver: [['str', 'dex'], ['int']], alchemist: [['int']], stargazer: [['wis']],
   shadowweaver: [['dex'], ['int']], beastheart: [['str'], ['con']], bellwarden: [['cha']], fatecard: [['dex'], ['cha']], bannerlord: [['str'], ['cha']],
+  myrmidon: [['str'], ['con']], pythia: [['wis']], filid: [['cha']], runosinger: [['cha']], haruspex: [['int'], ['str', 'dex']], harakternyk: [['dex'], ['wis']], bogatyr: [['str'], ['con']], volkhv: [['wis']], tengri: [['wis']], steparcher: [['dex'], ['wis']], ifareader: [['wis']], ironsmith: [['str'], ['int']], mana: [['wis']], wayfinder: [['dex'], ['wis']], pahlavan: [['str'], ['con']], firekeeper: [['wis']], ashipu: [['int']], chaski: [['dex'], ['wis']], mudang: [['cha']], djinnbinder: [['cha']],
   xia: [['dex'], ['wis']], mantrik: [['wis']], griot: [['cha']], redwalker: [['dex'], ['wis', 'con']], frostwarden: [['con'], ['wis']], duatkeeper: [['int']], jaguar: [['str'], ['dex']], seidr: [['wis']],
   onmyoji: [['int']], kazeblade: [['dex'], ['wis']], tidecaller: [['wis'], ['str', 'con']], puppeteer: [['int'], ['dex']], bloodmage: [['con'], ['cha']], dreamwalker: [['wis']], chronomancer: [['int']], onislayer: [['str'], ['wis']],
 };
@@ -147,6 +148,26 @@ export const MC_GAINS = {
   bellwarden: { armor: ['light'], shield: true, text: 'легкі обладунки, щити' },
   fatecard: { armor: ['light'], skill: 'class', text: 'легкі обладунки, 1 навичка картяра' },
   bannerlord: { armor: ['light', 'medium'], shield: true, martial: true, text: 'легкі й середні обладунки, щити, бойова зброя' },
+  myrmidon: { armor: ['light', 'medium'], shield: true, martial: true, text: 'легкі й середні обладунки, щити, бойова зброя' },
+  pythia: { armor: ['light'], text: 'легкі обладунки' },
+  filid: { armor: ['light'], text: 'легкі обладунки' },
+  runosinger: { armor: ['light'], text: 'легкі обладунки' },
+  haruspex: { armor: ['light'], martial: true, text: 'легкі обладунки, бойова зброя' },
+  harakternyk: { armor: ['light'], martial: true, text: 'легкі обладунки, бойова зброя' },
+  bogatyr: { armor: ['light', 'medium'], shield: true, martial: true, text: 'легкі й середні обладунки, щити, бойова зброя' },
+  volkhv: { armor: ['light'], text: 'легкі обладунки' },
+  tengri: { armor: ['light'], text: 'легкі обладунки' },
+  steparcher: { armor: ['light', 'medium'], martial: true, text: 'легкі обладунки, бойова зброя' },
+  ifareader: { armor: ['light'], text: 'легкі обладунки' },
+  ironsmith: { armor: ['light', 'medium'], shield: true, martial: true, text: 'легкі й середні обладунки, щити, бойова зброя' },
+  mana: { armor: ['light', 'medium'], shield: true, text: 'легкі й середні обладунки, щити' },
+  wayfinder: { martial: true, text: 'легкі обладунки, бойова зброя' },
+  pahlavan: { armor: ['light', 'medium'], martial: true, text: 'легкі обладунки, бойова зброя' },
+  firekeeper: { armor: ['light', 'medium'], shield: true, text: 'легкі й середні обладунки, щити' },
+  ashipu: { armor: ['light'], text: 'легкі обладунки' },
+  chaski: { armor: ['light'], martial: true, text: 'легкі обладунки, бойова зброя' },
+  mudang: { armor: ['light'], text: 'легкі обладунки' },
+  djinnbinder: { text: 'нічого додаткового' },
   xia: { martial: true, text: 'легкі обладунки, бойова зброя' },
   mantrik: { armor: ['light'], text: 'легкі обладунки' },
   griot: { armor: ['light'], text: 'легкі обладунки' },
@@ -427,7 +448,7 @@ export function sheetSummary(s) {
 }
 
 // Фігурка для карти з аркуша
-const CLASS_ICON = { xia: 'rogue', mantrik: 'cleric', griot: 'bard', redwalker: 'elf', frostwarden: 'warrior', duatkeeper: 'cleric', jaguar: 'warrior', seidr: 'wizard', onmyoji: 'wizard', kazeblade: 'rogue', tidecaller: 'elf', puppeteer: 'bard', bloodmage: 'wizard', dreamwalker: 'wizard', chronomancer: 'wizard', onislayer: 'warrior', shadowweaver: 'rogue', beastheart: 'warrior', bellwarden: 'cleric', fatecard: 'rogue', bannerlord: 'noble', runecarver: 'warrior', alchemist: 'rogue', stargazer: 'wizard', barbarian: 'warrior', bard: 'bard', cleric: 'cleric', druid: 'elf', fighter: 'warrior', monk: 'rogue', paladin: 'noble', ranger: 'elf', rogue: 'rogue', sorcerer: 'wizard', warlock: 'wizard', wizard: 'wizard' };
+const CLASS_ICON = { myrmidon: 'warrior', pythia: 'cleric', filid: 'bard', runosinger: 'bard', haruspex: 'noble', harakternyk: 'warrior', bogatyr: 'warrior', volkhv: 'cleric', tengri: 'wizard', steparcher: 'elf', ifareader: 'cleric', ironsmith: 'warrior', mana: 'cleric', wayfinder: 'elf', pahlavan: 'warrior', firekeeper: 'cleric', ashipu: 'wizard', chaski: 'rogue', mudang: 'bard', djinnbinder: 'noble', xia: 'rogue', mantrik: 'cleric', griot: 'bard', redwalker: 'elf', frostwarden: 'warrior', duatkeeper: 'cleric', jaguar: 'warrior', seidr: 'wizard', onmyoji: 'wizard', kazeblade: 'rogue', tidecaller: 'elf', puppeteer: 'bard', bloodmage: 'wizard', dreamwalker: 'wizard', chronomancer: 'wizard', onislayer: 'warrior', shadowweaver: 'rogue', beastheart: 'warrior', bellwarden: 'cleric', fatecard: 'rogue', bannerlord: 'noble', runecarver: 'warrior', alchemist: 'rogue', stargazer: 'wizard', barbarian: 'warrior', bard: 'bard', cleric: 'cleric', druid: 'elf', fighter: 'warrior', monk: 'rogue', paladin: 'noble', ranger: 'elf', rogue: 'rogue', sorcerer: 'wizard', warlock: 'wizard', wizard: 'wizard' };
 export function sheetToToken(s) {
   if (s.mode === 'reverse') return revSheetToToken(s, sheetSnapshot(s));
   const d = computeSheet(s);
