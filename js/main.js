@@ -25,7 +25,7 @@ import { randomName } from './names.js';
 import { sideOf, gap, bestAttack, critFormula, canSee, planMove, botPlan, aiPrompt, parsePlan } from './aiplayer.js';
 import { aiLangWord, tr } from './i18n.js';
 import { openGuide } from './guide.js';
-import { RULES, COST, revMax, revEnsure, revStartTurn, revRegen, revRest, spellCost, revBadge, rvOf, rvPanelHtml, rvSaveForm, useSkill, skillCost, sanitizeRv, STATE_PRESETS, rid, STATS, revMods, revInitStats, revAC, revTrain, revPassDays, grantTemp, learning } from './reverse.js';
+import { RULES, COST, revMax, revEnsure, revStartTurn, revRegen, revRest, spellCost, revBadge, rvOf, rvPanelHtml, rvSaveForm, useSkill, skillCost, sanitizeRv, STATE_PRESETS, rid, STATS, revMods, revInitStats, revAC, revTrain, revPassDays, grantTemp, learning, revRollFormula, SKILL_TPL, ITEM_TPL, revQuickHtml, SKILL_KITS } from './reverse.js';
 import { Net, hashStr } from './net.js';
 import { FogLayer, computeVisible, emptyExplored, mergeExplored, setExploredRect } from './fog.js';
 
@@ -1388,7 +1388,7 @@ function renderTokenList() {
         </div>
         ${t.ds ? dsRow(t) : ''}
         ${t.conds?.length ? `<div class="ti-conds">${t.conds.map((c) => `<button class="cond-chip" data-cond="${c.id}" title="${esc(tr(COND[c.id]?.text || ''))}${net.role !== 'client' ? `\n${tr('Клік — зняти')}` : ''}">${condSvg(c.id)}<span>${esc(tr(COND[c.id]?.name || c.id))}${c.lvl ? ` ${c.lvl}` : ''}${c.r ? ` · ${c.r} ${tr('р.')}` : ''}</span></button>`).join('')}</div>` : ''}
-        ${isRev() ? `<div class="ti-rev">${revBadge(t)}</div>` : ''}
+        ${isRev() ? `<div class="ti-rev">${revBadge(t)}</div>${net.role !== 'client' || canMove(t) ? revQuickHtml(t) : ''}` : ''}
         ${t.ai && net.role !== 'client' && !t.sheetId ? `<div class="ti-ai" title="Бойові дані для ШІ (у героя з аркуша беруться з аркуша)">
           КЗ <input class="ai-ac" type="number" value="${t.ac ?? 12}">
           <input class="ai-atk" value="${esc(t.atk?.name || tr(t.kind === 'monster' ? 'Атака' : 'Зброя'))}" title="Назва атаки">
@@ -1471,6 +1471,12 @@ $('#token-list').addEventListener('click', async (e) => {
   if (e.target.closest('.ds-roll')) return net.role === 'client' ? net.send({ t: 'tpatch', id, patch: { deathSave: 1 } }) : deathSave(t);
   if (e.target.closest('.ds-stab')) return net.role !== 'client' && stabilize(t);
   if (e.target.closest('.rv-open')) return openRvPanel(id);
+  const rq = e.target.closest('[data-rq]');
+  if (rq) {
+    if (!(net.role !== 'client' || canMove(t)) || !isRev()) return;
+    const sk = (t.rv?.skills || []).find((x) => x.id === rq.dataset.rq);
+    return sk && rvUse(t, sk);
+  }
   const chip = e.target.closest('.cond-chip');
   if (chip) { if (net.role !== 'client') removeCond(t, chip.dataset.cond); return; }
   if (e.target.closest('.cond-pop')) {
@@ -2092,6 +2098,7 @@ function renderRev() {
   box.innerHTML = `
     <div class="rv-head"><b>${esc(t.name)}</b>${t === cur ? ' <small>— його хід</small>' : ''}${revBadge(t)}</div>
     <button class="rv-book" data-rv="book" title="Уміння, прийоми, стани й предмети персонажа">📖 Книга: уміння, стани, предмети${(t.rv?.skills?.length || 0) + (t.rv?.states?.filter((s) => s.active).length || 0) ? ` <small>(${t.rv.skills.length} · ${t.rv.states.filter((s) => s.active).length})</small>` : ''}</button>
+    ${mine ? revQuickHtml(t) : ''}
     ${revVitals(t, m, host, mine)}
     ${host ? `<div class="rv-pen"><span>Ефект на наступний хід:</span><input type="number" class="rv-n" min="1" max="30" value="4">
       <button data-rv="penod" title="Наступного ходу в нього буде менше ОД">−ОД</button><button data-rv="penor" title="Наступного ходу в нього буде менше ОР">−ОР</button>
@@ -2108,6 +2115,12 @@ const revSpend = {};
 $('#rev-box').addEventListener('click', (e) => {
   const b = e.target.closest('[data-rv]');
   const t = getToken(selectedId) || (state.init.round ? getToken(state.init.order[state.init.turn]) : null);
+  // ⚡ Швидкий прийом: одним кліком, без відкриття книги
+  const rq = e.target.closest('[data-rq]');
+  if (rq && t && (net.role !== 'client' || canMove(t))) {
+    const sk = (t.rv?.skills || []).find((x) => x.id === rq.dataset.rq);
+    return sk && rvUse(t, sk);
+  }
   if (!b || !t) return;
   const k = b.dataset.rv, host = net.role !== 'client';
   if (k === 'book') return openRvPanel(t.id);
@@ -2194,6 +2207,26 @@ function commitRv(t, extra = {}) {
   renderRvPanel();
   save();
 }
+// 🎲 Кидок формули прийому: «1к20+СТА» → к20 + модифікатор Статури
+function rvRoll(t, formula) {
+  if (!formula) return null;
+  try {
+    const r = rollFormula(revRollFormula(t, formula));
+    showRoll(r);
+    const plain = r.parts.map((p, i) => (p.flat !== undefined ? `${p.flat < 0 ? '−' : '+'}${Math.abs(p.flat)}` : `${p.sign < 0 ? '−' : i ? '+' : ''}[${p.kept.map((j) => p.rolls[j]).join(', ')}]`)).join(' ');
+    return { ...r, text: `${formula}: ${plain} = ${r.total}${r.nat === 20 ? ' (20!)' : r.nat === 1 ? ' (1!)' : ''}` };
+  } catch (err) { toast(`🎲 ${err.message}`, true); return null; }
+}
+// ▶ Застосувати прийом: списати ОД/ОР і ману, кинути формулу, записати в журнал
+function rvUse(t, sk) {
+  const r = useSkill(t, sk);
+  if (!r.ok) return toast(r.msg, true);
+  const roll = rvRoll(t, r.cost.roll);
+  const text = `застосовує «${r.cost.name}» (${r.msg})${roll ? ` · 🎲 ${roll.text}` : ''}${r.cost.desc ? ` — ${r.cost.desc}` : ''}${r.learned ? ` · 🎓 вивчено «${r.learned}»!` : ''}`;
+  if (r.learned) toast(`🎓 ${t.name} опанував «${r.learned}»`);
+  commitRv(t, { od: t.od, or: t.or, mana: t.mana, rvLog: text });
+  renderTokenList();
+}
 rvPanel.addEventListener('click', (e) => {
   const t = getToken(rvp.id);
   const b = e.target.closest('[data-rk]');
@@ -2268,12 +2301,33 @@ rvPanel.addEventListener('click', (e) => {
   }
   if (k === 'updel' && sk) { sk.ups = sk.ups.filter((u) => u.id !== upEl.dataset.up); if (sk.upId === upEl.dataset.up) sk.upId = null; return commitRv(t); }
   if (k === 'upact' && sk) { sk.upId = sk.upId === upEl.dataset.up ? null : upEl.dataset.up; return commitRv(t); }
-  if (k === 'use' && sk) {
-    const r = useSkill(t, sk);
-    if (!r.ok) return toast(r.msg, true);
-    const text = `застосовує «${r.cost.name}» (${r.msg})${r.cost.desc ? ` — ${r.cost.desc}` : ''}${r.learned ? ` · 🎓 вивчено «${r.learned}»!` : ''}`;
-    if (r.learned) toast(`🎓 ${t.name} опанував «${r.learned}»`);
-    return commitRv(t, { od: t.od, or: t.or, mana: t.mana, rvLog: text });
+  if (k === 'use' && sk) return rvUse(t, sk);
+  // 🎲 Кинути формулу прийому без витрат (перевірка, підрахунок шкоди)
+  if (k === 'roll' && sk) {
+    const c = skillCost(sk), r = rvRoll(t, c.roll);
+    if (r) log(`🎲 ${esc(t.name)}: «${esc(c.name)}» — ${esc(r.text)}`, r.nat === 20 ? 'crit' : r.nat === 1 ? 'fail' : '');
+    if (r && net.role === 'client') net.send({ t: 'roll', html: `🎲 ${esc(t.name)}: «${esc(c.name)}» — ${esc(r.text)}` });
+    return;
+  }
+  // 📤 / 📥 Книга у файл і з файлу
+  if (k === 'export') return store.exportFile({ kind: 'kuznya-rv-book', version: 1, name: t.name, rv: sanitizeRv(t.rv) }, `kniga-${(t.name || 'geroj').replace(/[^\p{L}\p{N}]+/gu, '-').toLowerCase()}.json`);
+  if (k === 'import') {
+    const inp = Object.assign(document.createElement('input'), { type: 'file', accept: '.json,application/json' });
+    inp.addEventListener('change', async () => {
+      const f = inp.files[0];
+      if (!f) return;
+      try {
+        const data = await store.importFile(f);
+        if (data?.kind !== 'kuznya-rv-book' || !data.rv) throw new Error();
+        if (!confirm(`Замінити книгу «${t.name}» книгою з файлу${data.name ? ` («${data.name}»)` : ''}?`)) return;
+        t.rv = sanitizeRv(data.rv);
+        if (t.rv.stats) { const m = revMax(t); Object.assign(t, { od: Math.min(t.od ?? m.od, m.od), or: Math.min(t.or ?? m.or, m.or), mana: Math.min(t.mana ?? m.mana, m.mana) }); }
+        commitRv(t, { rvLog: `📥 книга завантажена з файлу` });
+        renderTokenList();
+      } catch { toast('Це не схоже на файл книги «Реверсу»', true); }
+    });
+    inp.click();
+    return;
   }
   if (k === 'prog' || k === 'learn') {
     const uid2 = b.dataset.u;
@@ -2283,6 +2337,21 @@ rvPanel.addEventListener('click', (e) => {
     let extra = {};
     if (x.prog.cur >= x.prog.target) { x.learned = true; extra = { rvLog: `🎓 вивчено «${x.name}»` }; }
     return commitRv(t, extra);
+  }
+  // 🧰 Набір прийомів: додає відсутні з шаблонів (назви — мовою інтерфейсу)
+  if (k === 'kit') {
+    const kit = SKILL_KITS[+b.dataset.i];
+    if (!kit) return;
+    const have = new Set(rv.skills.map((x) => x.name));
+    let added = 0;
+    for (const nm of kit.skills) {
+      const p = SKILL_TPL.find((x) => x.name === nm);
+      if (!p || have.has(tr(p.name)) || have.has(p.name)) continue;
+      rv.skills.push({ id: rid(), used: 0, ups: [], upId: null, cat: p.cat, name: tr(p.name), desc: tr(p.desc || ''), roll: tr(p.roll || ''), cost: p.cost || 0, type: p.type || 'od', mana: p.mana || 0, prog: null, learned: true });
+      added++;
+    }
+    if (!added) return toast('Усі прийоми цього набору вже є в книзі');
+    return commitRv(t, { rvLog: `додає набір «${kit.name}» (${added})` });
   }
   if (k === 'preset') {
     const p = STATE_PRESETS[+b.dataset.i];
@@ -2310,11 +2379,21 @@ rvPanel.addEventListener('click', (e) => {
     if (it.max) it.charges -= 1;
     const m = revEnsure(t), before = t.mana;
     if (it.restore) t.mana = Math.min(m.mana, Math.round((t.mana + it.restore) * 10) / 10);
+    let healTxt = '';
+    if (it.heal) {
+      const hr = rvRoll(t, it.heal);
+      if (hr) {
+        const hp0 = +t.hp || 0;
+        t.hp = Math.min(+t.maxHp || hp0 + hr.total, hp0 + Math.max(0, hr.total));
+        healTxt = ` (❤️ +${t.hp - hp0}: ${hr.text})`;
+        refreshLabel(t);
+      }
+    }
     // Їжа й зілля без зарядів — витрачаються поштучно
     const eat = !it.max && (it.cls === 'food' || it.cls === 'potion');
     if (eat) { it.qty = (it.qty || 1) - 1; if (it.qty <= 0) rv.items = rv.items.filter((x) => x !== it); }
     const verb = it.cls === 'food' ? 'їсть' : it.cls === 'potion' ? "п'є" : 'використовує';
-    return commitRv(t, { mana: t.mana, rvLog: `${verb} «${it.name}»${it.spoiled ? ' (зіпсоване!)' : ''}${it.restore ? ` (+${Math.round((t.mana - before) * 10) / 10} мани)` : ''}${it.max ? ` · зарядів ${it.charges}/${it.max}` : ''}${eat && it.qty > 0 ? ` · лишилось ${it.qty}` : ''}` });
+    return commitRv(t, { mana: t.mana, ...(healTxt ? { hp: t.hp } : {}), rvLog: `${verb} «${it.name}»${healTxt}${it.spoiled ? ' (зіпсоване!)' : ''}${it.restore ? ` (+${Math.round((t.mana - before) * 10) / 10} мани)` : ''}${it.max ? ` · зарядів ${it.charges}/${it.max}` : ''}${eat && it.qty > 0 ? ` · лишилось ${it.qty}` : ''}` });
   }
 });
 // Переставити вміння: before=false — поставити перед target, true — після
@@ -2326,6 +2405,21 @@ function moveSkill(rv, sk, target, after) {
 rvPanel.addEventListener('change', (e) => {
   const t = getToken(rvp.id), el = e.target;
   if (!t) return;
+  // 📚 Шаблон: заповнює поля форми (далі можна змінити)
+  if (el.matches('[data-f="tpl"]')) {
+    const p = (rvp.view === 'items' ? ITEM_TPL : SKILL_TPL)[+el.value];
+    if (!p) return;
+    const set = (k, v) => { const x = rvPanel.querySelector(`[data-f="${k}"]`); if (x) x.value = v ?? ''; };
+    for (const k of ['name', 'desc', 'roll', 'heal']) set(k, p[k] ? tr(p[k]) : '');
+    if (rvp.view === 'items') {
+      set('cls', p.cls); set('kg', p.kg || 0); set('qty', p.qty || 1); set('spoil', p.spoil ?? '');
+      for (const k of ['b_ac', 'drain', 'restore', 'max', 'b_od', 'b_or', 'b_mana', 'b_regen']) set(k, p[k] || 0);
+    } else {
+      set('cat', p.cat); set('cost', p.cost || 0); set('type', p.type || 'od'); set('mana', p.mana || '');
+      rvPanel.querySelector('.rk-fight')?.classList.toggle('hidden', !['mv', 'sp'].includes(p.cat));
+    }
+    return;
+  }
   if (el.matches('[data-f="cat"]')) { rvPanel.querySelector('.rk-fight')?.classList.toggle('hidden', !['mv', 'sp'].includes(el.value)); rvPanel.querySelector('.rk-sp')?.classList.toggle('hidden', el.value !== 'sp'); return; }
   if (el.dataset.vx) return setVital(t, el.dataset.vx, el.value);
   if (!el.dataset.st && !el.dataset.sx) return;

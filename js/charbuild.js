@@ -122,6 +122,7 @@ export const MC_PREREQ = {
   paladin: [['str'], ['cha']], ranger: [['dex'], ['wis']], rogue: [['dex']], sorcerer: [['cha']], warlock: [['cha']], wizard: [['int']],
   runecarver: [['str', 'dex'], ['int']], alchemist: [['int']], stargazer: [['wis']],
   shadowweaver: [['dex'], ['int']], beastheart: [['str'], ['con']], bellwarden: [['cha']], fatecard: [['dex'], ['cha']], bannerlord: [['str'], ['cha']],
+  xia: [['dex'], ['wis']], mantrik: [['wis']], griot: [['cha']], redwalker: [['dex'], ['wis', 'con']], frostwarden: [['con'], ['wis']], duatkeeper: [['int']], jaguar: [['str'], ['dex']], seidr: [['wis']],
   onmyoji: [['int']], kazeblade: [['dex'], ['wis']], tidecaller: [['wis'], ['str', 'con']], puppeteer: [['int'], ['dex']], bloodmage: [['con'], ['cha']], dreamwalker: [['wis']], chronomancer: [['int']], onislayer: [['str'], ['wis']],
 };
 // Що дає клас, узятий не першим
@@ -146,6 +147,14 @@ export const MC_GAINS = {
   bellwarden: { armor: ['light'], shield: true, text: 'легкі обладунки, щити' },
   fatecard: { armor: ['light'], skill: 'class', text: 'легкі обладунки, 1 навичка картяра' },
   bannerlord: { armor: ['light', 'medium'], shield: true, martial: true, text: 'легкі й середні обладунки, щити, бойова зброя' },
+  xia: { martial: true, text: 'легкі обладунки, бойова зброя' },
+  mantrik: { armor: ['light'], text: 'легкі обладунки' },
+  griot: { armor: ['light'], text: 'легкі обладунки' },
+  redwalker: { armor: ['light', 'medium'], martial: true, text: 'легкі обладунки, бойова зброя' },
+  frostwarden: { armor: ['light', 'medium'], shield: true, martial: true, text: 'легкі й середні обладунки, щити, бойова зброя' },
+  duatkeeper: { armor: ['light'], text: 'легкі обладунки' },
+  jaguar: { shield: true, martial: true, text: 'легкі обладунки, бойова зброя' },
+  seidr: { armor: ['light'], text: 'легкі обладунки' },
   onmyoji: { text: 'нічого додаткового' },
   kazeblade: { armor: ['light'], martial: true, text: 'легкі обладунки, бойова зброя' },
   tidecaller: { armor: ['light', 'medium'], shield: true, text: 'легкі й середні обладунки, щити' },
@@ -418,7 +427,7 @@ export function sheetSummary(s) {
 }
 
 // Фігурка для карти з аркуша
-const CLASS_ICON = { onmyoji: 'wizard', kazeblade: 'rogue', tidecaller: 'elf', puppeteer: 'bard', bloodmage: 'wizard', dreamwalker: 'wizard', chronomancer: 'wizard', onislayer: 'warrior', shadowweaver: 'rogue', beastheart: 'warrior', bellwarden: 'cleric', fatecard: 'rogue', bannerlord: 'noble', runecarver: 'warrior', alchemist: 'rogue', stargazer: 'wizard', barbarian: 'warrior', bard: 'bard', cleric: 'cleric', druid: 'elf', fighter: 'warrior', monk: 'rogue', paladin: 'noble', ranger: 'elf', rogue: 'rogue', sorcerer: 'wizard', warlock: 'wizard', wizard: 'wizard' };
+const CLASS_ICON = { xia: 'rogue', mantrik: 'cleric', griot: 'bard', redwalker: 'elf', frostwarden: 'warrior', duatkeeper: 'cleric', jaguar: 'warrior', seidr: 'wizard', onmyoji: 'wizard', kazeblade: 'rogue', tidecaller: 'elf', puppeteer: 'bard', bloodmage: 'wizard', dreamwalker: 'wizard', chronomancer: 'wizard', onislayer: 'warrior', shadowweaver: 'rogue', beastheart: 'warrior', bellwarden: 'cleric', fatecard: 'rogue', bannerlord: 'noble', runecarver: 'warrior', alchemist: 'rogue', stargazer: 'wizard', barbarian: 'warrior', bard: 'bard', cleric: 'cleric', druid: 'elf', fighter: 'warrior', monk: 'rogue', paladin: 'noble', ranger: 'elf', rogue: 'rogue', sorcerer: 'wizard', warlock: 'wizard', wizard: 'wizard' };
 export function sheetToToken(s) {
   if (s.mode === 'reverse') return revSheetToToken(s, sheetSnapshot(s));
   const d = computeSheet(s);
