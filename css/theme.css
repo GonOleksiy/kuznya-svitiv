@@ -941,3 +941,22 @@ button.rk-cost.roll:hover { background: rgba(232, 196, 120, .35); }
 .rq-k { position: absolute; top: 2px; right: 3px; font-style: normal; font-size: 10px; line-height: 13px; min-width: 13px; text-align: center; border-radius: 4px; background: rgba(0, 0, 0, .35); color: #f3dfb0; font-weight: 700; opacity: .85; }
 .rv-undo { display: block; width: 100%; margin: 4px 0; padding: 3px 8px; font-size: 12px; opacity: .9; }
 .rk-q { width: 100%; margin: 0 0 6px; padding: 4px 8px; font-size: 13px; box-sizing: border-box; }
+
+/* 🌦️ Колесо погоди й часу доби */
+.wx-dial { position: absolute; top: 64px; left: 50%; width: 240px; height: 240px; margin-left: -120px; z-index: 30; user-select: none; touch-action: none; filter: drop-shadow(0 6px 18px rgba(0,0,0,.55)); }
+.wx-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.wx-ring { fill: rgba(40, 26, 16, .88); stroke: var(--gold, #d9a441); stroke-width: 1.5; }
+.wx-hole { fill: rgba(18, 12, 8, .55); stroke: rgba(217, 164, 65, .45); stroke-width: 1; }
+.wx-track { fill: none; stroke: rgba(243, 223, 176, .35); stroke-width: 4; }
+.wx-arc { fill: none; stroke: #8fd3ff; stroke-width: 4; stroke-linecap: round; }
+.wx-hz { stroke: rgba(243, 223, 176, .5); stroke-width: 1.5; }
+.wx-knob { fill: #f3dfb0; stroke: #1a0f08; stroke-width: 2; cursor: grab; }
+.wx-seg { position: absolute; width: 38px; height: 38px; min-width: 0; min-height: 0; margin: -19px 0 0 -19px; padding: 0; border-radius: 50%; font-size: 19px; display: grid; place-items: center;
+  background: rgba(70, 48, 28, .95); border: 1px solid rgba(217, 164, 65, .55); }
+.wx-seg.on { background: #3d7f8c; border-color: #8fd3ff; box-shadow: 0 0 10px #8fd3ff88; }
+.wx-seg:hover { filter: brightness(1.25); }
+.wx-mid { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; pointer-events: none; color: #f3dfb0; line-height: 1.1; }
+.wx-mid .wx-ic { font-size: 26px; display: block; }
+.wx-mid small { font-size: 12px; opacity: .9; }
+#wx-btn.on, .ti-actions .roof-btn.on, .ti-actions .light-btn.on { background: rgba(255, 168, 80, .3); border-color: #ffa850; }
+.lv-houses { font-size: 12px; }

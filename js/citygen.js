@@ -1,7 +1,7 @@
 // 🏰 Генератор великих поселень (село, містечко, місто, столиця) і рельєфу.
 // Видає те саме, що й інші генератори: сітку, предмети, точку появи — плюс висоти рельєфу (elev),
 // висоти стін (heights) і список будівель (areas) для вкладки «Місто».
-import { T, Grid, propPlacer } from './mapgen.js';
+import { T, Grid, propPlacer, grove } from './mapgen.js';
 import { roomKit, K, OPP, FOOD, STUDY, BOTTLES } from './roomkit.js';
 
 export const CITY_KINDS = { village: 'Село', town: 'Містечко', city: 'Місто', capital: 'Столиця' };
@@ -106,6 +106,32 @@ const YARD = {
   temple: ['flowers', 'bush', 'candles'], chapel: ['flowers', 'grave', 'bush'], manor: ['flowers', 'bush', 'statue'],
   alchemist: ['flowers', 'mushroom', 'barrel'], guard: ['weapons', 'barrel', 'crate'], shop: ['crate', 'barrel', 'sack', 'flowers'],
 };
+
+// Предмети з наборів моделей (паркани, городина, сіно, лави)
+const OBJ = (pp, m, x, y, rot = 0, w = 1, h = 1) => pp.add('obj', x, y, { m, rot, w, h });
+const CROPS = ['kn_crops_wheatstageb', 'kn_crops_cornstaged', 'kn_crop_pumpkin', 'kn_crop_melon'];
+// Паркан по краях прямокутника [x0..x1]×[y0..y1], крім боку skip ('n'|'s'|'w'|'e'); посередині одного боку — хвіртка.
+// Секції по 2 клітинки; непарний залишок закриває секція, що трохи заходить на сусідню (без проміжків)
+function fenceRect(pp, r, x0, y0, x1, y1, skip, model) {
+  const gate = r.pick(['n', 's', 'w', 'e'].filter((d) => d !== skip));
+  const run = (a0, a1, side, put) => {
+    if (side === skip || a1 - a0 < 1) return;
+    const starts = [];
+    for (let a = a0; a + 1 <= a1; a += 2) starts.push(a);
+    if ((a1 - a0 + 1) % 2) starts.push(a1 - 1);
+    const g = side === gate ? starts[Math.floor(starts.length / 2)] : null;
+    for (const a of starts) if (a !== g) put(a);
+  };
+  const push = (x, y, rot) => pp.props.push({ type: 'obj', m: model, x, y, rot, w: rot ? 1 : 2, h: rot ? 2 : 1 });
+  run(x0, x1, 'n', (a) => push(a, y0, 0));
+  run(x0, x1, 's', (a) => push(a, y1, 0));
+  run(y0 + 1, y1 - 1, 'w', (a) => push(x0, a, 1));
+  run(y0 + 1, y1 - 1, 'e', (a) => push(x1, a, 1));
+  // Клітинки паркану зайняті
+  for (let x = x0; x <= x1; x++) for (const y of [y0, y1]) pp.free(x, y) && pp.add('_', x, y);
+  for (let y = y0; y <= y1; y++) for (const x of [x0, x1]) pp.free(x, y) && pp.add('_', x, y);
+  pp.props.splice(0, pp.props.length, ...pp.props.filter((p) => p.type !== '_'));
+}
 
 /* ---------------- Поселення ---------------- */
 export function genCity(w, h, r, opts = {}) {
@@ -287,8 +313,93 @@ export function genCity(w, h, r, opts = {}) {
   const usedNames = new Set();
   const ctx = { g, pp, heights, tone, win, w, r, O, elev, usedNames, areas };
   for (const b of builds) buildOne(b, ctx);
+  // 🏡 Садиби: за хатою — огороджене подвір'я з городом, сіном і дровами (село; околиці містечка)
+  const fenceM = village ? 'kn_fence_simple' : 'kn_fence_planks';
+  let yards = 0;
+  for (const b of builds) {
+    if (b.type !== 'house' || !(village || (kind === 'town' && b.dist > Math.min(w, h) * 0.28 && r.chance(0.6)))) continue;
+    const back = { n: 's', s: 'n', w: 'e', e: 'w' }[b.front];
+    let rect = null;
+    for (let dep = r.int(4, 6); dep >= 3 && !rect; dep--) {
+      const q = back === 's' ? [b.x - 1, b.y + b.h, b.x + b.w, b.y + b.h + dep - 1] : back === 'n' ? [b.x - 1, b.y - dep, b.x + b.w, b.y - 1]
+        : back === 'e' ? [b.x + b.w, b.y - 1, b.x + b.w + dep - 1, b.y + b.h] : [b.x - dep, b.y - 1, b.x - 1, b.y + b.h];
+      let ok = q[0] >= 1 && q[1] >= 1 && q[2] < w - 1 && q[3] < h - 1;
+      for (let j = q[1]; j <= q[3] && ok; j++) for (let i = q[0]; i <= q[2]; i++) if (O(i, j) !== 0 || g.get(i, j) !== T.GRASS) { ok = false; break; }
+      if (ok) rect = q;
+    }
+    if (!rect) continue;
+    const [x0, y0, x1, y1] = rect;
+    for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) setO(i, j, 9);
+    pp.clear(x0, y0, x1, y1, (p) => p.type === 'torch' || p.type === 'banner');
+    fenceRect(pp, r, x0, y0, x1, y1, b.front === 'n' || b.front === 's' ? (back === 's' ? 'n' : 's') : (back === 'e' ? 'w' : 'e'), fenceM);
+    // Город рядками, у кутку — сіно, дрова, відро; іноді — фруктове дерево
+    const crop = r.pick(CROPS);
+    const horiz = x1 - x0 >= y1 - y0;
+    for (let j = y0 + 1; j < y1; j++) for (let i = x0 + 1; i < x1; i++) {
+      const lane = horiz ? (j - y0) % 2 === 0 : (i - x0) % 2 === 0;
+      if (lane && r.chance(0.85)) OBJ(pp, crop, i, j);
+    }
+    const corners = [[x0 + 1, y0 + 1], [x1 - 1, y0 + 1], [x0 + 1, y1 - 1], [x1 - 1, y1 - 1]].sort(() => r.next() - 0.5);
+    const extras = [['kg_hay_bale'], ['ks_resource_wood'], ['q_bucket_wooden_1'], ['tree']];
+    corners.forEach(([i, j], k) => {
+      const [m] = extras[k];
+      if (m === 'tree') { if (r.chance(0.6)) pp.add('tree', i, j, { v: r.int(0, 3), s: r.range(1.6, 2.2) }); }
+      else OBJ(pp, m, i, j, r.int(0, 3));
+    });
+    yards++;
+  }
+  if (yards) areas.push({ type: 'yard', label: `🏡 Садиби з городами: ${yards}`, notes: 'Огороджені подвір\'я: грядки, сіно, дрова. Через паркан можна перелізти (Атлетика) або сховатися між грядками.', x: 0, y: 0, w: 0, h: 0 });
   const houses = builds.filter((b) => b.type === 'house').length;
   if (houses) areas.push({ type: 'house', label: `🏠 Житлові будинки: ${houses}`, notes: 'Звичайні оселі містян: ліжка, скрині, столи, каміни.', x: 0, y: 0, w: 0, h: 0 });
+
+  // 🪧 Дороговкази на розі головного перехрестя
+  for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]].sort(() => r.next() - 0.5).slice(0, 2)) {
+    const x = cx + (dx < 0 ? -(sw >> 1) - 1 : sw - (sw >> 1)), y = cy + (dy < 0 ? -(sw >> 1) - 1 : sw - (sw >> 1));
+    if (O(x, y) === 0 || O(x, y) === 2) OBJ(pp, dx > 0 === dy > 0 ? 'ks_signpost' : 'ks_signpost_single', x, y, r.int(0, 3));
+  }
+  // 🌳 Сквери й гаї: вільні ділянки між будинками стають зеленими куточками зі стежками й лавою
+  const inWalls = (x, y) => !hasWalls || (x > 3 && y > 3 && x < w - 4 && y < h - 4);
+  const parks = { village: 1, town: 2, city: 3, capital: 4 }[kind];
+  for (let k = 0, made = 0; k < 300 && made < parks; k++) {
+    const pw2 = r.int(6, 10), ph2 = r.int(5, 8);
+    const x = r.int(bx0, Math.max(bx0, bx1 - pw2)), y = r.int(by0, Math.max(by0, by1 - ph2));
+    let ok = true;
+    for (let j = y - 1; j <= y + ph2 && ok; j++) for (let i = x - 1; i <= x + pw2; i++) { const o = O(i, j); if (o !== 0 && !(o === 1 && (j === y - 1 || j === y + ph2 || i === x - 1 || i === x + pw2))) { ok = false; break; } }
+    if (!ok || !inWalls(x, y) || !inWalls(x + pw2, y + ph2)) continue;
+    for (let j = y; j < y + ph2; j++) for (let i = x; i < x + pw2; i++) setO(i, j, 7);
+    // Стежка навхрест і ліхтарі
+    const my = y + (ph2 >> 1), mx = x + (pw2 >> 1);
+    for (let i = x; i < x + pw2; i++) g.set(i, my, T.PATH);
+    for (let j = y; j < y + ph2; j++) g.set(mx, j, T.PATH);
+    pp.add(village ? 'well' : r.pick(['statue', 'well', 'statue']), mx, my);
+    pp.add('lantern', x, my); pp.add('lantern', x + pw2 - 1, my);
+    // Лави обабіч стежки
+    for (const bx of [mx - 3, mx + 2]) if (bx > x && bx + 1 < x + pw2) { OBJ(pp, 'q_bench', bx, my - 1, 0, 2, 1); OBJ(pp, 'q_bench', bx, my + 1, 2, 2, 1); }
+    const okP = (i, j) => i >= x && j >= y && i < x + pw2 && j < y + ph2 && g.get(i, j) === T.GRASS;
+    for (const [qx, qy] of [[x + 1, y + 1], [x + pw2 - 2, y + 1], [x + 1, y + ph2 - 2], [x + pw2 - 2, y + ph2 - 2]]) grove(pp, r, qx, qy, r.range(1.3, 2), okP);
+    areas.push({ type: 'park', label: village ? '🌳 Сад' : '🌳 Сквер', notes: 'Тінисті дерева, лави й стежки — місце для зустрічей, плітки й засідки.', x, y, w: pw2, h: ph2 });
+    made++;
+  }
+  // 🌲 Алеї: дерева рядами обабіч головних вулиць, де немає будинків
+  for (const st of streets.slice(0, 2)) {
+    const along = st.dir === 'h' ? st.w : st.h;
+    for (let k = 1; k < along - 1; k += 3) for (const side of [-1, 1]) {
+      const x = st.dir === 'h' ? st.x + k : side < 0 ? st.x - 1 : st.x + st.w;
+      const y = st.dir === 'h' ? (side < 0 ? st.y - 1 : st.y + st.h) : st.y + k;
+      if (O(x, y) !== 0 || g.get(x, y) !== T.GRASS) continue;
+      let door = false;
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (g.get(x + i, y + j) === T.DOOR) door = true;
+      if (!door && pp.add('tree', x, y, { v: (x + y) % 4, s: r.range(2.0, 2.5) })) setO(x, y, 8);
+    }
+  }
+  // Гаї за мурами / на околицях
+  const okOut = (x, y) => O(x, y) === 0 && g.get(x, y) === T.GRASS && (!hasWalls || x < 2 || y < 2 || x > w - 3 || y > h - 3 || !inWalls(x, y));
+  for (let k = 0, n = village ? 3 : 2 + (big ? 2 : 0); k < n; k++) {
+    const edge = r.int(0, 3);
+    const gx = edge === 0 ? r.int(1, 4) : edge === 1 ? r.int(w - 5, w - 2) : r.int(2, w - 3);
+    const gy = edge === 2 ? r.int(1, 4) : edge === 3 ? r.int(h - 5, h - 2) : r.int(2, h - 3);
+    grove(pp, r, gx, gy, r.range(2, 3.5), village ? (x, y) => O(x, y) === 0 && g.get(x, y) === T.GRASS : okOut);
+  }
 
   // Поля довкола (поза мурами / на околицях села)
   const fields = village ? 5 : big ? 6 : 4;
@@ -300,7 +411,14 @@ export function genCity(w, h, r, opts = {}) {
     let ok = true;
     for (let j = y - 1; j <= y + fh && ok; j++) for (let i = x - 1; i <= x + fw; i++) if (O(i, j) !== 0) { ok = false; break; }
     if (!ok) continue;
-    for (let j = y; j < y + fh; j++) for (let i = x; i < x + fw; i++) { setO(i, j, 6); if ((j - y) % 2 === 0) g.set(i, j, T.PATH); }
+    const crop = r.pick(CROPS);
+    for (let j = y; j < y + fh; j++) for (let i = x; i < x + fw; i++) {
+      setO(i, j, 6);
+      if ((j - y) % 2 === 0) g.set(i, j, T.PATH);
+      else if (r.chance(0.9)) OBJ(pp, crop, i, j);
+    }
+    // Тюки сіна й дороговказ на краю поля
+    for (let k = 0; k < r.int(1, 3); k++) OBJ(pp, 'kg_hay_bale', r.pick([x - 1, x + fw]), r.int(y, y + fh - 1), r.int(0, 3));
     made++;
   }
 

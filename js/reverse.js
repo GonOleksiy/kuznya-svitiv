@@ -170,6 +170,27 @@ export function spellCost(sp, slot) {
   return { mana: lv ? MANA.base + MANA.perLevel * lv : 0, od: react ? 0 : bonus ? COST.bonus : COST.action, or: react ? COST.reaction : 0, level: lv };
 }
 
+/* ---------- 🌦️ Погода й час доби змінюють ціну стихійної магії (мана) ---------- */
+// REV_ENV оновлює main.js з state.weather: { type, power, hour }
+export const REV_ENV = { type: 'clear', power: 0, hour: 12 };
+const ELEMENTS = [['💧', 'water'], ['🔥', 'fire'], ['🪨', 'earth'], ['🌪', 'air'], ['☀', 'light'], ['🌑', 'shadow'], ['🌿', 'nature'], ['🎶', 'sound']];
+export function envMult(name) {
+  const el = ELEMENTS.find(([e]) => String(name || '').startsWith(e))?.[1];
+  if (!el) return { k: 1, why: '' };
+  const { type, power, hour } = REV_ENV, strong = power >= 30;
+  const x = (hour - 5 + 24) % 24, e = x < 15 ? Math.sin((x / 15) * Math.PI) : -Math.sin(((x - 15) / 9) * Math.PI); // як sunElev у weather.js
+  let k = 1;
+  const why = [];
+  const f = (m, w) => { k *= m; why.push(w); };
+  if ((type === 'rain' || type === 'storm') && strong) { if (el === 'water') f(0.75, 'дощ живить воду'); if (el === 'fire') f(1.25, 'дощ гасить вогонь'); }
+  if (type === 'storm' && strong && el === 'air') f(0.75, 'буря підсилює вітер');
+  if (type === 'snow' && strong) { if (el === 'water') f(0.85, 'холод — легко кликати кригу'); if (el === 'fire') f(1.15, 'мороз студить вогонь'); }
+  if (type === 'mist' && strong && el === 'shadow') f(0.85, 'туман ховає тіні');
+  if (e > 0.2 && el === 'light' && !(['rain', 'storm'].includes(type) && strong)) f(0.8, 'сонце в небі');
+  if (e < -0.05) { if (el === 'shadow') f(0.8, 'темна ніч'); if (el === 'light') f(1.2, 'ніч — світла мало'); }
+  return { k: Math.round(k * 100) / 100, why: why.join(', ') };
+}
+
 /* ---------- Прийоми, заклинання, уміння ---------- */
 export const activeUp = (s) => (s.ups || []).find((u) => u.id === s.upId && u.learned) || null;
 // Поточна ціна. Повтор у цей хід дорожчий на +1 — лічильник спільний для основної версії й покращень
@@ -177,8 +198,9 @@ export function skillCost(s) {
   const u = activeUp(s), src = u || s;
   const fight = inFight(s.cat);
   const extra = fight ? n(s.used) : 0;
-  const mana = n(src.mana); // мана виставляється вручну (кругів заклинань у «Реверсі» немає)
-  return { type: src.type === 'or' ? 'or' : 'od', pts: fight ? n(src.cost) + extra : 0, mana: fight ? mana : 0, name: src.name, desc: src.desc, roll: src.roll || s.roll || '', extra, fight };
+  const env = envMult(src.name);
+  const mana = Math.round(n(src.mana) * env.k); // мана виставляється вручну; погода й час доби міняють ціну стихій
+  return { type: src.type === 'or' ? 'or' : 'od', pts: fight ? n(src.cost) + extra : 0, mana: fight ? mana : 0, name: src.name, desc: src.desc, roll: src.roll || s.roll || '', extra, fight, env: n(src.mana) && env.k !== 1 ? env : null };
 }
 const isUses = (p) => p && /раз|исп|вжив|застос|use/i.test(p.unit || '');
 // Що зараз вивчається: саме вміння або перше невивчене покращення
@@ -407,7 +429,7 @@ export function revQuickHtml(t) {
   if (!list.length) return '';
   return `<div class="rq-row">${list.map((s, qi) => {
     const c = skillCost(s), have = c.type === 'or' ? n(t.or) : n(t.od), poor = have < c.pts || n(t.mana) < c.mana;
-    return `<button class="rq ${poor ? 'poor' : ''} ${c.type}" data-rq="${s.id}" title="${esc(c.desc || c.name)}${c.roll ? ` · 🎲 ${esc(c.roll)}` : ''} · клавіша ${qi + 1}"><i class="rq-k">${qi + 1}</i>${esc(c.name)}<small>${c.pts}${c.type === 'or' ? 'ОР' : 'ОД'}${c.mana ? ` · ${c.mana}` : ''}${c.roll ? ' 🎲' : ''}</small></button>`;
+    return `<button class="rq ${poor ? 'poor' : ''} ${c.type}" data-rq="${s.id}" title="${esc(c.desc || c.name)}${c.roll ? ` · 🎲 ${esc(c.roll)}` : ''}${c.env ? ` · мана ×${c.env.k}: ${esc(c.env.why)}` : ''} · клавіша ${qi + 1}"><i class="rq-k">${qi + 1}</i>${esc(c.name)}<small>${c.pts}${c.type === 'or' ? 'ОР' : 'ОД'}${c.mana ? ` · ${c.mana}${c.env ? (c.env.k < 1 ? '↓' : '↑') : ''}` : ''}${c.roll ? ' 🎲' : ''}</small></button>`;
   }).join('')}</div>`;
 }
 
@@ -483,7 +505,7 @@ function skillRow(s, owner, cat) {
   const vers = (s.ups || []).length ? `<span class="rk-vers">${[{ id: '', learned: true }, ...s.ups].map((x, i) => `<button data-rk="ver" data-up="${x.id}" class="${(s.upId || '') === x.id || (!x.id && !u) ? 'on' : ''} ${x.learned ? '' : 'lock'}" title="${x.id ? esc(x.name) : esc(s.name)}${x.learned ? '' : ' — ще вивчається'}">${ROMAN[i]}</button>`).join('')}</span>` : '';
   return `<div class="rk-row ${blocked ? 'locked' : ''}" data-id="${s.id}" ${owner ? 'draggable="true"' : ''}>
     <span class="rk-name" data-tip="${esc(skillTip(s))}">${esc(c.name)}</span>${vers}
-    ${c.fight ? `<span class="rk-cost ${c.type}">${c.pts}${c.type === 'or' ? 'ОР' : 'ОД'}${c.extra ? '↑' : ''}</span>${c.mana ? `<span class="rk-cost mana">${c.mana}</span>` : ''}` : ''}${c.roll ? `<button class="rk-cost roll" data-rk="roll" title="Кинути ${esc(c.roll)}">🎲 ${esc(c.roll)}</button>` : ''}
+    ${c.fight ? `<span class="rk-cost ${c.type}">${c.pts}${c.type === 'or' ? 'ОР' : 'ОД'}${c.extra ? '↑' : ''}</span>${c.mana ? `<span class="rk-cost mana" ${c.env ? `title="мана ×${c.env.k}: ${esc(c.env.why)}"` : ''}>${c.mana}${c.env ? (c.env.k < 1 ? '↓' : '↑') : ''}</span>` : ''}` : ''}${c.roll ? `<button class="rk-cost roll" data-rk="roll" title="Кинути ${esc(c.roll)}">🎲 ${esc(c.roll)}</button>` : ''}
     ${L ? pbar(L.prog) : ''}
     ${owner ? `<span class="rk-tools"><button data-rk="mvup" title="Вище">▲</button><button data-rk="mvdn" title="Нижче">▼</button>${L ? `<button data-rk="prog1" title="Прогрес +1 (${esc(L.name)})">+1</button>` : ''}<button data-rk="edit" title="Змінити">✏️</button><button data-rk="up" title="Додати покращену версію">⬆</button><button data-rk="dup" title="Копія">⧉</button><button data-rk="del" title="Видалити">✖</button></span>
       ${c.fight ? `<button class="primary rk-use" data-rk="use" title="Застосувати">▶</button>` : ''}` : ''}

@@ -1,5 +1,6 @@
 // Ігрове поле в сцені: картинка карти на "столі", низькі стіни, сітка, дерева-фігурки.
 import * as THREE from 'three';
+import { Batch } from './batch.js';
 import { T } from './mapgen.js';
 import { renderMapCanvas, treeCanvases, getPalette, shade, makeCanvas } from './maprender.js';
 import { PROP3D, buildProps3D, KEY_HEX } from './props3d.js';
@@ -89,6 +90,7 @@ export class Board {
     this.scene = scene;
     this.renderer = renderer;
     this.group = new THREE.Group();
+    this.group.matrixAutoUpdate = false; // дошка не рухається — діти не мусять перераховуватися щокадру
     scene.add(this.group);
     this.wallHeight = 0.8;
     this.map = null;
@@ -206,11 +208,21 @@ export class Board {
     this.setWallHeight(this.wallHeight);
 
     this.buildDoors(map);
+    this.doorRoots = [...(this.doorObjs?.values() || [])].map((d) => d.root);
+    // Двері нерухомі, поки їх не відчиняють: матриці рахуємо лише при зміні
+    for (const r of this.doorRoots) { r.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false; }); r.updateMatrixWorld(true); }
+    this.doorBatch = this.doorRoots.length ? new Batch(this.group, this.doorRoots) : null;
 
     // 3D-предмети
     if (this.props3d) {
-      this.propObjects = buildProps3D(map, this.group).children;
+      const pg = buildProps3D(map, this.group);
+      this.propObjects = pg.children.slice();
       if (this.hasElev) for (const o of this.propObjects) o.position.y += this.heightAt(o.position.x, o.position.z);
+      // ⚡ однакові деталі — пачками (ілюзії лишаються окремо: майстер бачить їх прозорими)
+      this.propBatch = new Batch(pg, this.propObjects, { skip: (o) => !!o.userData.prop?.ill });
+      // Предмети нерухомі: не перераховуємо їхні матриці щокадру (ґізмо вмикає це для вибраного)
+      pg.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false; });
+      pg.updateMatrixWorld(true);
       return;
     }
 
@@ -355,6 +367,9 @@ export class Board {
           if (Math.abs(d.open - d.target) < 0.08) d.open = d.target;
           else more = true;
           d.pivot.rotation.y = -d.open * Math.PI * 0.48;
+          d.pivot.updateMatrix();
+          d.pivot.updateMatrixWorld(true);
+          this.doorBatch?.sync([d.root]);
         }
         this.doorAnim = more ? requestAnimationFrame(step) : 0;
       };
@@ -376,7 +391,9 @@ export class Board {
       }
       d.root.scale.y = Math.max(0.25, Math.min(1.3, (wh || this.wallHeight) * 0.92));
       d.root.visible = wh > 0.02 || this.wallHeight > 0.02;
+      if (!d.root.matrixAutoUpdate) { d.root.updateMatrix(); d.root.updateMatrixWorld(true); }
     }
+    this.doorBatch?.sync(this.doorRoots || []);
   }
 
   // Підганяємо "камеру" тіней сонця під розмір карти
@@ -384,6 +401,7 @@ export class Board {
     const sun = this.sun;
     if (!sun) return;
     const r = Math.max(w, h) * 0.75 + 2;
+    this.sunR = r;
     const cam = sun.shadow.camera;
     cam.left = -r; cam.right = r; cam.top = r; cam.bottom = -r;
     cam.near = 0.5; cam.far = 120;
@@ -510,8 +528,13 @@ export class Board {
 
   setGridVisible(v) { if (this.gridLines) this.gridLines.visible = v; }
 
+  // Туман війни змінив видимість предметів — оновлюємо пачки
+  syncProps(force = false) { this.propBatch?.sync(this.propObjects, force); }
+
   clear() {
+    this.propBatch = this.doorBatch = null;
     this.group.traverse((o) => {
+      if (o.isInstancedMesh) o.dispose();
       if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
       const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
       for (const m of mats) {

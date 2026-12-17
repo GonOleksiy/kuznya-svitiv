@@ -63,69 +63,149 @@ export function setExploredRect(explored, w, r, val) {
   return a.join('');
 }
 
-// Об'єм над набором клітинок: верхні грані + бокові лише по краю (без внутрішніх стінок)
-function volumeGeometry(w, h, inSet, height, elev = null) {
-  const pos = [];
-  const quad = (a, b, c, d) => pos.push(...a, ...b, ...c, ...a, ...c, ...d);
-  const X = (x) => x - w / 2, Z = (y) => y - h / 2;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    if (!inSet(x, y)) continue;
-    const x0 = X(x), x1 = X(x + 1), z0 = Z(y), z1 = Z(y + 1), H = height + (elev ? elev(x, y) : 0);
-    quad([x0, H, z0], [x0, H, z1], [x1, H, z1], [x1, H, z0]);
-    // На рельєфі сусідні верхи різної висоти з'єднуємо сходинкою
-    if (elev) {
-      const step = (nx, ny, a, b) => {
-        if (!inSet(nx, ny)) return;
-        const Hn = height + elev(nx, ny);
-        if (Hn < H - 0.001) quad([a[0], Hn, a[1]], [a[0], H, a[1]], [b[0], H, b[1]], [b[0], Hn, b[1]]);
-      };
-      step(x, y - 1, [x0, z0], [x1, z0]);
-      step(x, y + 1, [x1, z1], [x0, z1]);
-      step(x - 1, y, [x0, z1], [x0, z0]);
-      step(x + 1, y, [x1, z0], [x1, z1]);
-    }
-    if (!inSet(x, y - 1)) quad([x0, 0, z0], [x0, H, z0], [x1, H, z0], [x1, 0, z0]);
-    if (!inSet(x, y + 1)) quad([x1, 0, z1], [x1, H, z1], [x0, H, z1], [x0, 0, z1]);
-    if (!inSet(x - 1, y)) quad([x0, 0, z1], [x0, H, z1], [x0, H, z0], [x0, 0, z0]);
-    if (!inSet(x + 1, y)) quad([x1, 0, z0], [x1, H, z0], [x1, H, z1], [x1, 0, z1]);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  return g;
+// 🌫️ Малюємо туман шарами «хмар»: кілька прозорих площин від землі до верху стін. Карта туману — текстура
+// (R — нерозвідане, G — розвідане, але зараз не видно, B — висота рельєфу); краї м'які й рвані від шуму,
+// хмари повільно пливуть, а нове відкрите місце проявляється плавно (змішуємо попередню й нову текстуру).
+const VERT = /* glsl */ `
+uniform sampler2D uPrev, uNext;
+uniform float uMix, uElevMax, uY;
+uniform vec2 uSize;
+varying vec2 vUv;
+varying vec3 vW;
+void main() {
+  vec4 w = modelMatrix * vec4(position, 1.0);
+  vec2 uv = (w.xz + uSize * 0.5) / uSize;
+  float e = mix(texture2D(uPrev, uv).b, texture2D(uNext, uv).b, uMix) * uElevMax;
+  w.y += e;
+  vUv = uv; vW = w.xyz;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+const FRAG = /* glsl */ `
+uniform sampler2D uPrev, uNext;
+uniform float uMix, uTime, uT, uSlices, uDm;
+uniform vec2 uSize;
+varying vec2 vUv;
+varying vec3 vW;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
 }
+float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.03 + 17.1; a *= 0.5; } return v; }
+vec2 fogAt(vec2 uv) {
+  vec2 a = mix(texture2D(uPrev, uv).rg, texture2D(uNext, uv).rg, uMix);
+  return a;
+}
+void main() {
+  vec2 p = vW.xz;
+  float t = uTime;
+  // Два шари шуму пливуть у різні боки — клуби диму
+  float n1 = fbm(p * 0.33 + vec2(t * 0.045, t * 0.03) + uT * 3.1);
+  float n2 = fbm(p * 0.7 - vec2(t * 0.06, -t * 0.025) + uT * 7.3);
+  float n = n1 * 0.65 + n2 * 0.35;
+  // Рвані краї: зсуваємо місце вибірки шумом (~пів клітинки)
+  vec2 warp = (vec2(n1, n2) - 0.5) * 1.4 / uSize;
+  vec2 f = fogAt(vUv + warp);
+  // Ще трохи розмиваємо, щоб межа була м'якою
+  vec2 px = 0.6 / uSize;
+  f = f * 0.5 + 0.125 * (fogAt(vUv + warp + vec2(px.x, 0.0)) + fogAt(vUv + warp - vec2(px.x, 0.0)) + fogAt(vUv + warp + vec2(0.0, px.y)) + fogAt(vUv + warp - vec2(0.0, px.y)));
+  float u = f.r, d = f.g;
+  float edge = clamp(u * 2.0, 0.0, 1.0) * (1.0 - smoothstep(0.45, 0.95, u)); // смуга вздовж краю туману
+  float core = smoothstep(0.0, 0.5, u + (n - 0.5) * 0.35);
+  bool bottom = uT < 0.01, top = uT > 0.99;
+  float aU, aD;
+  vec3 col;
+  if (uDm > 0.5) {
+    // Майстер бачить крізь туман: синювата пелена, що пливе
+    aU = core * (1.0 - pow(1.0 - 0.45, 1.0 / uSlices)) * (0.35 + 1.3 * smoothstep(0.3, 0.8, n));
+    aD = d * (1.0 - pow(1.0 - 0.18, 1.0 / uSlices)) * (0.6 + 0.8 * n);
+    col = mix(vec3(0.1, 0.13, 0.26), vec3(0.5, 0.56, 0.78), smoothstep(0.3, 0.85, n) * (0.4 + 0.6 * uT));
+  } else {
+    // Гравцям — непроглядна темрява з клубами; низ і верх суцільні, середні шари — об'єм біля краю
+    aU = (bottom || top) ? core : core * (0.25 + 0.75 * smoothstep(0.25, 0.75, n));
+    aD = d * (1.0 - pow(1.0 - 0.55, 1.0 / uSlices)) * (0.75 + 0.5 * n);
+    col = mix(vec3(0.03, 0.035, 0.055), vec3(0.17, 0.18, 0.24), smoothstep(0.35, 0.85, n) * (0.35 + 0.65 * uT));
+  }
+  col += vec3(0.35, 0.5, 0.8) * edge * 0.22 * (0.5 + n);
+  vec3 dimCol = mix(vec3(0.02, 0.025, 0.05), vec3(0.08, 0.1, 0.16), n);
+  float a = aU + aD * (1.0 - aU);
+  if (a < 0.004) discard;
+  vec3 c = (col * aU + dimCol * aD * (1.0 - aU)) / max(a, 1e-4);
+  gl_FragColor = vec4(c, clamp(a, 0.0, 1.0));
+}`;
 
 export class FogLayer {
-  constructor(scene) {
+  constructor(scene, { slices = 7 } = {}) {
     this.group = new THREE.Group();
     this.group.renderOrder = 5;
     scene.add(this.group);
-    // Нерозвідане: для гравців — суцільна темрява, для майстра — напівпрозора синя завіса
-    this.darkMat = new THREE.MeshBasicMaterial({ color: 0x07080d, side: THREE.DoubleSide });
-    this.dmMat = new THREE.MeshBasicMaterial({ color: 0x1a2a55, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide });
-    // Розвідане, але зараз не видно: притемнення
-    this.dimMat = new THREE.MeshBasicMaterial({ color: 0x05060a, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
-    this.dmDimMat = new THREE.MeshBasicMaterial({ color: 0x0a1230, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
+    this.slices = slices;
+    this.time = 0;
+    this.mix = 1;
+    this.key = '';
   }
 
   clear() {
-    for (const o of this.group.children) o.geometry.dispose();
+    for (const o of this.group.children) { o.geometry.dispose(); o.material.dispose(); }
     this.group.clear();
+    this.key = '';
   }
 
-  hide() { this.clear(); }
+  hide() { this.clear(); this.prev?.dispose(); this.next?.dispose(); this.prev = this.next = null; }
+
+  // Щокадру: хмари пливуть, нове плавно проявляється
+  tick(dt) {
+    if (!this.group.children.length) return;
+    this.time += dt;
+    if (this.mix < 1) this.mix = Math.min(1, this.mix + dt / 0.45);
+    for (const m of this.group.children) { m.material.uniforms.uTime.value = this.time; m.material.uniforms.uMix.value = this.mix; }
+  }
 
   // explored — рядок '0'/'1', vis — Uint8Array, dm — показ для майстра, height — висота завіси
   update(map, explored, vis, { dm, height, elev = null }) {
-    this.clear();
     const { width: w, height: h } = map;
-    const ok = (x, y) => x >= 0 && y >= 0 && x < w && y < h;
-    const unexplored = (x, y) => ok(x, y) && explored[y * w + x] !== '1' && !vis[y * w + x];
-    const dim = (x, y) => ok(x, y) && explored[y * w + x] === '1' && !vis[y * w + x];
-    const H = height;
-    const dark = new THREE.Mesh(volumeGeometry(w, h, unexplored, H, elev), dm ? this.dmMat : this.darkMat);
-    const dimm = new THREE.Mesh(volumeGeometry(w, h, dim, H * 0.98, elev), dm ? this.dmDimMat : this.dimMat);
-    dark.renderOrder = 5;
-    dimm.renderOrder = 6;
-    this.group.add(dark, dimm);
+    let eMax = 0;
+    if (elev) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) eMax = Math.max(eMax, elev(x, y));
+    const key = `${w}x${h}|${dm ? 1 : 0}|${height.toFixed(2)}|${eMax.toFixed(2)}`;
+    const fresh = key !== this.key || !this.next;
+    if (fresh) {
+      this.clear();
+      this.prev?.dispose(); this.next?.dispose();
+      const mk = () => { const t = new THREE.DataTexture(new Uint8Array(w * h * 4), w, h, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; };
+      this.prev = mk(); this.next = mk();
+    } else this.prev.image.data.set(this.next.image.data);
+    const D = this.next.image.data;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x, k = i * 4, seen = explored[i] === '1';
+      D[k] = !seen && !vis[i] ? 255 : 0;
+      D[k + 1] = seen && !vis[i] ? 255 : 0;
+      D[k + 2] = eMax > 0 ? Math.round((elev(x, y) / eMax) * 255) : 0;
+      D[k + 3] = 255;
+    }
+    if (fresh) this.prev.image.data.set(D);
+    this.prev.needsUpdate = this.next.needsUpdate = true;
+    this.mix = fresh ? 1 : 0;
+    if (!fresh) return;
+    this.key = key;
+    const seg = eMax > 0 ? [w, h] : [1, 1];
+    const geo = new THREE.PlaneGeometry(w, h, seg[0], seg[1]);
+    geo.rotateX(-Math.PI / 2);
+    const N = this.slices;
+    for (let k = 0; k < N; k++) {
+      const t = k / (N - 1);
+      const mat = new THREE.ShaderMaterial({
+        vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+        uniforms: {
+          uPrev: { value: this.prev }, uNext: { value: this.next }, uMix: { value: 1 }, uTime: { value: this.time },
+          uT: { value: t }, uSlices: { value: N }, uDm: { value: dm ? 1 : 0 }, uSize: { value: new THREE.Vector2(w, h) },
+          uElevMax: { value: eMax }, uY: { value: 0 },
+        },
+      });
+      const m = new THREE.Mesh(k ? geo.clone() : geo, mat);
+      m.position.y = 0.02 + t * (height - 0.02);
+      m.renderOrder = 5 + k;
+      m.frustumCulled = false;
+      this.group.add(m);
+    }
   }
 }

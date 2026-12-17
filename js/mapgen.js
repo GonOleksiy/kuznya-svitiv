@@ -60,6 +60,15 @@ export function propPlacer(grid) {
       }
       return true;
     },
+    // Прибрати предмети, що стоять у прямокутнику (крім keep(p))
+    clear(x0, y0, x1, y1, keep = () => false) {
+      for (let k = props.length - 1; k >= 0; k--) {
+        const p = props[k];
+        if (p.x < x0 || p.y < y0 || p.x > x1 || p.y > y1 || keep(p)) continue;
+        for (let j = p.y; j < p.y + (p.h || 1); j++) for (let i = p.x; i < p.x + (p.w || 1); i++) used.delete(key(i, j));
+        props.splice(k, 1);
+      }
+    },
     add(type, x, y, extra = {}) {
       const w = extra.w || 1, h = extra.h || 1;
       if (!this.free(x, y, w, h)) return false;
@@ -68,6 +77,24 @@ export function propPlacer(grid) {
       return true;
     },
   };
+}
+
+// 🌳 Гай: густа купка дерев довкола (cx, cy) з кущами під ними. ok(x, y) — чи можна садити в клітинку
+export function grove(pp, r, cx, cy, rad, ok, trees = []) {
+  const n = Math.round(rad * rad * 1.3);
+  for (let k = 0; k < n * 4 && n > 0; k++) {
+    const a = r.next() * Math.PI * 2, d = Math.sqrt(r.next()) * rad;
+    const x = Math.round(cx + Math.cos(a) * d), y = Math.round(cy + Math.sin(a) * d * 0.85);
+    if (!ok(x, y) || trees.some((t) => (t.x - x) ** 2 + (t.y - y) ** 2 < 2)) continue;
+    const edge = d > rad * 0.65;
+    if (pp.add('tree', x, y, { v: r.int(0, 3), s: edge ? r.range(1.6, 2.3) : r.range(2.3, 3.2) })) trees.push({ x, y });
+  }
+  for (let k = 0; k < rad * 3; k++) {
+    const a = r.next() * Math.PI * 2, d = r.range(0.5, rad + 1);
+    const x = Math.round(cx + Math.cos(a) * d), y = Math.round(cy + Math.sin(a) * d);
+    if (ok(x, y)) pp.add(r.pick(['bush', 'bush', 'flowers', 'mushroom', 'stump']), x, y);
+  }
+  return trees;
 }
 
 function near(g, x, y, type, rad) {
@@ -822,7 +849,12 @@ function genTavern(w, h, r) {
     }
   }
 
-  // Навколо таверни
+  // Навколо таверни: кілька гаїв і поодинокі дерева
+  const okT = (x, y) => g.get(x, y) === T.GRASS && !near(g, x, y, T.WALL, 1) && !near(g, x, y, T.PATH, 1);
+  for (let k = 0, n = Math.max(1, Math.round((w * h) / 260)); k < n; k++) {
+    const x = r.chance(0.5) ? r.int(1, Math.max(2, bx - 4)) : r.int(Math.min(w - 3, bx + bw + 3), w - 2);
+    grove(pp, r, x, r.int(2, h - 3), r.range(2, 3.4), okT);
+  }
   const want = Math.floor((w * h) / 30);
   let placed = 0;
   for (let i = 0; i < want * 6 && placed < want; i++) {
@@ -871,6 +903,9 @@ function genForest(w, h, r) {
   }
 
   const trees = [];
+  const okTree = (x, y) => g.get(x, y) === T.GRASS && (x - cx) ** 2 + (y - cy) ** 2 > (rad + 1) ** 2 && !near(g, x, y, T.PATH, 1);
+  const groves = Math.max(2, Math.round((w * h) / 160));
+  for (let k = 0; k < groves; k++) grove(pp, r, r.int(1, w - 2), r.int(1, h - 2), r.range(2.2, 4.2), okTree, trees);
   const maxTrees = Math.floor(w * h * 0.16);
   for (let i = 0; i < w * h * 2 && trees.length < maxTrees; i++) {
     const x = r.int(0, w - 1), y = r.int(0, h - 1);

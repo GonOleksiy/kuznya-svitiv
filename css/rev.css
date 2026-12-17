@@ -464,3 +464,8 @@ body.rev-mode .rq.or { background: rgba(80, 150, 210, .16); border-color: rgba(8
 body.rev-mode button.rk-cost.roll { background: rgba(163, 139, 220, .18); }
 body.rev-mode button.rk-cost.roll:hover { background: rgba(163, 139, 220, .35); }
 body.rev-mode .rq-k { background: rgba(0, 0, 0, .35); color: #cdbfed; }
+body.rev-mode .wx-dial { filter: drop-shadow(0 6px 18px rgba(0, 0, 0, .55)); }
+body.rev-mode .wx-seg { background: rgba(38, 35, 67, .95); border: 1px solid rgba(122, 88, 199, .55); }
+body.rev-mode .wx-seg.on { background: #3d7f8c; border-color: #8fd3ff; box-shadow: 0 0 10px #8fd3ff88; }
+body.rev-mode .wx-mid { color: #cdbfed; }
+body.rev-mode #wx-btn.on, body.rev-mode .ti-actions .roof-btn.on, body.rev-mode .ti-actions .light-btn.on { background: rgba(150, 119, 223, .3); border-color: #9677df; }
