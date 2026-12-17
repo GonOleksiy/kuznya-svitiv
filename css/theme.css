@@ -935,3 +935,9 @@ body.travel-on #cam-bar [data-view], body.travel-on #cam-bar [data-rot] { displa
 button.rk-cost.roll { min-height: 0; border: 0; cursor: pointer; background: rgba(232, 196, 120, .18); color: inherit; font-size: 11px; padding: 1px 6px; }
 button.rk-cost.roll:hover { background: rgba(232, 196, 120, .35); }
 .rk-io { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+
+/* 🔄 Реверс: клавіші швидких прийомів, скасування, пошук у книзі */
+.rq { position: relative; padding-right: 18px; }
+.rq-k { position: absolute; top: 2px; right: 3px; font-style: normal; font-size: 10px; line-height: 13px; min-width: 13px; text-align: center; border-radius: 4px; background: rgba(0, 0, 0, .35); color: #f3dfb0; font-weight: 700; opacity: .85; }
+.rv-undo { display: block; width: 100%; margin: 4px 0; padding: 3px 8px; font-size: 12px; opacity: .9; }
+.rk-q { width: 100%; margin: 0 0 6px; padding: 4px 8px; font-size: 13px; box-sizing: border-box; }

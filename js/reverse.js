@@ -224,6 +224,20 @@ export const STATE_PRESETS = [
   { name: 'Захист стихії', desc: 'Стихійний щит поглинає удари.', rounds: 5, thp: 10 },
   { name: 'Медитативний спокій', desc: 'Мана тече рівно й швидко.', rounds: 3, mana: 15 },
   { name: 'Виснаження', desc: 'Тіло ледве слухається.', rounds: null, od: -2, or: -1 },
+  { name: "Невидимість", desc: "Тебе не видно, доки не атакуєш.", rounds: 3 },
+  { name: "Сповільнення", desc: "Рухи важкі, як у воді.", rounds: 3, od: -3, or: -1 },
+  { name: "Страх", desc: "Ноги самі несуть геть від ворога.", rounds: 2, od: -2 },
+  { name: "Збитий з ніг", desc: "Лежиш: щоб підвестися, треба 4 ОД.", rounds: 1, od: -4 },
+  { name: "Схоплений", desc: "Тебе тримають — не зрушиш з місця.", rounds: null },
+  { name: "Святе світло", desc: "Світло гріє й лікує.", rounds: 3, hp: 3, thp: 5 },
+  { name: "Тіньовий покрив", desc: "Тіні ховають тебе: ухилятися легше.", rounds: 3, or: 1 },
+  { name: "Промоклий", desc: "Вода в одязі й чоботях: вогонь не бере, холод пече.", rounds: 5, od: -1 },
+  { name: "Політ", desc: "Ти в повітрі.", rounds: 3 },
+  { name: "Зачарування", desc: "Ворог здається другом.", rounds: 2, or: -2 },
+  { name: "Слабкість", desc: "Руки не тримають зброю як слід.", rounds: 3, od: -2 },
+  { name: "Сильна отрута", desc: "Отрута змії чи павука.", rounds: 5, od: -4, hp: -8 },
+  { name: "Кора на шкірі", desc: "Шкіра тверда, як кора.", rounds: 5, thp: 8 },
+  { name: "Сон", desc: "Спить, доки його не розбудять.", rounds: null, od: -20, or: -5 },
 ];
 
 /* ---------- 🎲 Кидки прийомів: «1к20+СТА», «2к6+СПР» — скорочення характеристик стають модифікаторами ---------- */
@@ -274,6 +288,58 @@ export const SKILL_TPL = [
   { cat: 'ps', name: 'Чуйний сон', desc: 'Прокидаєшся від будь-якого шуму.' },
   { cat: 'ps', name: 'Потік мани', desc: '+2 до відновлення мани за раунд.' },
   { cat: 'ps', name: 'Бойовий досвід', desc: 'Повтор прийому дорожчає лише кожен другий раз.' },
+  { cat: "mv", name: "Подвійний удар", cost: 10, roll: "1к20+СПР", desc: "Два швидкі удари поспіль: кидок атаки за кожен." },
+  { cat: "mv", name: "Підсічка", cost: 6, roll: "1к20+СТА", desc: "Збиває ворога з ніг при провалі його рятівного кидка СПР." },
+  { cat: "mv", name: "Обеззброєння", cost: 6, roll: "1к20+СПР", desc: "Вибиває зброю з рук: при успіху вона падає за 5 фт." },
+  { cat: "mv", name: "Прицільний постріл", cost: 12, roll: "1к20+СПР", desc: "Довге прицілювання: +2 до влучання і +1к6 шкоди." },
+  { cat: "mv", name: "Залп", cost: 12, roll: "1к20+СПР", desc: "Три стріли в різні цілі в межах 10 фт одна від одної." },
+  { cat: "mv", name: "Удар щитом", cost: 4, roll: "1к20+СТА", desc: "Відштовхує ціль на 5 фт; шкода 1к4 + СТА." },
+  { cat: "mv", name: "Кидок ножа", cost: 4, roll: "1к20+СПР", desc: "Метальний ніж на 20/60 фт: шкода 1к4 + СПР." },
+  { cat: "mv", name: "Захоплення", cost: 6, roll: "1к20+СТА", desc: "Хапаєш ціль: вона не рухається, поки не вирветься (СТА чи СПР проти твого кидка)." },
+  { cat: "mv", name: "Шквал ударів", cost: 8, roll: "1к20+СПР", desc: "Три удари кулаками й ногами, кожен 1к6 + СПР." },
+  { cat: "mv", name: "Бойовий клич", cost: 4, desc: "Союзники в радіусі 30 фт отримують +1 ОД на наступний хід." },
+  { cat: "mv", name: "Друге дихання", cost: 4, roll: "1к10+СТА", desc: "Раз на бій перевести подих: лікуєш себе." },
+  { cat: "mv", name: "Лють берсерка", cost: 4, desc: "Впадаєш у лють: додай собі стан «Лють»." },
+  { cat: "mv", name: "Блок", cost: 1, type: "or", roll: "1к6+СТА", desc: "Реакцією підставляєш щит чи зброю: шкода менша на кидок." },
+  { cat: "mv", name: "Укус", cost: 8, roll: "1к20+СТА", desc: "Ікла рвуть: шкода 1к8 + СТА." },
+  { cat: "mv", name: "Пазурі", cost: 4, roll: "1к20+СПР", desc: "Два швидкі удари пазурами по 1к4." },
+  { cat: "mv", name: "Виття", cost: 4, desc: "Вороги в 30 фт: рятівний кидок МДР або −2 ОД наступного ходу." },
+  { cat: "sp", name: "☀️ Промінь світла", cost: 8, mana: 15, roll: "1к20+МДР", desc: "Промінь на 60 фт: 2к8 шкоди світлом; нежить отримує вдвічі більше." },
+  { cat: "sp", name: "☀️ Сліпучий спалах", cost: 8, mana: 25, desc: "Спалах у радіусі 15 фт: рятівний кидок СТА або «Сліпота» на 2 раунди." },
+  { cat: "sp", name: "☀️ Священний щит", cost: 1, type: "or", mana: 15, desc: "Реакцією: союзник поруч отримує 10 тимчасових хітів." },
+  { cat: "sp", name: "☀️ Відновлення", cost: 8, mana: 35, roll: "4к8+МДР", desc: "Сильне лікування й зняття отрути з одного союзника." },
+  { cat: "sp", name: "🌑 Тіньовий крок", cost: 4, mana: 15, desc: "З тіні в тінь: переносишся на 30 фт." },
+  { cat: "sp", name: "🌑 Хватка тіні", cost: 8, mana: 20, roll: "1к20+ІНТ", desc: "Тінь цілі тримає її: −4 ОД наступного ходу." },
+  { cat: "sp", name: "🌑 Морок", cost: 8, mana: 30, desc: "Хмара темряви радіусом 15 фт на 3 раунди: усередині нічого не видно." },
+  { cat: "sp", name: "🌑 Висмоктування життя", cost: 8, mana: 30, roll: "3к6", desc: "Забираєш життя цілі й лікуєшся на половину шкоди." },
+  { cat: "sp", name: "🌿 Лози", cost: 8, mana: 20, roll: "1к20+МДР", desc: "Лози обплітають ціль у 60 фт: вона не рухається до кінця свого ходу." },
+  { cat: "sp", name: "🌿 Колючий вал", cost: 12, mana: 40, roll: "3к8", desc: "Стіна терну завдовжки 30 фт; хто крізь неї йде — дереться." },
+  { cat: "sp", name: "🌿 Цілющі трави", cost: 8, mana: 15, roll: "1к8+МДР", desc: "Трави затягують рани; ще 2 раунди по 2 хіти." },
+  { cat: "sp", name: "🌿 Шкіра кори", cost: 4, mana: 20, desc: "Шкіра твердне як кора: стан «Кора на шкірі»." },
+  { cat: "sp", name: "🎶 Звукова хвиля", cost: 8, mana: 20, roll: "2к8", desc: "Гуркіт у кубі 15 фт відкидає всіх на 10 фт." },
+  { cat: "sp", name: "🎶 Пісня відваги", cost: 4, mana: 15, desc: "Союзники, що чують, отримують стан «Натхнення»." },
+  { cat: "sp", name: "🎶 Колискова", cost: 8, mana: 25, desc: "Ціль у 30 фт: рятівний кидок МДР або стан «Сон»." },
+  { cat: "sp", name: "🎶 Дисонанс", cost: 1, type: "or", mana: 10, roll: "1к6", desc: "Реакцією: різкий звук збиває атаку ворога, −2 до його кидка." },
+  { cat: "sp", name: "💧 Туман", cost: 4, mana: 15, desc: "Густий туман радіусом 20 фт на 3 раунди." },
+  { cat: "sp", name: "🪨 Кам’яні шипи", cost: 8, mana: 25, roll: "3к6", desc: "Шипи з землі в квадраті 15 фт; хто стоїть — поранений і сповільнений." },
+  { cat: "sp", name: "🌪️ Політ", cost: 8, mana: 30, desc: "Вітер тримає тебе: стан «Політ» на 3 раунди." },
+  { cat: "sp", name: "🔥 Вогняний кулак", cost: 4, mana: 10, roll: "1к20+СТА", desc: "Удар палаючим кулаком: 1к8 + 1к6 вогнем." },
+  { cat: "ab", name: "Скрадливість", roll: "1к20+СПР", desc: "Пройти непомітно." },
+  { cat: "ab", name: "Атлетика", roll: "1к20+СТА", desc: "Лізти, плисти, стрибати, штовхати." },
+  { cat: "ab", name: "Уважність", roll: "1к20+МДР", desc: "Помітити пастку, засідку чи схованку." },
+  { cat: "ab", name: "Знання магії", roll: "1к20+ІНТ", desc: "Розпізнати закляття, руну чи магічну річ." },
+  { cat: "ab", name: "Ковальство", roll: "1к20+СТА", desc: "Полагодити зброю й броню, викувати просте." },
+  { cat: "ab", name: "Алхімія", roll: "1к20+ІНТ", desc: "Зварити зілля з трав і реагентів." },
+  { cat: "ab", name: "Куховарство", roll: "1к20+МДР", desc: "Приготувати їжу, що довше не псується." },
+  { cat: "ab", name: "Торгівля", roll: "1к20+МДР", desc: "Збити ціну або продати дорожче." },
+  { cat: "ab", name: "Верхова їзда", roll: "1к20+СПР", desc: "Втриматися в сідлі й керувати конем у бою." },
+  { cat: "ab", name: "Залякування", roll: "1к20+СТА", desc: "Змусити ворога відступити словом і поглядом." },
+  { cat: "ps", name: "Нічний зір", desc: "Бачиш у темряві на 60 фт." },
+  { cat: "ps", name: "Міцне здоров’я", desc: "+2 хіти за кожне тренування." },
+  { cat: "ps", name: "Швидкі ноги", desc: "+10 фт швидкості." },
+  { cat: "ps", name: "Пильність", desc: "Тебе не застати зненацька; +2 до ініціативи." },
+  { cat: "ps", name: "Стихійна стійкість", desc: "Шкода від своєї стихії вдвічі менша." },
+  { cat: "ps", name: "Звірина подоба", desc: "Можеш обернутися на звіра, якого бачив (за погодженням із ДМ)." },
 ];
 // 🧰 Готові набори прийомів (додаються ті, яких ще немає в книзі)
 export const SKILL_KITS = [
@@ -285,6 +351,14 @@ export const SKILL_KITS = [
   { name: '🌪️ Маг повітря', skills: ['🌪️ Поштовх вітру', '🌪️ Вихор', '🌪️ Крок вітру', 'Ухилення', 'Медитація'] },
   { name: '🔥 Маг вогню', skills: ['🔥 Вогняний спалах', 'Вогняна куля', '🔥 Стіна вогню', '🔥 Вогняний щит', 'Медитація'] },
   { name: '✨ Цілитель', skills: ['Лікування ран', 'Щит мани', 'Знахарство', 'Медитація', 'Потік мани'] },
+  { name: "🛡️ Паладин", skills: ["Удар зброєю", "Удар щитом", "Блок", "☀️ Промінь світла", "☀️ Священний щит", "Лікування ран"] },
+  { name: "👊 Монах", skills: ["Шквал ударів", "Підсічка", "Ухилення", "Ривок", "Медитація", "Швидкі ноги"] },
+  { name: "🎶 Бард", skills: ["🎶 Звукова хвиля", "🎶 Пісня відваги", "🎶 Колискова", "🎶 Дисонанс", "Переконання", "Торгівля"] },
+  { name: "☀️ Жрець світла", skills: ["☀️ Промінь світла", "☀️ Сліпучий спалах", "☀️ Відновлення", "Лікування ран", "☀️ Священний щит"] },
+  { name: "🌑 Тіньовик", skills: ["🌑 Тіньовий крок", "🌑 Хватка тіні", "🌑 Морок", "🌑 Висмоктування життя", "Скрадливість", "Нічний зір"] },
+  { name: "🌿 Друїд", skills: ["🌿 Лози", "🌿 Колючий вал", "🌿 Цілющі трави", "🌿 Шкіра кори", "Слідопитство", "Звірина подоба"] },
+  { name: "🪓 Берсерк", skills: ["Силовий удар", "Лють берсерка", "Бойовий клич", "Друге дихання", "Залякування", "Міцне здоров’я"] },
+  { name: "🐺 Звір", skills: ["Укус", "Пазурі", "Виття", "Ривок", "Нічний зір", "Уважність"] },
 ];
 export const ITEM_TPL = [
   { cls: 'food', name: 'Хліб', kg: 0.5, qty: 3, spoil: 3, desc: 'Свіжий хліб на дорогу.' },
@@ -300,15 +374,40 @@ export const ITEM_TPL = [
   { cls: 'magic', name: 'Кристал мани', kg: 0.2, drain: -1, desc: 'Поки активний — +1 мани щораунду.' },
   { cls: 'magic', name: 'Амулет поспіху', kg: 0.1, b_od: 2, drain: 2, desc: '+2 ОД, але тягне 2 мани щораунду.' },
   { cls: 'magic', name: 'Кільце захисту', kg: 0, b_ac: 1, desc: '+1 до КЗ, поки надіте.' },
+  { cls: "potion", name: "Велике зілля лікування", kg: 0.4, heal: "4к4+4", desc: "Відновлює більше хітів." },
+  { cls: "potion", name: "Еліксир поспіху", kg: 0.3, state: "Прискорення", desc: "Випий — і світ сповільнюється (стан «Прискорення»)." },
+  { cls: "potion", name: "Протиотрута", kg: 0.2, cure: "Отруєння, Сильна отрута", qty: 2, desc: "Знімає отруєння." },
+  { cls: "potion", name: "Зілля кам’яної шкіри", kg: 0.3, state: "Кам'яна шкіра", desc: "Шкіра на час твердне, як камінь." },
+  { cls: "tool", name: "Бинти", kg: 0.1, heal: "1к4", cure: "Кровотеча", max: 5, desc: "Перев’язка: трохи хітів, зупиняє кровотечу." },
+  { cls: "food", name: "Цілющі трави", kg: 0.1, heal: "1к6", qty: 3, spoil: 5, desc: "Свіжі трави: жуй, щоб полегшало." },
+  { cls: "food", name: "Фляга води", kg: 1, desc: "Вода на день дороги." },
+  { cls: "food", name: "Сир", kg: 0.5, qty: 2, spoil: 10, desc: "Твердий сир, тримається довго." },
+  { cls: "food", name: "Яблука", kg: 0.2, qty: 5, spoil: 7, desc: "Хрусткі яблука." },
+  { cls: "armor", name: "Кольчуга", kg: 20, b_ac: 3, desc: "Середня броня (активуй ⚡)." },
+  { cls: "armor", name: "Латна броня", kg: 30, b_ac: 5, desc: "Важка броня (активуй ⚡)." },
+  { cls: "weapon", name: "Кинджал", kg: 0.5, qty: 2, desc: "Шкода 1к4 колюча, можна метнути." },
+  { cls: "weapon", name: "Бойова сокира", kg: 2, desc: "Шкода 1к8 рубальна." },
+  { cls: "weapon", name: "Спис", kg: 1.5, desc: "Шкода 1к6 колюча, можна метнути на 20 фт." },
+  { cls: "weapon", name: "Арбалет", kg: 2.5, desc: "Шкода 1к10 колюча, дальність 100 фт." },
+  { cls: "magic", name: "Сувій вогняної кулі", kg: 0.1, max: 1, desc: "Прочитай — і вогняна куля вилітає без мани (кинь 8к6)." },
+  { cls: "magic", name: "Рунний камінь", kg: 0.3, b_regen: 2, desc: "Поки активний — +2 до відновлення мани." },
+  { cls: "magic", name: "Чоботи швидкості", kg: 1, b_od: 2, drain: 1, desc: "+2 ОД, тягнуть 1 мани щораунду." },
+  { cls: "magic", name: "Плащ тіней", kg: 1, b_or: 1, desc: "+1 ОР: легше ухилятися." },
+  { cls: "magic", name: "Намисто мани", kg: 0.1, b_mana: 40, desc: "+40 до найбільшої мани." },
+  { cls: "tool", name: "Намет", kg: 9, desc: "Намет на двох." },
+  { cls: "tool", name: "Набір злодія", kg: 0.5, desc: "Відмички й щупи для замків." },
+  { cls: "tool", name: "Ліхтар", kg: 1, desc: "Світло 30 фт, олії на 6 годин." },
 ];
 
 /* ---------- ⚡ Швидкі прийоми в картці фігурки ---------- */
+// Прийоми для швидких кнопок і клавіш 1–9
+export const revQuickList = (t) => (t.rv?.skills || []).filter((s) => inFight(s.cat) && !(s.prog && !s.learned && !isUses(s.prog))).slice(0, 9);
 export function revQuickHtml(t) {
-  const list = (t.rv?.skills || []).filter((s) => inFight(s.cat) && !(s.prog && !s.learned && !isUses(s.prog))).slice(0, 8);
+  const list = revQuickList(t);
   if (!list.length) return '';
-  return `<div class="rq-row">${list.map((s) => {
+  return `<div class="rq-row">${list.map((s, qi) => {
     const c = skillCost(s), have = c.type === 'or' ? n(t.or) : n(t.od), poor = have < c.pts || n(t.mana) < c.mana;
-    return `<button class="rq ${poor ? 'poor' : ''} ${c.type}" data-rq="${s.id}" title="${esc(c.desc || c.name)}${c.roll ? ` · 🎲 ${esc(c.roll)}` : ''}">${esc(c.name)}<small>${c.pts}${c.type === 'or' ? 'ОР' : 'ОД'}${c.mana ? ` · ${c.mana}` : ''}${c.roll ? ' 🎲' : ''}</small></button>`;
+    return `<button class="rq ${poor ? 'poor' : ''} ${c.type}" data-rq="${s.id}" title="${esc(c.desc || c.name)}${c.roll ? ` · 🎲 ${esc(c.roll)}` : ''} · клавіша ${qi + 1}"><i class="rq-k">${qi + 1}</i>${esc(c.name)}<small>${c.pts}${c.type === 'or' ? 'ОР' : 'ОД'}${c.mana ? ` · ${c.mana}` : ''}${c.roll ? ' 🎲' : ''}</small></button>`;
   }).join('')}</div>`;
 }
 
@@ -339,7 +438,7 @@ export function sanitizeRv(v) {
       id: str(i.id, 12) || rid(), name: str(i.name, 60) || 'Предмет', desc: str(i.desc, 300), active: !!i.active,
       cls: ITEM_CLS[i.cls] ? i.cls : 'misc', kg: num(i.kg, 0, 9999), qty: num(i.qty, 0, 9999) || 1,
       spoil: i.spoil == null ? null : num(i.spoil, 0, 9999), spoiled: !!i.spoiled,
-      drain: r1(num(i.drain, -100, 100)), restore: num(i.restore, 0, 9999), heal: str(i.heal, 24), charges: i.max ? num(i.charges, 0, 999) : null, max: i.max ? num(i.max, 1, 999) : null,
+      drain: r1(num(i.drain, -100, 100)), restore: num(i.restore, 0, 9999), heal: str(i.heal, 24), charges: i.max ? num(i.charges, 0, 999) : null, state: str(i.state, 60), cure: str(i.cure, 120), max: i.max ? num(i.max, 1, 999) : null,
       b_od: num(i.b_od, -20, 20), b_or: num(i.b_or, -10, 10), b_mana: num(i.b_mana, -500, 500), b_regen: num(i.b_regen, -50, 50), b_ac: num(i.b_ac, -10, 20),
     })),
   };
@@ -386,19 +485,21 @@ function skillRow(s, owner, cat) {
     <span class="rk-name" data-tip="${esc(skillTip(s))}">${esc(c.name)}</span>${vers}
     ${c.fight ? `<span class="rk-cost ${c.type}">${c.pts}${c.type === 'or' ? 'ОР' : 'ОД'}${c.extra ? '↑' : ''}</span>${c.mana ? `<span class="rk-cost mana">${c.mana}</span>` : ''}` : ''}${c.roll ? `<button class="rk-cost roll" data-rk="roll" title="Кинути ${esc(c.roll)}">🎲 ${esc(c.roll)}</button>` : ''}
     ${L ? pbar(L.prog) : ''}
-    ${owner ? `<span class="rk-tools"><button data-rk="mvup" title="Вище">▲</button><button data-rk="mvdn" title="Нижче">▼</button>${L ? `<button data-rk="prog1" title="Прогрес +1 (${esc(L.name)})">+1</button>` : ''}<button data-rk="edit" title="Змінити">✏️</button><button data-rk="up" title="Додати покращену версію">⬆</button><button data-rk="del" title="Видалити">✖</button></span>
+    ${owner ? `<span class="rk-tools"><button data-rk="mvup" title="Вище">▲</button><button data-rk="mvdn" title="Нижче">▼</button>${L ? `<button data-rk="prog1" title="Прогрес +1 (${esc(L.name)})">+1</button>` : ''}<button data-rk="edit" title="Змінити">✏️</button><button data-rk="up" title="Додати покращену версію">⬆</button><button data-rk="dup" title="Копія">⧉</button><button data-rk="del" title="Видалити">✖</button></span>
       ${c.fight ? `<button class="primary rk-use" data-rk="use" title="Застосувати">▶</button>` : ''}` : ''}
   </div>`;
 }
 
 // Вміст панелі «Книга» для фігурки. view: 'skills' | 'stats' | 'states' | 'items'; edit: {kind, id, parent} — відкрита форма
-export function rvPanelHtml(t, view, edit, owner) {
+export function rvPanelHtml(t, view, edit, owner, q = '') {
   const rv = rvOf(t), m = revEnsure(t);
   const tabs = [['skills', '📖 Книга'], ['stats', '🧍 Характеристики'], ['states', '⏳ Стани'], ['items', '🎒 Предмети']];
   let body = '';
   if (view === 'skills') {
-    body = `<div class="rk-quad">${Object.entries(CATS).map(([cat, title]) => {
-      const list = rv.skills.filter((s) => s.cat === cat);
+    const ql = String(q || '').trim().toLowerCase();
+    const hit = (s) => !ql || [s.name, ...(s.ups || []).map((u) => u.name)].some((x) => String(x).toLowerCase().includes(ql));
+    body = `${rv.skills.length > 6 ? `<input class="rk-q" type="search" placeholder="🔎 Пошук у книзі" value="${esc(q)}">` : ''}<div class="rk-quad">${Object.entries(CATS).map(([cat, title]) => {
+      const list = rv.skills.filter((s) => s.cat === cat && hit(s));
       return `<div class="rk-cat" data-cat="${cat}"><div class="rk-cat-h">${title}${owner ? `<button data-rk="new" data-cat="${cat}" title="Додати">＋</button>` : ''}</div>
         ${list.map((s) => skillRow(s, owner, cat)).join('') || '<p class="note">Порожньо</p>'}</div>`;
     }).join('')}</div>
@@ -424,8 +525,9 @@ export function rvPanelHtml(t, view, edit, owner) {
   } else if (view === 'states') {
     body = `${rv.states.map((s) => `<div class="rk-card ${s.active ? '' : 'off'}" data-id="${s.id}"><div class="rk-top"><b>${esc(s.name)}</b>
         <span class="rk-cost">${s.rounds == null ? '∞' : `${s.rounds} р.`}</span>${['od', 'or', 'hp', 'mana'].filter((k) => n(s[k])).map((k) => `<span class="rk-cost ${n(s[k]) < 0 ? 'neg' : 'pos'}">${pm(s[k])} ${{ od: 'ОД', or: 'ОР', hp: 'HP', mana: 'мани' }[k]}</span>`).join('')}${n(s.thp) ? `<span class="rk-cost pos">🛡 ${n(s.thp)} тимч. HP</span>` : ''}
-        ${owner ? `<span class="rk-tools"><button data-rk="stog" title="${s.active ? 'Вимкнути' : 'Увімкнути знову'}">${s.active ? '⏸' : '▶'}</button><button data-rk="edit" title="Змінити">✏️</button><button data-rk="del" title="Видалити">✖</button></span>` : ''}</div>
+        ${owner ? `<span class="rk-tools"><button data-rk="stog" title="${s.active ? 'Вимкнути' : 'Увімкнути знову'}">${s.active ? '⏸' : '▶'}</button><button data-rk="edit" title="Змінити">✏️</button><button data-rk="dup" title="Копія">⧉</button><button data-rk="del" title="Видалити">✖</button></span>` : ''}</div>
         ${s.desc ? `<div class="rk-desc">${esc(s.desc)}</div>` : ''}</div>`).join('') || '<p class="note">Станів немає.</p>'}
+      ${owner && rv.states.length ? `<div class="rk-presets"><button data-rk="sclean" title="Видалити стани, що вже минули чи вимкнені">🧹 Прибрати неактивні</button><button data-rk="soff" title="Вимкнути всі стани">⏹ Зняти всі</button></div>` : ''}
       ${owner ? `<div class="rk-presets"><small>Швидко додати:</small>${STATE_PRESETS.map((p, i) => `<button data-rk="preset" data-i="${i}" title="${esc(p.desc)}">${esc(p.name)}</button>`).join('')}</div>` : ''}
       <p class="note">Стан діє на початку ходу персонажа: змінює ОД, ОР, хіти й ману, потім лічильник раундів зменшується. Тимчасові хіти даються одразу й першими беруть шкоду.</p>`;
   } else {
@@ -436,8 +538,8 @@ export function rvPanelHtml(t, view, edit, owner) {
         ${n(i.kg) ? `<span class="rk-cost">${r1(n(i.kg) * Math.max(1, n(i.qty)))} кг</span>` : ''}
         ${i.cls === 'food' && i.spoil != null ? `<span class="rk-cost ${i.spoiled ? 'neg' : n(i.spoil) <= 1 ? 'neg' : ''}">${i.spoiled ? 'зіпсоване' : `свіже ще ${n(i.spoil)} дн.`}</span>` : ''}
         ${i.drain ? `<span class="rk-cost mana">${i.drain > 0 ? `−${i.drain}` : `+${-i.drain}`}/р.</span>` : ''}${i.restore ? `<span class="rk-cost pos">+${i.restore} мани</span>` : ''}${i.heal ? `<span class="rk-cost pos">❤️ ${esc(i.heal)}</span>` : ''}
-        ${i.max ? `<span class="rk-cost">${i.charges}/${i.max} зар.</span>` : ''}${['od', 'or', 'mana', 'regen', 'ac'].filter((k) => n(i[`b_${k}`])).map((k) => `<span class="rk-cost pos">${pm(i[`b_${k}`])} ${{ od: 'ОД', or: 'ОР', mana: 'мана', regen: 'відн.', ac: 'КЗ' }[k]}</span>`).join('')}
-        ${owner ? `<span class="rk-tools">${i.drain || ['od', 'or', 'mana', 'regen', 'ac'].some((k) => n(i[`b_${k}`])) ? `<button data-rk="itog" title="${i.active ? 'Вимкнути / зняти' : 'Активувати / надіти'}">${i.active ? '⏸' : '⚡'}</button>` : ''}${i.restore || i.heal || i.max || i.cls === 'food' || i.cls === 'potion' ? `<button class="primary" data-rk="iuse" title="Використати (заряд / з'їсти / випити)">▶</button>` : ''}<button data-rk="edit" title="Змінити">✏️</button><button data-rk="del" title="Видалити">✖</button></span>` : ''}</div>
+        ${i.max ? `<span class="rk-cost">${i.charges}/${i.max} зар.</span>` : ''}${i.state ? `<span class="rk-cost pos">⏳ ${esc(i.state)}</span>` : ''}${i.cure ? `<span class="rk-cost pos">➕ ${esc(i.cure)}</span>` : ''}${['od', 'or', 'mana', 'regen', 'ac'].filter((k) => n(i[`b_${k}`])).map((k) => `<span class="rk-cost pos">${pm(i[`b_${k}`])} ${{ od: 'ОД', or: 'ОР', mana: 'мана', regen: 'відн.', ac: 'КЗ' }[k]}</span>`).join('')}
+        ${owner ? `<span class="rk-tools">${i.drain || ['od', 'or', 'mana', 'regen', 'ac'].some((k) => n(i[`b_${k}`])) ? `<button data-rk="itog" title="${i.active ? 'Вимкнути / зняти' : 'Активувати / надіти'}">${i.active ? '⏸' : '⚡'}</button>` : ''}<button data-rk="qm" title="Кількість −1">−</button><button data-rk="qp" title="Кількість +1">＋</button>${i.restore || i.heal || i.max || i.state || i.cure || i.cls === 'food' || i.cls === 'potion' ? `<button class="primary" data-rk="iuse" title="Використати (заряд / з'їсти / випити)">▶</button>` : ''}<button data-rk="edit" title="Змінити">✏️</button><button data-rk="dup" title="Копія">⧉</button><button data-rk="del" title="Видалити">✖</button></span>` : ''}</div>
         ${i.desc ? `<div class="rk-desc">${esc(i.desc)}</div>` : ''}</div>`).join('') || '<p class="note">Предметів немає.</p>'}`;
   }
   const addBtn = view === 'stats' || view === 'skills' ? '' : `<button data-rk="new" class="rk-add">➕ ${{ states: 'Новий стан', items: 'Новий предмет' }[view]}</button>`;
@@ -494,6 +596,8 @@ function formHtml(t, view, edit) {
       ${f('b_ac', 'КЗ ± (броня, щит)', x.b_ac || 0)}
       ${f('drain', 'Мана за раунд, коли активний (− дає)', x.drain || 0, 'number', 'step="0.5"')}${f('restore', 'Відновлює мани (зілля)', x.restore || 0, 'number', 'min="0"')}${f('heal', 'Лікує хіти (напр. 2к4+2)', x.heal || '', 'text', 'maxlength="24" placeholder="—"')}
       ${f('max', 'Зарядів (0 — без)', x.max || 0, 'number', 'min="0"')}
+      ${f('state', 'Дає стан при використанні', x.state || '', 'text', 'maxlength="60" list="rk-states" placeholder="—"')}${f('cure', 'Знімає стани (через кому)', x.cure || '', 'text', 'maxlength="120" placeholder="—"')}
+      <datalist id="rk-states">${STATE_PRESETS.map((p) => `<option value="${esc(p.name)}">`).join('')}</datalist>
       ${f('b_od', 'ОД ±', x.b_od || 0)}${f('b_or', 'ОР ±', x.b_or || 0)}${f('b_mana', 'Макс. мана ±', x.b_mana || 0)}${f('b_regen', 'Відновлення ±', x.b_regen || 0)}
       ${area('desc', 'Опис', x.desc)}`;
   }
@@ -532,6 +636,7 @@ export function rvSaveForm(t, view, edit, root) {
     const spoil = val('spoil') === '' ? null : Math.max(0, numv('spoil'));
     const data = {
       name, desc: val('desc').trim(), cls, kg: Math.max(0, numv('kg')), qty: Math.max(1, numv('qty') || 1), spoil, drain: r1(numv('drain')), restore: Math.max(0, numv('restore')), heal: val('heal').trim().replace(/[<>]/g, '').slice(0, 24), max: max || null,
+      state: val('state').trim().replace(/[<>]/g, '').slice(0, 60), cure: val('cure').trim().replace(/[<>]/g, '').slice(0, 120),
       b_od: numv('b_od'), b_or: numv('b_or'), b_mana: numv('b_mana'), b_regen: numv('b_regen'), b_ac: numv('b_ac'),
     };
     const old = edit.id && rv.items.find((i) => i.id === edit.id);

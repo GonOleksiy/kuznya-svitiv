@@ -25,7 +25,7 @@ import { randomName } from './names.js';
 import { sideOf, gap, bestAttack, critFormula, canSee, planMove, botPlan, aiPrompt, parsePlan } from './aiplayer.js';
 import { aiLangWord, tr } from './i18n.js';
 import { openGuide } from './guide.js';
-import { RULES, COST, revMax, revEnsure, revStartTurn, revRegen, revRest, spellCost, revBadge, rvOf, rvPanelHtml, rvSaveForm, useSkill, skillCost, sanitizeRv, STATE_PRESETS, rid, STATS, revMods, revInitStats, revAC, revTrain, revPassDays, grantTemp, learning, revRollFormula, SKILL_TPL, ITEM_TPL, revQuickHtml, SKILL_KITS } from './reverse.js';
+import { RULES, COST, revMax, revEnsure, revStartTurn, revRegen, revRest, spellCost, revBadge, rvOf, rvPanelHtml, rvSaveForm, useSkill, skillCost, sanitizeRv, STATE_PRESETS, rid, STATS, revMods, revInitStats, revAC, revTrain, revPassDays, grantTemp, learning, revRollFormula, SKILL_TPL, ITEM_TPL, revQuickHtml, SKILL_KITS, revQuickList } from './reverse.js';
 import { Net, hashStr } from './net.js';
 import { FogLayer, computeVisible, emptyExplored, mergeExplored, setExploredRect } from './fog.js';
 
@@ -2099,6 +2099,7 @@ function renderRev() {
     <div class="rv-head"><b>${esc(t.name)}</b>${t === cur ? ' <small>— його хід</small>' : ''}${revBadge(t)}</div>
     <button class="rv-book" data-rv="book" title="Уміння, прийоми, стани й предмети персонажа">📖 Книга: уміння, стани, предмети${(t.rv?.skills?.length || 0) + (t.rv?.states?.filter((s) => s.active).length || 0) ? ` <small>(${t.rv.skills.length} · ${t.rv.states.filter((s) => s.active).length})</small>` : ''}</button>
     ${mine ? revQuickHtml(t) : ''}
+    ${mine && rvUndo[t.id] ? `<button class="rv-undo" data-rv="undo" title="Повернути ОД, ОР, ману й книгу як до прийому">↶ Скасувати «${esc(rvUndo[t.id].name)}»</button>` : ''}
     ${revVitals(t, m, host, mine)}
     ${host ? `<div class="rv-pen"><span>Ефект на наступний хід:</span><input type="number" class="rv-n" min="1" max="30" value="4">
       <button data-rv="penod" title="Наступного ходу в нього буде менше ОД">−ОД</button><button data-rv="penor" title="Наступного ходу в нього буде менше ОР">−ОР</button>
@@ -2124,6 +2125,15 @@ $('#rev-box').addEventListener('click', (e) => {
   if (!b || !t) return;
   const k = b.dataset.rv, host = net.role !== 'client';
   if (k === 'book') return openRvPanel(t.id);
+  if (k === 'undo') {
+    const u = rvUndo[t.id];
+    if (!u || !(host || canMove(t))) return;
+    delete rvUndo[t.id];
+    Object.assign(t, { od: u.od, or: u.or, mana: u.mana });
+    t.rv = u.rv;
+    commitRv(t, { od: t.od, or: t.or, mana: t.mana, rvLog: `↶ скасовує «${u.name}»` });
+    return renderTokenList();
+  }
   revEnsure(t);
   if (revSpend[k]) {
     const [f, n, what] = revSpend[k];
@@ -2173,11 +2183,13 @@ const rvPanel = document.createElement('div');
 rvPanel.id = 'rv-panel';
 rvPanel.className = 'hidden';
 stage.appendChild(rvPanel);
-let rvp = { id: null, view: 'skills', edit: null };
+let rvp = { id: null, view: 'skills', edit: null, q: '' };
+// ↶ Останнє застосування прийому — щоб скасувати помилковий клік
+const rvUndo = {};
 function openRvPanel(id) {
   const t = getToken(id);
   if (!t) return;
-  rvp = { id, view: rvp.id === id ? rvp.view : 'skills', edit: null };
+  rvp = { id, view: rvp.id === id ? rvp.view : 'skills', edit: null, q: rvp.id === id ? rvp.q : '' };
   selectToken(id);
   renderRvPanel();
 }
@@ -2186,7 +2198,7 @@ function renderRvPanel() {
   if (!t || !isRev()) { rvPanel.classList.add('hidden'); return; }
   // Не перемальовувати під час заповнення форми (інакше зітреться введене)
   if (rvp.edit && rvPanel.contains(document.activeElement) && document.activeElement.matches('input, textarea, select')) return;
-  rvPanel.innerHTML = rvPanelHtml(t, rvp.view, rvp.edit, net.role !== 'client' || canMove(t));
+  rvPanel.innerHTML = rvPanelHtml(t, rvp.view, rvp.edit, net.role !== 'client' || canMove(t), rvp.q);
   rvPanel.classList.remove('hidden');
 }
 // Книга героя з аркуша зберігається і в аркуші — наступного разу він прийде з нею
@@ -2219,8 +2231,10 @@ function rvRoll(t, formula) {
 }
 // ▶ Застосувати прийом: списати ОД/ОР і ману, кинути формулу, записати в журнал
 function rvUse(t, sk) {
+  const snap = { od: t.od, or: t.or, mana: t.mana, rv: structuredClone(t.rv) };
   const r = useSkill(t, sk);
   if (!r.ok) return toast(r.msg, true);
+  rvUndo[t.id] = { ...snap, name: r.cost.name };
   const roll = rvRoll(t, r.cost.roll);
   const text = `застосовує «${r.cost.name}» (${r.msg})${roll ? ` · 🎲 ${roll.text}` : ''}${r.cost.desc ? ` — ${r.cost.desc}` : ''}${r.learned ? ` · 🎓 вивчено «${r.learned}»!` : ''}`;
   if (r.learned) toast(`🎓 ${t.name} опанував «${r.learned}»`);
@@ -2302,6 +2316,27 @@ rvPanel.addEventListener('click', (e) => {
   if (k === 'updel' && sk) { sk.ups = sk.ups.filter((u) => u.id !== upEl.dataset.up); if (sk.upId === upEl.dataset.up) sk.upId = null; return commitRv(t); }
   if (k === 'upact' && sk) { sk.upId = sk.upId === upEl.dataset.up ? null : upEl.dataset.up; return commitRv(t); }
   if (k === 'use' && sk) return rvUse(t, sk);
+  // ⧉ Копія прийому, стану чи предмета — відразу під оригіналом
+  if (k === 'dup') {
+    const list = { skills: rv.skills, states: rv.states, items: rv.items }[rvp.view];
+    const i = list.findIndex((x) => x.id === cid);
+    if (i < 0) return;
+    const c = structuredClone(list[i]);
+    c.id = rid();
+    if (c.ups) c.ups = c.ups.map((u) => ({ ...u, id: rid() })), c.upId = null;
+    list.splice(i + 1, 0, c);
+    return commitRv(t);
+  }
+  // ± Кількість предмета
+  if (k === 'qm' || k === 'qp') {
+    const it = rv.items.find((x) => x.id === cid);
+    if (!it) return;
+    it.qty = Math.max(0, (+it.qty || 1) + (k === 'qp' ? 1 : -1));
+    if (it.qty <= 0) { if (!confirm(`«${it.name}» закінчився. Прибрати з книги?`)) { it.qty = 1; return; } rv.items = rv.items.filter((x) => x !== it); }
+    return commitRv(t);
+  }
+  if (k === 'sclean') { rv.states = rv.states.filter((x) => x.active); return commitRv(t, { rvLog: 'прибирає минулі стани' }); }
+  if (k === 'soff') { rv.states.forEach((x) => { x.active = false; }); return commitRv(t, { rvLog: 'знімає всі стани' }); }
   // 🎲 Кинути формулу прийому без витрат (перевірка, підрахунок шкоди)
   if (k === 'roll' && sk) {
     const c = skillCost(sk), r = rvRoll(t, c.roll);
@@ -2389,11 +2424,26 @@ rvPanel.addEventListener('click', (e) => {
         refreshLabel(t);
       }
     }
+    // ➕ Знімає стани (протиотрута, бинти) і ⏳ дає стан (еліксир)
+    let stTxt = '';
+    if (it.cure) {
+      const names = it.cure.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+      const gone = rv.states.filter((x) => x.active && names.some((nm) => nm === x.name.toLowerCase() || nm === tr(x.name).toLowerCase() || tr(nm) === tr(x.name).toLowerCase()));
+      gone.forEach((x) => { x.active = false; });
+      if (gone.length) stTxt += ` · знято: ${gone.map((x) => x.name).join(', ')}`;
+    }
+    if (it.state) {
+      const p = STATE_PRESETS.find((x) => x.name === it.state || tr(x.name) === it.state);
+      const st = { id: rid(), active: true, od: 0, or: 0, hp: 0, mana: 0, thp: 0, ...(p ? structuredClone(p) : { name: it.state, desc: '', rounds: 3 }) };
+      rv.states.push(st);
+      if (st.thp) grantTemp(t, st.thp);
+      stTxt += ` · стан «${st.name}»`;
+    }
     // Їжа й зілля без зарядів — витрачаються поштучно
     const eat = !it.max && (it.cls === 'food' || it.cls === 'potion');
     if (eat) { it.qty = (it.qty || 1) - 1; if (it.qty <= 0) rv.items = rv.items.filter((x) => x !== it); }
     const verb = it.cls === 'food' ? 'їсть' : it.cls === 'potion' ? "п'є" : 'використовує';
-    return commitRv(t, { mana: t.mana, ...(healTxt ? { hp: t.hp } : {}), rvLog: `${verb} «${it.name}»${healTxt}${it.spoiled ? ' (зіпсоване!)' : ''}${it.restore ? ` (+${Math.round((t.mana - before) * 10) / 10} мани)` : ''}${it.max ? ` · зарядів ${it.charges}/${it.max}` : ''}${eat && it.qty > 0 ? ` · лишилось ${it.qty}` : ''}` });
+    return commitRv(t, { mana: t.mana, ...(healTxt ? { hp: t.hp } : {}), rvLog: `${verb} «${it.name}»${healTxt}${stTxt}${it.spoiled ? ' (зіпсоване!)' : ''}${it.restore ? ` (+${Math.round((t.mana - before) * 10) / 10} мани)` : ''}${it.max ? ` · зарядів ${it.charges}/${it.max}` : ''}${eat && it.qty > 0 ? ` · лишилось ${it.qty}` : ''}` });
   }
 });
 // Переставити вміння: before=false — поставити перед target, true — після
@@ -2414,6 +2464,7 @@ rvPanel.addEventListener('change', (e) => {
     if (rvp.view === 'items') {
       set('cls', p.cls); set('kg', p.kg || 0); set('qty', p.qty || 1); set('spoil', p.spoil ?? '');
       for (const k of ['b_ac', 'drain', 'restore', 'max', 'b_od', 'b_or', 'b_mana', 'b_regen']) set(k, p[k] || 0);
+      set('state', p.state || ''); set('cure', p.cure || '');
     } else {
       set('cat', p.cat); set('cost', p.cost || 0); set('type', p.type || 'od'); set('mana', p.mana || '');
       rvPanel.querySelector('.rk-fight')?.classList.toggle('hidden', !['mv', 'sp'].includes(p.cat));
@@ -2472,6 +2523,14 @@ rvPanel.addEventListener('mouseover', (e) => {
   tip.style.left = `${Math.max(6, Math.min(rr.left - pr.left, pr.width - tip.offsetWidth - 6))}px`;
 });
 rvPanel.addEventListener('mouseleave', () => rvPanel.querySelector('.rk-tip')?.classList.add('hidden'));
+rvPanel.addEventListener('input', (e) => {
+  if (!e.target.matches('.rk-q')) return;
+  rvp.q = e.target.value;
+  const pos = e.target.selectionStart;
+  renderRvPanel();
+  const q = rvPanel.querySelector('.rk-q');
+  if (q) { q.focus(); q.setSelectionRange(pos, pos); }
+});
 rvPanel.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { rvp.edit ? (rvp.edit = null) : (rvp.id = null); renderRvPanel(); } });
 rvPanel.addEventListener('pointerdown', (e) => e.stopPropagation());
 
@@ -2525,6 +2584,7 @@ function nextTurn() {
   const t = getToken(init.order[init.turn]);
   if (t && isRev()) {
     const notes = revStartTurn(t);
+    delete rvUndo[t.id];
     const hp = travel?.penalty(t.id) || 0;
     if (hp) { t.od = Math.max(0, t.od - hp); notes.push(`голод і спрага −${hp} ОД`); }
     if (notes.length) { log(`⏳ ${esc(t.name)}: ${notes.join(' · ')}`, 'info'); refreshLabel(t); }
@@ -4030,6 +4090,13 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     const t = getToken(selectedId);
     if (t) setAlt(t, (+t.alt || 0) + (e.key === 'PageUp' ? 5 : -5));
+    return;
+  }
+  // 1–9: швидкі прийоми «Реверсу» обраного персонажа (або того, чий хід)
+  if (isRev() && /^[1-9]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const t = getToken(selectedId) || (state.init.round ? getToken(state.init.order[state.init.turn]) : null);
+    const sk = t && (net.role !== 'client' || canMove(t)) ? revQuickList(t)[+e.key - 1] : null;
+    if (sk) { e.preventDefault(); rvUse(t, sk); }
     return;
   }
   if (e.key === 'Escape' && fieldPlacing) { cancelFieldPlacing(); return; }

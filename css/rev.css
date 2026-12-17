@@ -463,3 +463,4 @@ body.rev-mode .rq { background: rgba(111, 74, 195, .16); border: 1px solid rgba(
 body.rev-mode .rq.or { background: rgba(80, 150, 210, .16); border-color: rgba(80, 150, 210, .5); }
 body.rev-mode button.rk-cost.roll { background: rgba(163, 139, 220, .18); }
 body.rev-mode button.rk-cost.roll:hover { background: rgba(163, 139, 220, .35); }
+body.rev-mode .rq-k { background: rgba(0, 0, 0, .35); color: #cdbfed; }
