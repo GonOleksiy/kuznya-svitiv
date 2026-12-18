@@ -726,6 +726,68 @@ export class Board {
       for (const yb of [0.22, H - 0.3]) along(0.8, 0.06, 0.06, 0.15, y0 + yb, iron);
       along(0.06, 0.06, 0.06, 0.17, y0 + H * 0.5, iron);     // кільце
     }
+    // Бійниці веж, прапори на вежах і знамена на зовнішньому боці муру — кольори герба міста
+    const cl = new GB();
+    const hsh = [...String(map.cityName || 'місто')].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+    const HER = [[0x8e1b1b, 0xd9b03a], [0x1f3f8a, 0xd9b03a], [0x245e2a, 0xe8e0c8], [0x5a2a72, 0xd9b03a], [0x1d1d22, 0xc23a2a], [0xb8862a, 0x6a1414]];
+    const [hc, tc] = HER[hsh % HER.length], cloth = new THREE.Color(hc), trim = new THREE.Color(tc);
+    const slitC = new THREE.Color(0x141418), frameC = new THREE.Color(0x9a958c), poleC = new THREE.Color(0x4a3420);
+    const ccx = w / 2, ccy = h / 2;
+    for (const t of map.wtowers || []) {
+      const base = this.cellElev(Math.floor(t.x), Math.floor(t.y)), H = t.h || 4.9, D = t.r === 2 ? t.r : t.r + 0.4;
+      const X0 = t.x - w / 2, Z0 = t.y - h / 2;
+      const ox = t.x - ccx, oy = t.y - ccy, outDir = Math.abs(ox) > Math.abs(oy) ? [Math.sign(ox), 0] : [0, Math.sign(oy)];
+      const doorFace = new Set((t.doors || []).map(([dx, dy]) => `${dx},${dy}`));
+      const slit = (dx, dy, y, tall) => {
+        const X = X0 + dx * D, Z = Z0 + dy * D;
+        gt.box(X + dx * 0.02, y - 0.08, Z + dy * 0.02, dx ? 0.08 : 0.34, tall + 0.16, dx ? 0.34 : 0.08, frameC); // кам'яне обрамлення
+        gt.box(X + dx * 0.05, y, Z + dy * 0.05, dx ? 0.06 : 0.1, tall, dx ? 0.1 : 0.06, slitC);
+        gt.box(X + dx * 0.05, y + tall * 0.55, Z + dy * 0.05, dx ? 0.06 : 0.26, 0.08, dx ? 0.26 : 0.06, slitC); // хрестова бійниця
+      };
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        slit(dx, dy, base + H - 1.55, 0.7); // верхній ярус — над муром з усіх боків
+        const isOut = dx === outDir[0] && dy === outDir[1];
+        if (isOut) slit(dx, dy, base + H * 0.38, 0.6);
+        else if (!doorFace.has(`${dx},${dy}`) && dx === -outDir[0] && dy === -outDir[1]) {
+          // Вікно з боку міста — ширше, з дерев'яною віконницею
+          const X = X0 + dx * D, Z = Z0 + dy * D, y = base + H * 0.42;
+          gt.box(X + dx * 0.02, y - 0.1, Z + dy * 0.02, dx ? 0.08 : 0.6, 0.9, dx ? 0.6 : 0.08, frameC);
+          gt.box(X + dx * 0.05, y, Z + dy * 0.05, dx ? 0.06 : 0.4, 0.68, dx ? 0.4 : 0.06, slitC);
+          gw.box(X + dx * 0.07 + (dy ? 0.36 : 0), y, Z + dy * 0.07 + (dx ? 0.36 : 0), dx ? 0.04 : 0.18, 0.68, dx ? 0.18 : 0.04, new THREE.Color(0x5e3a1c));
+        }
+      }
+      // Прапор із центру площадки (вежі під конусом мають дах — його ховають разом із дахами, тож прапора там немає)
+      if ((map.round || []).some((o) => o.top === 'cone' && Math.hypot(o.x - t.x, o.y - t.y) < 0.6)) continue;
+      const py = base + H, ph = 1.7;
+      cl.box(X0, py, Z0, 0.07, ph, 0.07, poleC);
+      cl.box(X0, py + ph, Z0, 0.12, 0.1, 0.12, trim);
+      const fx = outDir[1] ? 1 : 0, fz = outDir[0] ? 1 : 0; // полотнище вздовж муру
+      cl.box(X0 + fx * 0.42, py + ph - 0.55, Z0 + fz * 0.42, fx ? 0.78 : 0.03, 0.48, fz ? 0.78 : 0.03, cloth);
+      cl.box(X0 + fx * 0.8, py + ph - 0.55, Z0 + fz * 0.8, fx ? 0.06 : 0.035, 0.48, fz ? 0.06 : 0.035, trim);
+    }
+    // Знамена на зовнішньому боці муру — рідко, не біля веж і брам
+    const nearTower = (x, y) => (map.wtowers || []).some((t) => Math.abs(t.x - x - 0.5) < t.r + 1.1 && Math.abs(t.y - y - 0.5) < t.r + 1.1);
+    const nearGate = (x, y) => (map.gates || []).some((G) => x >= G.x - 2 && x < G.x + G.w + 2 && y >= G.y - 2 && y < G.y + G.h + 2);
+    for (const [i, m] of map.crenel || []) {
+      const x = i % w, y = Math.floor(i / w);
+      if (map.cells[i] !== T.WALL || ((x * 13 + y * 7) % 5) || nearTower(x, y) || nearGate(x, y)) continue;
+      const top = this.wallBase(x, y) + this.hAt(i, this.wallHeight), X = x - w / 2, Z = y - h / 2;
+      for (const [bit, dx, dy] of [[1, 0, -1], [2, 0, 1], [4, -1, 0], [8, 1, 0]]) {
+        if (!(m & bit)) continue;
+        const nx = x + 0.5 + dx - ccx, ny = y + 0.5 + dy - ccy;
+        if (nx * nx + ny * ny <= (x + 0.5 - ccx) ** 2 + (y + 0.5 - ccy) ** 2) continue; // лише назовні
+        const fxX = X + 0.5 + dx * 0.53, fxZ = Z + 0.5 + dy * 0.53, along = (L, Hh, y0, c, T = 0.03) => cl.box(fxX, y0, fxZ, dx ? T : L, Hh, dx ? L : T, c);
+        along(0.7, 0.06, top + 0.05, poleC, 0.06);           // жердина
+        along(0.56, 1.35, top - 1.3, cloth);                 // полотнище
+        along(0.56, 0.1, top - 1.42, trim);                  // облямівка знизу
+        along(0.18, 0.4, top - 0.95, trim, 0.035);           // знак герба
+      }
+    }
+    if (cl.count) {
+      const m = new THREE.Mesh(cl.geometry(), new THREE.MeshLambertMaterial({ vertexColors: true }));
+      m.castShadow = true;
+      this.group.add(m);
+    }
     this.gateMesh = null;
     if (gt.count) {
       const m = new THREE.Mesh(gt.geometry(), new THREE.MeshLambertMaterial({ map: brickTexture('#f2f2f2'), vertexColors: true }));

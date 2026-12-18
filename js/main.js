@@ -2853,8 +2853,20 @@ $('#dice-roll').addEventListener('click', () => doRoll($('#dice-formula').value)
 $('#dice-formula').addEventListener('keydown', (e) => { if (e.key === 'Enter') doRoll(e.target.value); });
 
 function log(html, cls = '', fromPeer = null) {
-  if (net.role === 'host') net.broadcast({ t: 'log', html, cls }, fromPeer);
+  if (net.role === 'host') {
+    if (cls === 'chat' || cls === 'whisper' || !state.fog?.on) net.broadcast({ t: 'log', html, cls }, fromPeer);
+    else for (const [id, cl] of net.clients) if (id !== fromPeer && cl.conn.open) cl.conn.send({ t: 'log', html: maskHidden(html, cl.seen), cls });
+  }
   logLocal(html, cls);
+}
+// Імена фігурок, яких гравець зараз не бачить, у журналі стають «Хтось» (якщо такого ж імені серед видимих немає)
+function maskHidden(html, seen) {
+  if (!seen) return html;
+  const shown = new Set(state.tokens.filter((t) => seen.has(t.id)).map((t) => t.name));
+  const names = [...new Set(state.tokens.filter((t) => !seen.has(t.id) && t.name && !shown.has(t.name)).map((t) => esc(t.name)))].sort((a, b) => b.length - a.length);
+  if (!names.length) return html;
+  const rx = new RegExp(`(?<![\\p{L}\\p{N}])(?:${names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}\\p{N}])`, 'gu');
+  return html.split(/(<[^>]*>)/).map((part) => (part.startsWith('<') ? part : part.replace(rx, tr('Хтось')))).join('');
 }
 // Лише у своєму журналі: таємні кидки майстра, шепіт
 function logLocal(html, cls = '') {
@@ -3215,6 +3227,19 @@ function checkStairs(t) {
     return false;
   }
   t.level = target;
+  // Стаємо поруч зі сходами, а не на них — щоб вихід назад було видно й на нього можна було ступити
+  const g = levelGrid(target), tp = state.levels[target].map?.props || [];
+  if (g?.cells) {
+    const s0 = occ(t), isSt = (x, y) => tp.some((p) => p.type === 'stairs' && p.x >= x && p.x < x + s0 && p.y >= y && p.y < y + s0);
+    const fits = (x, y) => { for (let j = 0; j < s0; j++) for (let i = 0; i < s0; i++) { const xx = x + i, yy = y + j; if (xx < 0 || yy < 0 || xx >= g.width || yy >= g.height || !WALKABLE.has(g.cells[yy * g.width + xx]) || g.cells[yy * g.width + xx] === T.DOOR) return false; } return true; };
+    const busy = (x, y) => state.tokens.some((o) => o !== t && (o.level ?? 0) === target && x < o.x + occ(o) && x + s0 > o.x && y < o.y + occ(o) && y + s0 > o.y);
+    let best = null;
+    for (const [dx, dy] of [[0, 1], [1, 0], [-1, 0], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+      const x = t.x + dx, y = t.y + dy;
+      if (fits(x, y) && !isSt(x, y)) { if (!busy(x, y)) { best = { x, y }; break; } best ||= { x, y }; }
+    }
+    if (best) { t.x = best.x; t.y = best.y; }
+  }
   log(`🪜 ${esc(t.name)} ${st.dir === 'down' ? 'спускається на' : 'піднімається на'} «${esc(state.levels[target].name)}»`, 'info');
   if (t.id === selectedId && net.role !== 'client') setViewLevel(target).then(() => selectToken(t.id));
   else syncLevelTokens();
@@ -5413,6 +5438,23 @@ $('#mass-go').addEventListener('click', () => {
   save();
 });
 
+// Чи бачать гравці точку світу (x, z) на поверсі lv; без туману — так
+function seePoint(vis, lv) {
+  const v = vis?.[lv], m = state.levels[lv]?.map;
+  if (!v || !m?.width) return () => true;
+  return (x, z) => { const cx = Math.floor(x + m.width / 2), cy = Math.floor(z + m.height / 2); return cx >= 0 && cy >= 0 && cx < m.width && cy < m.height && !!v[cy * m.width + cx]; };
+}
+// Тривалі ділянки заклинань: від схованого заклинача — без його позиції; ділянки, прив'язані до нього, і ті, що цілком у темряві, — не показуємо
+function playerZones(seen, vis) {
+  if (!vis) return state.zones;
+  return (state.zones || []).flatMap((z) => {
+    const c = z.casterId && getToken(z.casterId);
+    if (!c || !seen || seen.has(c.id)) return [z];
+    if (['cone', 'line', 'aura'].includes(z.shape) || (z.shape === 'cube' && z.self)) return [];
+    if (!seePoint(vis, z.level ?? 0)(z.x, z.z)) return [];
+    return [{ ...z, ox: z.x, oz: z.z, casterId: null }];
+  });
+}
 // Ефект заклинання гравцям: у тумані не видаємо, звідки б'є схований монстр і в кого (чого гравці не бачать)
 function sendFx(fx, casterId) {
   if (net.role !== 'host') return;
@@ -6200,6 +6242,7 @@ function packState(peerId, vis = hostFogVis()) {
       map: { ...playerMap(state.map), image: pack(state.map.image), marks: undefined },
       levels: state.levels.map((l) => ({ ...l, map: { ...playerMap(l.map), image: pack(l.map.image), marks: l.map.marks && { ...l.map.marks, pins: (l.map.marks.pins || []).filter((p) => !p.secret) } } })),
       tokens: tokens.map((t) => ({ ...t, img: pack(t.img) })),
+      zones: playerZones(cl?.seen, vis),
       travel: travel ? travel.pack(pack) : state.travel,
       players: net.players,
       hostName: net.name,

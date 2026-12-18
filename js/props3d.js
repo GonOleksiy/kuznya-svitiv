@@ -354,17 +354,21 @@ const BUILD = {
     const g = new THREE.Group();
     const up = p.dir !== 'down';
     if (up) {
-      for (let i = 0; i < 5; i++) {
-        const h = 0.12 * (i + 1);
-        g.add(mesh(box(0.9, h, 0.18), mat(i % 2 ? '#a39e96' : '#97928a'), 0, h / 2, 0.36 - i * 0.18));
+      // Гвинтові дерев'яні сходи до стелі: стовп, клиноподібні сходинки по колу, поручень на стійках
+      const N = 14, H = 2.3, R = 0.46, turn = Math.PI * 1.75;
+      g.add(mesh(cyl(0.07, 0.07, H + 0.1, 8), mat(WOOD_DARK), 0, (H + 0.1) / 2, 0));
+      for (let i = 0; i < N; i++) {
+        const a = (i / N) * turn, y = (i + 1) * (H / N);
+        const st = mesh(box(R, 0.06, 0.26), mat(i % 2 ? '#8a6440' : '#7a5636'), Math.cos(a) * R / 2, y - 0.03, -Math.sin(a) * R / 2, 0, a, 0);
+        g.add(st);
+        if (i % 2 === 0) g.add(mesh(box(0.035, 0.55, 0.035), mat(WOOD_DARK), Math.cos(a) * (R - 0.02), y + 0.27, -Math.sin(a) * (R - 0.02)));
       }
-      for (const x of [-0.47, 0.47]) g.add(mesh(box(0.05, 0.75, 0.05), mat(WOOD_DARK), x, 0.6, -0.3));
     } else {
       g.add(mesh(box(0.96, 0.04, 0.96), mat('#0d0a08'), 0, 0.02, 0));
       for (let i = 0; i < 4; i++) g.add(mesh(box(0.8, 0.03, 0.16), mat(shadeHex('#6a655e', i)), 0, 0.03, 0.3 - i * 0.2));
       for (const [x, z, w, d] of [[0, -0.48, 1, 0.08], [0, 0.48, 1, 0.08], [-0.48, 0, 0.08, 1], [0.48, 0, 0.08, 1]]) g.add(mesh(box(w, 0.12, d), mat(STONE_DARK), x, 0.06, z));
     }
-    const arrow = mesh(geo(up ? 'arrowUp' : 'arrowDown', () => new THREE.ConeGeometry(0.14, 0.26, 4)), glow(up ? '#ffd54a' : '#5fd0ff'), 0, up ? 1.05 : 0.45, 0, up ? 0 : Math.PI, 0, 0);
+    const arrow = mesh(geo(up ? 'arrowUp' : 'arrowDown', () => new THREE.ConeGeometry(0.14, 0.26, 4)), glow(up ? '#ffd54a' : '#5fd0ff'), 0, up ? 2.55 : 0.45, 0, up ? 0 : Math.PI, 0, 0);
     arrow.castShadow = false;
     g.add(arrow);
     g.userData.noRandomTurn = true;
