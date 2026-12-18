@@ -561,7 +561,11 @@ export class Board {
           // Торці там, де башточка входить у дім
           if (inHouse(a0 - (a1 - a0) / 2)) g.poly([P(a0, Ri, y0), P(a0, Ro, y0), P(a0, Ro, y1), P(a0, Ri, y1)], [[0, y0], [1, y0], [1, y1], [0, y1]], col, out(a0 - Math.PI / 2));
           if (inHouse(a1 + (a1 - a0) / 2)) g.poly([P(a1, Ro, y0), P(a1, Ri, y0), P(a1, Ri, y1), P(a1, Ro, y1)], [[0, y0], [1, y0], [1, y1], [0, y1]], col, out(a1 + Math.PI / 2));
-        } else g.poly([[cx, y1, cz], P(a1, Ro, y1), P(a0, Ro, y1)], [[0, 0], [1, 0], [0, 1]], capC, up);
+        } else {
+          // Суцільна вежа: верх — кам'яна площадка, текстура лягає рівно (за x/z), а не розтягується від центру
+          const [ax, , az] = P(a1, Ro, y1), [bx, , bz] = P(a0, Ro, y1);
+          g.poly([[cx, y1, cz], [ax, y1, az], [bx, y1, bz]], [[cx, cz], [ax, az], [bx, bz]], capC.clone().multiplyScalar(0.92), up);
+        }
       }
       // Укоси дверного прорізу (пласкі, паралельні осі дверей) і низ перемички — в обидва боки, щоб не зникали
       if (gapA != null) {
@@ -574,12 +578,21 @@ export class Board {
         }
       }
       // Зубці нагорі (вежі муру)
+      // Кільце парапету по краю й високі зубці через один — дугами, що йдуть по колу башти
       if (o.top === 'crenel') {
-        const M = Math.max(8, Math.round(Ro * 5));
-        for (let k = 0; k < M; k += 1) if (k % 2 === 0) {
-          const a = (k / M) * Math.PI * 2, [x, , z] = P(a, Ro - 0.14, 0);
-          g.box(x, y1, z, 0.3, 0.32, 0.3, col);
-        }
+        const ring = (a0, a1, r0, ya, yb) => {
+          const S = Math.max(2, Math.ceil((a1 - a0) / 0.14)), da = (a1 - a0) / S;
+          for (let k = 0; k < S; k++) {
+            const b0 = a0 + k * da, b1 = b0 + da, bm = (b0 + b1) / 2;
+            g.poly([P(b0, Ro, ya), P(b1, Ro, ya), P(b1, Ro, yb), P(b0, Ro, yb)], [[b0 * Ro, ya], [b1 * Ro, ya], [b1 * Ro, yb], [b0 * Ro, yb]], col, out(bm));
+            g.poly([P(b1, r0, ya), P(b0, r0, ya), P(b0, r0, yb), P(b1, r0, yb)], [[b1 * r0, ya], [b0 * r0, ya], [b0 * r0, yb], [b1 * r0, yb]], col, out(bm).negate());
+            g.poly([P(b0, r0, yb), P(b1, r0, yb), P(b1, Ro, yb), P(b0, Ro, yb)], [[0, 0], [1, 0], [1, 0.3], [0, 0.3]], capC, up);
+          }
+          for (const [a, sg] of [[a0, -1], [a1, 1]]) g.poly([P(a, r0, ya), P(a, Ro, ya), P(a, Ro, yb), P(a, r0, yb)], [[0, ya], [0.3, ya], [0.3, yb], [0, yb]], col, out(a + sg * Math.PI / 2));
+        };
+        const T = 0.3, r0 = Ro - T, M = Math.max(10, Math.round(Ro * 6) & ~1);
+        ring(0, Math.PI * 2, r0, y1, y1 + 0.22);
+        for (let k = 0; k < M; k += 2) ring((k / M) * Math.PI * 2, ((k + 1) / M) * Math.PI * 2, r0, y1 + 0.22, y1 + 0.62);
       }
       // Гвинтові сходи всередині порожнистої башти. Кожна сходинка — товстий брус, вмурований у стіну (заходить у неї
       // й лежить на попередній), тож уся драбина — суцільна спіраль від підлоги. Нагорі вона виводить на галерею —
@@ -704,7 +717,7 @@ export class Board {
       if (px < 0 || py < 0 || px >= w || py >= h) continue;
       const k = py * w + px;
       const y0 = up ? this.wallBase(px, py) + this.hAt(k, this.wallHeight) : this.cellElev(px, py);
-      const H = up ? 1.05 : 1.45, D = t.r - 0.06, X = t.x - w / 2 + dx * D, Z = t.y - h / 2 + dy * D;
+      const H = up ? 1.05 : 1.45, D = (t.r === 2 ? t.r : t.r + 0.4) - 0.06, X = t.x - w / 2 + dx * D, Z = t.y - h / 2 + dy * D;
       const along = (W, Hh, T, off, y, c, B = c === stone ? gt : gw) => B.box(X + dx * off, y, Z + dy * off, dx ? T : W, Hh, dx ? W : T, c);
       const stone = new THREE.Color(0x77736c), wood = new THREE.Color(0x5e3a1c), iron = new THREE.Color(0x2b2b30);
       along(1.0, H + 0.14, 0.16, 0.02, y0, stone);          // обрамлення
