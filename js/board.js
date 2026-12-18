@@ -111,7 +111,7 @@ export class Board {
     this.propObjects = []; // 3D-предмети й дерева (туман війни ховає їх у нерозвіданому)
     const { width: w, height: h } = map;
 
-    const cnv = image ? null : renderMapCanvas(map, { skip3d: this.props3d ? PROP3D : null }).canvas;
+    const cnv = image ? null : renderMapCanvas(map, { skip3d: this.props3d ? PROP3D : null, doors3d: true }).canvas;
     // Поверх над містом (overlay): порожнеча прозора — крізь неї видно місто внизу
     if (cnv && this.overlay) {
       const cx = cnv.getContext('2d'), k = cnv.width / w;

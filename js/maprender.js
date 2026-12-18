@@ -124,7 +124,7 @@ export const woodOutline = (src, thick = 6, tint = null) => outlineCanvas(outlin
 const circle = (ctx, x, y, r) => { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); };
 const rrect = (ctx, x, y, w, h, r) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); };
 
-export function renderMapCanvas(map, { skip3d = null } = {}) {
+export function renderMapCanvas(map, { skip3d = null, doors3d = false } = {}) {
   const { width: w, height: h, cells, theme } = map;
   const px = Math.max(16, Math.min(64, Math.floor(4096 / Math.max(w, h))));
   const cv = makeCanvas(w * px, h * px);
@@ -193,8 +193,8 @@ export function renderMapCanvas(map, { skip3d = null } = {}) {
     }
   }
 
-  // Двері
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+  // Двері — лише на пласкій карті (у 3D стоять справжні двері, значок на підлозі під ними зайвий)
+  if (!doors3d) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     if (at(x, y) !== T.DOOR) continue;
     const horiz = solid(at(x - 1, y)) && solid(at(x + 1, y));
     const X = x * px, Y = y * px, t = px * 0.26;

@@ -163,7 +163,7 @@ void main() {
   bool dark = vKind > 1.5;
   float a; vec3 col;
   if (uDm > 0.5) {
-    a = dark ? 0.42 : 0.16;
+    a = dark ? 0.26 : 0.1;
     col = mix(vec3(0.1, 0.13, 0.26), vec3(0.5, 0.56, 0.78), smoothstep(0.3, 0.85, n) * (0.4 + 0.6 * h));
   } else {
     a = dark ? 0.97 : 0.55;
@@ -269,10 +269,11 @@ export class FogLayer {
       const s0 = st(x, y);
       if (!s0) continue;
       const e = E(x, y);
-      if (x + 1 < w && st(x + 1, y) < s0) quad(ox + x + 1, oz + y, ox + x + 1, oz + y + 1, e, s0);
-      if (x > 0 && st(x - 1, y) < s0) quad(ox + x, oz + y + 1, ox + x, oz + y, e, s0);
-      if (y + 1 < h && st(x, y + 1) < s0) quad(ox + x + 1, oz + y + 1, ox + x, oz + y + 1, e, s0);
-      if (y > 0 && st(x, y - 1) < s0) quad(ox + x, oz + y, ox + x + 1, oz + y, e, s0);
+      // Межа зі світлішою клітинкою або край карти (інакше збоку видно, що під туманом)
+      if (x + 1 >= w || st(x + 1, y) < s0) quad(ox + x + 1, oz + y, ox + x + 1, oz + y + 1, e, s0);
+      if (x <= 0 || st(x - 1, y) < s0) quad(ox + x, oz + y + 1, ox + x, oz + y, e, s0);
+      if (y + 1 >= h || st(x, y + 1) < s0) quad(ox + x + 1, oz + y + 1, ox + x, oz + y + 1, e, s0);
+      if (y <= 0 || st(x, y - 1) < s0) quad(ox + x, oz + y, ox + x + 1, oz + y, e, s0);
     }
     if (this.curtain) { this.group.remove(this.curtain); this.curtain.geometry.dispose(); this.curtain.material.dispose(); this.curtain = null; }
     if (!idx.length) return;
