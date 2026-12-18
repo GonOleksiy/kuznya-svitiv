@@ -633,3 +633,6 @@ body:not(.rev-mode) .rev-only, body.rev-mode .srd-only { display: none !importan
 #mass-list li { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
 #mass-list .m-h { white-space: nowrap; }
 .ti-vis { margin-left: 4px; white-space: nowrap; } .ti-vis select { max-width: 74px; }
+#init-list .mv-ft { opacity: .8; margin-left: 4px; }
+#init-list .mv-dash { padding: 0 4px; margin-left: 4px; opacity: .55; }
+#init-list .mv-dash.on { opacity: 1; outline: 1px solid var(--accent, #d9a84a); }

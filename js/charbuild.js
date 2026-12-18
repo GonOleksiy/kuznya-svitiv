@@ -461,7 +461,7 @@ export function sheetToToken(s) {
     name: s.name || `${d.C.name}`, kind: 'hero', icon: CLASS_ICON[s.classId] || 'warrior', color: s.color || '#3d7bd9',
     size: d.size === 'Малий' ? 'small' : 'medium', maxHp: d.hp, initBonus: d.init, desc: s.desc || '', img: s.portrait || null, sheetId: s.id, cls: s.classId, sheet: sheetSnapshot(s),
     // Для столу: темнозір (туман війни), кубики хітів і Статура (короткий відпочинок), рятівний кидок Статури (концентрація)
-    dv: d.darkvision || 0, hd: d.cls.map((c) => [c.level, CLASSES[c.id].hd]), conMod: d.m.con, conSave: d.saves.find((x) => x.id === 'con')?.value ?? d.m.con,
+    speed: d.speed, dv: d.darkvision || 0, hd: d.cls.map((c) => [c.level, CLASSES[c.id].hd]), conMod: d.m.con, conSave: d.saves.find((x) => x.id === 'con')?.value ?? d.m.con,
     ...revFromSheet(d),
     ...(s.rev ? { rv: structuredClone(s.rev) } : {}),
     ...(d.spells ? {

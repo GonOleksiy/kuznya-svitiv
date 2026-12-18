@@ -254,6 +254,7 @@ body.rev-mode .gl-fail h2 { color: var(--accent); }
 body.rev-mode #dice-log li.chat { color: #dcd4f0; }
 body.rev-mode #dice-log li.whisper { color: #c9b6ff; }
 body.rev-mode #dice-log li.secret { border-left: 2px dashed #c9b6ff; }
+body.rev-mode #init-list .mv-dash.on { outline: 1px solid var(--accent, #8060c9); }
 body.rev-mode, body.rev-mode { background: var(--bg); }
 body.rev-mode ::selection { background: #403869; color: #dfd6f5; }
 body.rev-mode * { scrollbar-color: #3c365e transparent; }

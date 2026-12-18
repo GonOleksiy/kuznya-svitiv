@@ -1080,6 +1080,12 @@ window.addEventListener('pointermove', (e) => {
   const nx = clamp(Math.round(p.x + map.width / 2 - s / 2), 0, map.width - s);
   const ny = clamp(Math.round(p.z + map.height / 2 - s / 2), 0, map.height - s);
   if (up && !roofAt(board.roofs, nx, ny)) up = false;
+  if (net.role === 'client' && (nx !== t.x || ny !== t.y)) {
+    const was = t.roof; t.roof = up;
+    const why = moveCheck(t, nx, ny, false);
+    t.roof = was;
+    if (why) { if (drag.warned !== why) { drag.warned = why; toast(why, true); } return; }
+  }
   if (nx !== t.x || ny !== t.y || !!t.roof !== up) {
     t.x = nx; t.y = ny; t.roof = up;
     views.get(t.id)?.target.copy(tokenWorld(t));
@@ -1981,7 +1987,7 @@ async function aiAttack(t, a, o) {
     const ow = tokenWorld(t), tw = tokenWorld(o);
     const fx = { shape: a.fx.shape, size: a.fx.size || 5, type: a.fx.type, ox: ow.x, oz: ow.z, x: tw.x, z: tw.z, dir: Math.atan2(tw.z - ow.z, tw.x - ow.x), level: t.level ?? 0, n: 1, targets: [{ x: tw.x, z: tw.z }] };
     playFx(fx);
-    if (net.role === 'host') net.broadcast({ t: 'fx', fx });
+    sendFx(fx, t.id);
   }
   const head = `🎯 <b>${esc(t.name)}</b> → ${esc(o.name)}: ${esc(a.name)} — ${describeRoll(r)} = <b>${r.total}</b> проти КЗ ${ac}`;
   if (r.nat === 1 || (!crit && r.total < ac)) return log(`${head}: промах`, '');
@@ -2688,13 +2694,24 @@ function renderInit() {
   $('#init-list').innerHTML = order.map((id, i) => {
     const t = getToken(id);
     if (!t) return '';
-    return `<li data-id="${id}" class="${i === turn && round ? 'active' : ''}"><span class="score">${t.initRoll ?? '–'}</span> ${esc(t.name)}${isRev() ? revBadge(t) : ''}${net.role !== 'client' ? `<span class="init-mv"><button data-im="-1" title="Раніше">▲</button><button data-im="1" title="Пізніше">▼</button></span>` : ''}</li>`;
+    const mvi = i === turn && round && !isRev() ? moveUsed(t) : null;
+    return `<li data-id="${id}" class="${i === turn && round ? 'active' : ''}"><span class="score">${t.initRoll ?? '–'}</span> ${esc(t.name)}${isRev() ? revBadge(t) : ''}${mvi ? ` <small class="mv-ft" title="${esc(tr('Пройдено за хід / швидкість'))}">${mvi.used}/${mvi.max} ${tr('фт')}</small>${net.role !== 'client' ? `<button class="mv-dash ${mvi.dash ? 'on' : ''}" title="${esc(tr('Ривок: подвоїти швидкість на цей хід'))}">🏃</button>` : ''}` : ''}${net.role !== 'client' ? `<span class="init-mv"><button data-im="-1" title="Раніше">▲</button><button data-im="1" title="Пізніше">▼</button></span>` : ''}</li>`;
   }).join('');
   $('#init-manual').classList.toggle('hidden', !isRev() || net.role === 'client');
   renderTokenList();
   renderRev();
   renderRvPanel();
 }
+$('#init-list').addEventListener('click', (e) => {
+  if (!e.target.closest('.mv-dash')) return;
+  const t = getToken(state.init.order[state.init.turn]);
+  if (!t) return;
+  const mv = turnMv(t, true);
+  mv.dash = !mv.dash;
+  if (mv.dash) log(`🏃 ${esc(t.name)}: ${tr('ривок — подвійна швидкість на цей хід')}`, 'info');
+  renderInit();
+  save();
+}, true);
 $('#init-roll').addEventListener('click', () => {
   if (!state.tokens.length) return toast('Спершу додай персонажів на карту');
   // Посеред бою повторний кидок скидає все на 1-й раунд — лише за згодою
@@ -4819,7 +4836,7 @@ function receiveHero(peerId, name, tok) {
     spellDC: tok.spellDC != null ? clamp(tok.spellDC | 0, 1, 40) : null, spellAtk: tok.spellAtk != null ? clamp(tok.spellAtk | 0, -5, 25) : null,
     castMod: tok.castMod != null ? clamp(tok.castMod | 0, -5, 15) : null, charLevel: clamp(tok.charLevel | 0, 1, 20),
     dexMod: clamp(tok.dexMod | 0, -5, 10), intMod: clamp(tok.intMod | 0, -5, 10), rv: tok.rv ? sanitizeRv(tok.rv) : null,
-    dv: [0, 60, 90, 120].includes(+tok.dv) ? +tok.dv : 0, conMod: clamp(tok.conMod | 0, -5, 10), conSave: clamp(tok.conSave | 0, -5, 20),
+    speed: clamp(parseInt(tok.speed, 10) || 30, 0, 120), dv: [0, 60, 90, 120].includes(+tok.dv) ? +tok.dv : 0, conMod: clamp(tok.conMod | 0, -5, 10), conSave: clamp(tok.conSave | 0, -5, 20),
     hd: Array.isArray(tok.hd) ? tok.hd.slice(0, 4).filter((x) => Array.isArray(x)).map(([n, d]) => [clamp(n | 0, 1, 20), [6, 8, 10, 12].includes(+d) ? +d : 8]) : null,
     slotsMax: Array.isArray(tok.slotsMax) ? tok.slotsMax.slice(0, 9).map((v) => clamp(v | 0, 0, 9)) : null,
     pact: tok.pact ? { count: clamp(tok.pact.count | 0, 0, 4), level: clamp(tok.pact.level | 0, 1, 5) } : null,
@@ -5273,7 +5290,7 @@ function performCast(req, fromName) {
   const fx = { ...sh, level, n: nShots, targets: (f.shape === 'self' ? [t] : targets.length ? targets : []).map((o) => { const w = tokenWorld(o); return { x: w.x, z: w.z }; }) };
   if (!fx.targets.length && !area) fx.targets = [{ x: sh.x, z: sh.z }];
   playFx(fx);
-  if (net.role === 'host') net.broadcast({ t: 'fx', fx });
+  sendFx(fx, t.id);
   renderZones();
   renderSpellPanel();
   renderTokenList();
@@ -5396,6 +5413,26 @@ $('#mass-go').addEventListener('click', () => {
   save();
 });
 
+// Ефект заклинання гравцям: у тумані не видаємо, звідки б'є схований монстр і в кого (чого гравці не бачать)
+function sendFx(fx, casterId) {
+  if (net.role !== 'host') return;
+  const vis = hostFogVis(), lv = fx.level ?? 0, v = vis?.[lv], m = state.levels[lv]?.map;
+  for (const [id, cl] of net.clients) {
+    if (!cl.conn.open) continue;
+    if (!v || !m?.width) { cl.conn.send({ t: 'fx', fx }); continue; }
+    const see = (x, z) => { const cx = Math.floor(x + m.width / 2), cy = Math.floor(z + m.height / 2); return cx >= 0 && cy >= 0 && cx < m.width && cy < m.height && !!v[cy * m.width + cx]; };
+    const c = casterId && getToken(casterId);
+    const from = (!c || !cl.seen || cl.seen.has(c.id)) && (fx.ox == null || see(fx.ox, fx.oz));
+    const targets = (fx.targets || []).filter((p) => see(p.x, p.z));
+    let out;
+    if (from) out = { ...fx, targets };
+    else if (['cone', 'line', 'aura'].includes(fx.shape) || (fx.shape === 'cube' && fx.self)) out = null; // ділянка прив'язана до заклинача
+    else if (fx.shape === 'ray' || fx.shape === 'touch') out = targets.length ? { ...fx, ox: targets[0].x, oz: targets[0].z, targets } : null;
+    else out = see(fx.x, fx.z) || targets.length ? { ...fx, ox: fx.x, oz: fx.z, targets } : null;
+    if (out && (fx.shape === 'ray' || fx.shape === 'touch' || fx.shape === 'self') && !out.targets.length) out = null;
+    if (out) cl.conn.send({ t: 'fx', fx: out });
+  }
+}
 function playFx(fx) {
   if ((fx.level ?? 0) !== viewLevel) return;
   spellFx.play(fx);
@@ -5785,7 +5822,7 @@ function fieldOnce(sh) {
   const f = cleanField(sh);
   const fx = { shape: f.shape === 'cube' ? 'cube' : 'sphere', type: f.type, color: f.color, size: f.size, x: sh.x, z: sh.z, ox: sh.x, oz: sh.z, dir: 0, level: viewLevel, targets: [] };
   playFx(fx);
-  if (net.role === 'host') net.broadcast({ t: 'fx', fx });
+  sendFx(fx);
   const targets = tokensInShape({ ...f, x: sh.x, z: sh.z, ox: sh.x, oz: sh.z, dir: 0 }, viewLevel);
   if (targets.length) fieldHit(f, targets, tr('спрацьовує'));
   else log(`${f.ic} <b>${esc(f.name)}</b> ${tr('спрацьовує — нікого не зачепило')}`, 'info');
@@ -6205,10 +6242,15 @@ function onClientMessage(id, name, msg) {
   if (msg.t === 'move') {
     const t = getToken(msg.id);
     if (!t || !(state.netFreeMove || t.owner === name)) return sendStateTo(id); // повертаємо як було
-    t.x = clamp(msg.x | 0, 0, map.width - occ(t));
-    t.y = clamp(msg.y | 0, 0, map.height - occ(t));
-    if ('roof' in msg) t.roof = !!msg.roof && !!roofAt(board.roofs, t.x, t.y);
+    const nx = clamp(msg.x | 0, 0, map.width - occ(t)), ny = clamp(msg.y | 0, 0, map.height - occ(t));
+    const was = t.roof;
+    if ('roof' in msg) t.roof = !!msg.roof && !!roofAt(board.roofs, nx, ny);
+    const why = moveCheck(t, nx, ny, true);
+    if (why) { t.roof = was; net.clients.get(id)?.conn.send({ t: 'deny', text: why }); return sendStateTo(id); }
+    t.x = nx;
+    t.y = ny;
     views.get(t.id)?.target.copy(tokenWorld(t));
+    if (state.init.round) renderInit();
     netMove({ t: 'move', id: t.id, x: t.x, y: t.y, roof: !!t.roof }, id);
     checkKeys(t);
     checkStairs(t);
@@ -6339,6 +6381,7 @@ function onHostMessage(msg) {
     }
   } else if (msg.t === 'log') log(cleanLogHtml(msg.html), ['crit', 'fail', 'chat', 'whisper', 'info', ''].includes(msg.cls) ? msg.cls : '');
   else if (msg.t === 'rolled' && msg.res) showRoll(msg.res);
+  else if (msg.t === 'deny') toast(String(msg.text || '').slice(0, 120), true);
   else if (msg.t === 'fx') playFx(msg.fx || {});
   else if (msg.t === 'ping' || msg.t === 'ruler') showMark(msg);
 }
@@ -6446,6 +6489,73 @@ $('#net-leave').addEventListener('click', async () => {
 function canMove(t) {
   if (net.role !== 'client') return true;
   return !!t && (state.netFreeMove || t.owner === net.name);
+}
+
+/* ----- Хід гравця: крізь стіни й зачинені двері не пройти, у бою — лише у свій хід і на свою швидкість ----- */
+// Відстань у клітинках найкоротшим шляхом (діагональ — теж 5 фт, як у правилах 2024); Infinity — не дійти
+function walkCells(t, from, to, cap = 60) {
+  const lv = t.level ?? 0, g = levelGrid(lv);
+  if (!g?.cells || t.roof) return Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y));
+  const W = g.width, H = g.height, s = occ(t), doors = (state.levels[lv]?.map || state.map)?.doors || {};
+  const open1 = (x, y) => {
+    if (x < 0 || y < 0 || x >= W || y >= H) return false;
+    const i = y * W + x, c = g.cells[i];
+    return WALKABLE.has(c) && !(c === T.DOOR && !doors[i]?.o);
+  };
+  const ok = (x, y) => { for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) if (!open1(x + i, y + j)) return false; return true; };
+  if (from.x === to.x && from.y === to.y) return 0;
+  if (!ok(to.x, to.y)) return Infinity;
+  const dist = new Map([[from.y * W + from.x, 0]]), q = [from];
+  for (let h = 0; h < q.length; h++) {
+    const c = q[h], d = dist.get(c.y * W + c.x);
+    if (d >= cap) break;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      const x = c.x + dx, y = c.y + dy, k = y * W + x;
+      if (dist.has(k) || !ok(x, y)) continue;
+      if (dx && dy && (!ok(c.x + dx, c.y) || !ok(c.x, c.y + dy))) continue; // не протиснутись крізь ріг стіни
+      if (x === to.x && y === to.y) return d + 1;
+      dist.set(k, d + 1);
+      q.push({ x, y });
+    }
+  }
+  return Infinity;
+}
+const SPEED0 = ['grappled', 'restrained', 'paralyzed', 'stunned', 'unconscious', 'petrified'];
+function speedFt(t) {
+  if ((t.conds || []).some((c) => SPEED0.includes(c.id))) return 0;
+  const ex = (t.conds || []).find((c) => c.id === 'exhaustion')?.lvl || 0;
+  return Math.max(0, (+t.speed || 30) - 5 * ex);
+}
+// Звідки фігурка почала свій хід (запам'ятовуємо при першому русі в цьому ході)
+function turnMv(t, keep) {
+  const init = state.init, key = `${init.round}:${init.turn}`;
+  if (init.mv?.id === t.id && init.mv.key === key) return init.mv;
+  const mv = { id: t.id, key, x: t.x, y: t.y, dash: false };
+  if (keep) init.mv = mv;
+  return mv;
+}
+// null — можна; інакше пояснення, чому ні
+function moveCheck(t, nx, ny, keep) {
+  const init = state.init, inFight = init.round > 0 && init.order.includes(t.id);
+  if (inFight) {
+    const cur = init.order[init.turn];
+    if (cur !== t.id) return `${tr('Зараз хід')}: ${getToken(cur)?.name || '—'}`;
+    if (!isRev()) {
+      const mv = turnMv(t, keep), max = speedFt(t) * (mv.dash ? 2 : 1);
+      const d = walkCells(t, mv, { x: nx, y: ny }, Math.ceil(max / 5) + 1) * 5;
+      if (d === Infinity && walkCells(t, { x: t.x, y: t.y }, { x: nx, y: ny }) === Infinity) return tr('Туди не пройти: стіна чи зачинені двері');
+      if (d > max) return max ? `${tr('Не вистачає швидкості')}: ${max} ${tr('фт за хід')}${mv.dash ? '' : ` (${tr('ривок — попроси майстра')})`}` : tr('Швидкість 0 — фігурка не може рухатись');
+      return null;
+    }
+  }
+  return walkCells(t, { x: t.x, y: t.y }, { x: nx, y: ny }) === Infinity ? tr('Туди не пройти: стіна чи зачинені двері') : null;
+}
+// Скільки футів пройдено в цьому ході (для списку ініціативи)
+function moveUsed(t) {
+  const mv = turnMv(t, false);
+  const d = walkCells(t, mv, { x: t.x, y: t.y });
+  return { used: d === Infinity ? '?' : d * 5, max: speedFt(t) * (mv.dash ? 2 : 1), dash: mv.dash };
 }
 
 /* ================= 🗺️ Нова локація: перемикач Генератор / ШІ / Картинка ================= */
