@@ -2952,6 +2952,11 @@ function updateRoofs() {
     m.visible = mode !== 'off' && !editTool && !inside;
   }
   R.userData.apply();
+  // Високі будинки без даху — «в розрізі» до першого поверху, щоб не стирчали порожні верхні поверхи
+  const cut = new Set();
+  for (const m of R.userData.list) if (!m.visible && m.cut) for (const i of m.cut) cut.add(i);
+  const cutSig = [...cut].join(',');
+  if (cutSig !== board.cutSig) { board.cutSig = cutSig; board.setCut(cut.size ? cut : null); }
   // Меблі під закритим дахом не видно — і не малюємо
   const ps = [];
   for (const o of board.propObjects || []) {

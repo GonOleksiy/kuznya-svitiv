@@ -894,13 +894,18 @@ function buildOne(b, ctx) {
   let made = 0;
   // Башточка — порожниста кругла кімната, що виходить із кута будинку: всередині кута стіни розібрано, вхід — із дому,
   // нагору веде гвинтова драбина (малює board), вікна — лише назовні
-  const TR = 1.75;
+  // Радіус такий, щоб усередині лишалася кімнатка (3×3), а будинок — досить великий, щоб башточка не з'їла його кут
+  const TR = 2.05;
   for (const [cx, cy] of corners) {
-    if (made >= turrets) break;
+    if (made >= turrets || b.w < 8 || b.h < 8) break;
     if (g.get(Math.floor(cx), Math.floor(cy)) !== T.WALL) continue; // кут вирізано (Г-подібний будинок)
     const cs = roundCells(cx, cy, TR, w, ctx.h ?? 999);
     const inB = (c) => c.x >= b.x && c.y >= b.y && c.x < b.x + b.w && c.y < b.y + b.h;
     const inner = (c) => c.x > b.x && c.y > b.y && c.x < b.x + b.w - 1 && c.y < b.y + b.h - 1;
+    // Підлога башточки має сполучатися з кімнатою дому
+    const fl = cs.filter((c) => !(c.edge && !inner(c))), has = (x, y) => fl.some((c) => c.x === x && c.y === y);
+    const linked = fl.some((c) => !inner(c) && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => has(c.x + dx, c.y + dy) && inner({ x: c.x + dx, y: c.y + dy })));
+    if (!linked || fl.filter((c) => !inner(c)).length < 3) continue;
     if (cs.length < 8 || cs.some((c) => (!inB(c) && O(c.x, c.y) !== 0) || g.get(c.x, c.y) === T.DOOR || (inB(c) && g.get(c.x, c.y) === T.FLOOR && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => g.get(c.x + dx, c.y + dy) === T.DOOR)))) continue;
     pp.clear(Math.floor(cx - 3), Math.floor(cy - 3), Math.ceil(cx + 3), Math.ceil(cy + 3), (p) => {
       for (let j = p.y; j < p.y + (p.h || 1); j++) for (let i = p.x; i < p.x + (p.w || 1); i++) if (cs.some((c) => c.x === i && c.y === j)) return false;

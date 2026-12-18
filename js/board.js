@@ -1,7 +1,7 @@
 // Ігрове поле в сцені: картинка карти на "столі", низькі стіни, сітка, дерева-фігурки.
 import * as THREE from 'three';
 import { Batch } from './batch.js';
-import { GB, roundValid, addGrime, windowTexture } from './roofs.js';
+import { GB, roundValid, addGrime, windowTexture, CUT_H } from './roofs.js';
 import { PALISADE_TONE, WOODTOWER_TONE, ROCK_TONE } from './citygen.js';
 import { T } from './mapgen.js';
 import { renderMapCanvas, treeCanvases, getPalette, shade, makeCanvas } from './maprender.js';
@@ -714,7 +714,7 @@ export class Board {
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const xx = d.x + dx, yy = d.y + dy;
         if (xx < 0 || yy < 0 || xx >= w || yy >= h || this.map.cells[yy * w + xx] !== T.WALL) continue;
-        wh = Math.max(wh, hs?.[yy * w + xx] || this.wallHeight);
+        wh = Math.max(wh, this.hAt(yy * w + xx, this.wallHeight));
       }
       d.root.scale.y = Math.max(0.25, Math.min(1.3, (wh || this.wallHeight) * 0.92));
       d.wallTop = wh || this.wallHeight;
@@ -755,6 +755,15 @@ export class Board {
     cam.updateProjectionMatrix();
   }
 
+  // Висота стіни клітинки i з урахуванням «розрізу» (будинки без даху показуємо до першого поверху)
+  hAt(i, v = this.wallHeight) {
+    const hv = this.map?.heights?.[i] || v;
+    return this.cutCells?.has(i) ? Math.min(hv, CUT_H) : hv;
+  }
+  setCut(cells) {
+    this.cutCells = cells;
+    this.setWallHeight(this.wallHeight);
+  }
   setWallHeight(v) {
     this.wallHeight = v;
     if (!this.wallMesh) return;
@@ -765,7 +774,7 @@ export class Board {
     this.wallCells.forEach(([x, y], i) => {
       // На схилі стіна починається з найнижчого кута клітинки, щоб не висіла в повітрі
       const base = this.hasElev ? Math.min(...[[0, 0], [1, 0], [0, 1], [1, 1]].map(([dx, dy]) => this.corner[(y + dy) * (w + 1) + x + dx])) : 0;
-      const top = this.cellElev(x, y) + Math.max(heights?.[y * w + x] || v, 0.01);
+      const top = this.cellElev(x, y) + Math.max(this.hAt(y * w + x, v), 0.01);
       p.set(x - w / 2 + 0.5, base, y - h / 2 + 0.5);
       s.y = Math.max(top - base, 0.01);
       // Клітинки круглих веж малює гладкий циліндр (buildRound)
@@ -777,7 +786,7 @@ export class Board {
     if (this.winMesh) {
       const cellH = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : this.map.cells[y * w + x]);
       const wallish = (x, y) => cellH(x, y) === T.WALL || cellH(x, y) === T.DOOR;
-      const topOf = (x, y) => (cellH(x, y) === T.WALL && !this.map.win?.[y * w + x] ? this.cellElev(x, y) + Math.max(heights?.[y * w + x] || v, 0.01) : -Infinity);
+      const topOf = (x, y) => (cellH(x, y) === T.WALL && !this.map.win?.[y * w + x] ? this.cellElev(x, y) + Math.max(this.hAt(y * w + x, v), 0.01) : -Infinity);
       const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2), none = new THREE.Quaternion();
       this.winCells.forEach(([x, y], i) => {
         const along = wallish(x - 1, y) || wallish(x + 1, y);
@@ -889,6 +898,7 @@ export class Board {
     this.group.clear();
     this.wallMesh = null;
     this.winMesh = null;
+    this.cutCells = null; this.cutSig = "";
     this.lintelMesh = null;
     this.doorTopMesh = null;
     this.winCells = [];

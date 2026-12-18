@@ -489,6 +489,8 @@ function roofFlat(B, b, o, opt) {
 const SNOW = new THREE.Color(0xf2f6fa), WHITE = new THREE.Color(0xffffff);
 
 // ⭕ Клітинки круглої споруди (як у citygen.roundCells) і чи вона ще ціла після правок редактором
+// Висота, до якої зрізаємо стіни високого будинку, коли його дах сховано (видно перший поверх)
+export const CUT_H = 1.5;
 // Скло вікна — та сама картинка, що й у звичайних вікнах стін: блакитне скло з відблиском і хрестом рами.
 // Варіант solid — непрозорий (для вікон на фасаді й у вежах, за якими нема кімнати): скло лежить на темному тлі
 const WIN_TEX = {};
@@ -619,14 +621,16 @@ export function buildRoofs(map, board) {
       if (flat) rise = Math.max(rise, roofFlat(B, r, o, style === 'desert' ? opt : { ...opt, color: 0x9a948a }));
       else rise = Math.max(rise, roofOne(B, kind, r, o, { ...opt, hip: shape === 'hip', shape, chimney: r === parts[0] ? opt.chimney : 0, dormers: opt.dormers }));
     }
-    if (top >= 1.9) facades.push({ b, top, base });
+    if (top >= 1.9) facades.push({ b, top, base, li: list.length });
     for (const [k, g] of Object.entries(B)) ranges[k][1] = g.count;
     list.push({ userData: { box: { x: b.x, y: b.y, w: b.w, h: b.h, top: base + top, rise } }, visible: true, ranges });
   }
   // Фасади високих будинків: міжповерхові пояси й вікна верхніх поверхів (лишаються, навіть коли дах сховано)
   const F = new GB(), Wn = new GB(), band = new THREE.Color(0x4a3526), white = new THREE.Color(0xffffff), sill = new THREE.Color(0xd9ccb0);
+  const facadeMeshes = []; // [меш, 0 — F / 1 — Wn] для показу фасадів лише під дахом
   const solid = (c) => c === T.WALL || c === T.FLOOR || c === T.DOOR;
-  for (const { b, top } of facades) {
+  for (const { b, top, li } of facades) {
+    const f0 = [F.idx.length, Wn.idx.length];
     const ids = b.cells ? [...b.cells] : [];
     if (!ids.length) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) ids.push(y * W + x);
     for (const i of ids) {
@@ -636,22 +640,33 @@ export function buildRoofs(map, board) {
         const nx = x + dx, ny = y + dy;
         if (nx < 0 || ny < 0 || nx >= W || ny >= H || solid(map.cells[ny * W + nx])) continue;
         const fx = x - W / 2 + 0.5 + dx * 0.5, fz = y - H / 2 + 0.5 + dy * 0.5, tx = dy ? 1 : 0, tz = dx ? 1 : 0;
+        // Пояс між поверхами — над склом вікон першого поверху (вони до 1.3), вікна верхнього поверху — стовпчиками
+        // точно над вікнами першого; де їх нема — через клітинку, але не біля кутів
+        const ax = dy ? 1 : 0, ay = dx ? 1 : 0, isW = (xx, yy) => xx >= 0 && yy >= 0 && xx < W && yy < H && map.cells[yy * W + xx] === T.WALL;
+        const corner = (xx, yy) => (isW(xx + 1, yy) || isW(xx - 1, yy)) && (isW(xx, yy + 1) || isW(xx, yy - 1));
+        const nearCorner = corner(x, y) || [-1, 1].some((k) => !isW(x + ax * k, y + ay * k) || corner(x + ax * k, y + ay * k));
+        const winNear = [-2, -1, 1, 2].some((k) => map.win?.[(y + ay * k) * W + x + ax * k]);
+        const upWin = map.win?.[i] ? true : !nearCorner && !winNear && (dx ? y : x) % 2 === 1;
         for (let st = 1; st < 3; st++) {
-          const yb = e + st * 1.05;
-          if (yb > e + top - 0.25) break;
-          F.box(fx + dx * 0.03, yb, fz + dy * 0.03, dy ? 1.0 : 0.07, 0.09, dx ? 1.0 : 0.07, band);
-          if ((dx ? y : x) % 2 === 0) continue;
-          const yw = yb + 0.28;
-          if (yw + 0.5 > e + top - 0.05) continue;
+          const yb = e + st * 1.38;
+          if (yb > e + top - 0.2) break;
+          F.box(fx + dx * 0.03, yb, fz + dy * 0.03, dy ? 1.0 : 0.07, 0.08, dx ? 1.0 : 0.07, band);
+          if (!upWin) continue;
+          const yw = yb + 0.2, wh = Math.min(0.46, e + top - 0.12 - yw);
+          if (wh < 0.3) continue;
           const ox = fx + dx * 0.025, oz = fz + dy * 0.025, hw = 0.17;
           // UV: зовні зліва направо, щоб відблиск дивився однаково на всіх стінах
           const fl = dx + dy < 0 ? 1 : 0;
-          Wn.poly([[ox - tx * hw, yw, oz - tz * hw], [ox + tx * hw, yw, oz + tz * hw], [ox + tx * hw, yw + 0.46, oz + tz * hw], [ox - tx * hw, yw + 0.46, oz - tz * hw]], [[fl, 0], [1 - fl, 0], [1 - fl, 1], [fl, 1]], white, new THREE.Vector3(dx, 0, dy));
+          Wn.poly([[ox - tx * hw, yw, oz - tz * hw], [ox + tx * hw, yw, oz + tz * hw], [ox + tx * hw, yw + wh, oz + tz * hw], [ox - tx * hw, yw + wh, oz - tz * hw]], [[fl, 0], [1 - fl, 0], [1 - fl, 1], [fl, 1]], white, new THREE.Vector3(dx, 0, dy));
           F.box(ox, yw - 0.06, oz, dy ? 0.46 : 0.08, 0.06, dx ? 0.46 : 0.08, sill);
-          F.box(ox, yw + 0.46, oz, dy ? 0.46 : 0.07, 0.05, dx ? 0.46 : 0.07, band);
+          F.box(ox, yw + wh, oz, dy ? 0.46 : 0.07, 0.05, dx ? 0.46 : 0.07, band);
         }
       }
     }
+    // Без даху високий будинок показуємо «в розрізі»: стіни до першого поверху, без верхніх вікон
+    const ent = list[li];
+    ent.facade = [f0, [F.idx.length, Wn.idx.length]];
+    ent.cut = ids.filter((i) => (map.heights?.[i] || 0) > CUT_H);
   }
   // 🌿 Зелень біля будинків: плющ по стінах, ящики з квітами під вікнами, трава й бур'ян під стінами
   const leafC = [0x3f6b2a, 0x4d7d33, 0x5a8a3a, 0x355e25, 0x6a9442].map((c) => new THREE.Color(c));
@@ -685,7 +700,7 @@ export function buildRoofs(map, board) {
         }
         // Плющ: зелена «пляма» з листочків, що лізе від землі вгору
         if (ivyB && hh < 0.6 && !map.win?.[i]) {
-          const ih = Math.min(wh, 0.6 + hashXY(x, y, 24) * 1.9);
+          const ih = Math.min(wh, CUT_H - 0.05, 0.6 + hashXY(x, y, 24) * 1.9); // не вище за розріз
           const n = Math.round(ih * 22);
           for (let k = 0; k < n; k++) {
             const u = hashXY(x * 7 + k, y * 5 + dx + dy * 3, 25), v = hashXY(x * 5 - k, y * 7 + dx, 26);
@@ -710,11 +725,13 @@ export function buildRoofs(map, board) {
     const fm = new THREE.Mesh(F.geometry(), new THREE.MeshLambertMaterial({ vertexColors: true }));
     fm.castShadow = false; fm.receiveShadow = true; fm.userData.kind = 'facade';
     group.add(fm);
+    facadeMeshes.push([fm, 0]);
   }
   if (Wn.count) {
     const wm = new THREE.Mesh(Wn.geometry(), new THREE.MeshLambertMaterial({ map: windowTexture(true), vertexColors: true, side: THREE.DoubleSide }));
     wm.castShadow = false; wm.receiveShadow = true; wm.userData.kind = 'facade';
     group.add(wm);
+    facadeMeshes.push([wm, 1]);
   }
   const mats = {};
   const mossK = style === 'desert' ? 0.15 : style === 'frozen' || style === 'infernal' ? 0.3 : style === 'swamp' || style === 'elven' ? 1.3 : 1;
@@ -741,6 +758,22 @@ export function buildRoofs(map, board) {
       }
       m.geometry.setDrawRange(0, n);
       m.visible = n > 0;
+      idx.needsUpdate = true;
+    }
+    // Фасадні вікна й пояси — лише в будинків під дахом (у зрізаних верхніх поверхів нема)
+    for (const [m, k] of facadeMeshes) {
+      const full = m.geometry.userData.full, idx = m.geometry.index;
+      let n = 0, from = 0;
+      const put = (s, t) => { idx.array.set(full.subarray(s, t), n); n += t - s; };
+      for (const e of list) {
+        if (!e.facade) continue;
+        const [a, b] = [e.facade[0][k], e.facade[1][k]];
+        put(from, a); // те, що між фасадами (зелень тощо)
+        if (e.visible) put(a, b);
+        from = b;
+      }
+      put(from, full.length);
+      m.geometry.setDrawRange(0, n);
       idx.needsUpdate = true;
     }
   };
