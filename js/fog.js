@@ -5,14 +5,14 @@ import { T } from './mapgen.js';
 // Крізь що не видно: стіни, скелю (порожнечу) і зачинені двері (самі двері видно)
 const OPAQUE = new Set([T.WALL, T.VOID, T.DOOR]);
 
-// Клітинки, які зараз бачать фігурки-джерела. sources = [{ x, y, s }] (s — розмір у клітинках)
+// Клітинки, які зараз бачать фігурки-джерела. sources = [{ x, y, s, r? }] (s — розмір у клітинках, r — своя дальність)
 export function computeVisible(map, sources, radius) {
   const { width: w, height: h, cells } = map;
   const vis = new Uint8Array(w * h);
   const opaque = (x, y) => x < 0 || y < 0 || x >= w || y >= h || OPAQUE.has(cells[y * w + x]);
   for (const src of sources) {
     const ox = src.x + src.s / 2, oy = src.y + src.s / 2; // центр фігурки
-    const r = radius + src.s / 2;
+    const r = (src.r ?? radius) + src.s / 2; // у джерела може бути власна дальність (темнозір, факел)
     const x0 = Math.max(0, Math.floor(ox - r)), x1 = Math.min(w - 1, Math.ceil(ox + r));
     const y0 = Math.max(0, Math.floor(oy - r)), y1 = Math.min(h - 1, Math.ceil(oy + r));
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {

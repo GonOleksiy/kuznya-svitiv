@@ -1266,7 +1266,7 @@ function placeToken(src, at) {
     level: viewLevel,
     x: 0, y: 0,
   };
-  for (const k of ['fig', 'en', 'cls', 'spells', 'spellDC', 'spellAtk', 'castMod', 'charLevel', 'slotsMax', 'pact', 'spellSrc', 'dexMod', 'intMod', 'rv', 'ac', 'speed', 'atk']) if (src[k] != null) t[k] = structuredClone(src[k]);
+  for (const k of ['fig', 'en', 'cls', 'spells', 'spellDC', 'spellAtk', 'castMod', 'charLevel', 'slotsMax', 'pact', 'spellSrc', 'dexMod', 'intMod', 'rv', 'ac', 'speed', 'atk', 'dv', 'hd', 'conMod', 'conSave']) if (src[k] != null) t[k] = structuredClone(src[k]);
   const p = findFreeCell(occ(t), at === 'spawn' ? null : at || viewCell());
   t.x = p.x; t.y = p.y;
   state.tokens.push(t);
@@ -1499,6 +1499,7 @@ function condsStartTurn(t) {
   renderTokenList();
 }
 function renderTokenList() {
+  renderMassHp();
   const active = state.init.order[state.init.turn];
   const others = state.tokens.filter((t) => (t.level ?? 0) !== viewLevel).length;
   $('#token-list').innerHTML = state.tokens.filter((t) => (t.level ?? 0) === viewLevel && (net.role !== 'client' || tokenSeen(t))).map((t) => `
@@ -1507,9 +1508,10 @@ function renderTokenList() {
       <div class="ti-main">
         <div class="ti-name"><span class="ti-nm" title="${net.role === 'client' ? '' : tr('Двічі клікни, щоб перейменувати')}">${esc(t.name)}</span>${t.conc ? ' <span title="Концентрація">🔁</span>' : ''}${(t.keys || []).map((c) => ` <span class="ti-key" style="color:${KEY_HEX[c] || '#d9783a'}" title="${esc(KEY_COLORS[c] || '')} ключ">🗝</span>`).join('')}<span class="kind">${esc(KINDS[t.kind]?.label || '')}${isRev() ? ` · КЗ ${revAC(t)}` : ''}${t.initBonus ? ` · ініц. ${fmtMod(t.initBonus)}` : ''}</span></div>
         <div class="ti-hp">${hideHp(t) ? `<span class="ti-dmg" title="Завдано шкоди">💥 ${Math.max(0, (+t.maxHp || 0) - (+t.hp || 0))}</span><span class="hidden">` : ''}❤
-          <input class="hp" type="number" value="${t.hp}" title="Поточні HP" ${net.role === 'client' ? 'disabled' : ''}>/
+          <input class="hp" type="text" inputmode="text" size="4" value="${t.hp}" title="${esc(tr('Поточні HP. Введи «-12» чи «-2d6+3» — шкода, «+7» — лікування'))}" ${net.role === 'client' ? 'disabled' : ''}>/
           <input class="maxhp" type="number" min="0" value="${t.maxHp}" title="Макс. HP" ${net.role === 'client' ? 'disabled' : ''}>
           <span class="host-only"><button class="hp-btn" data-d="-1" title="−1 HP">−</button><button class="hp-btn" data-d="1" title="+1 HP">+</button></span>${hideHp(t) ? '</span>' : ''}
+          ${state.fog?.on && (state.fog.light || 'day') !== 'day' ? `<label class="ti-vis" title="${esc(tr('Темнозір'))}">👁<select class="ti-dv" ${net.role === 'client' ? 'disabled' : ''}>${[0, 60, 120].map((v) => `<option value="${v}" ${(+t.dv || 0) === v ? 'selected' : ''}>${v ? `${v} ${tr('фт')}` : '—'}</option>`).join('')}</select></label><label class="ti-vis" title="${esc(tr('Світло в руках'))}">🔥<select class="ti-light" ${net.role === 'client' ? 'disabled' : ''}>${[[0, '—'], [10, 'Свічка'], [40, 'Факел'], [60, 'Ліхтар']].map(([v, n]) => `<option value="${v}" ${(+t.light || 0) === v ? 'selected' : ''}>${esc(tr(n))}</option>`).join('')}</select></label>` : ''}
           <label class="ti-alt" title="Висота над поверхнею, фт — політ, левітація (PageUp / PageDown для вибраної фігурки)">🪽<input class="alt" type="number" step="5" min="0" max="500" value="${+t.alt || 0}" ${net.role === 'client' && !canMove(t) ? 'disabled' : ''}></label>
         </div>
         ${t.ds ? dsRow(t) : ''}
@@ -1654,6 +1656,12 @@ $('#token-list').addEventListener('change', (e) => {
   if (t && e.target.classList.contains('alt')) return setAlt(t, +e.target.value || 0);
   if (!t || net.role === 'client') return;
   if (e.target.classList.contains('ti-owner')) { t.owner = e.target.value || null; save(); return; }
+  if (e.target.classList.contains('ti-dv') || e.target.classList.contains('ti-light')) {
+    t[e.target.classList.contains('ti-dv') ? 'dv' : 'light'] = +e.target.value || 0;
+    fogRev++;
+    save();
+    return;
+  }
   const aiRow = e.target.closest('.ti-ai');
   if (aiRow) {
     const v = (c) => aiRow.querySelector(c).value;
@@ -1664,7 +1672,7 @@ $('#token-list').addEventListener('change', (e) => {
     save();
     return;
   }
-  if (e.target.classList.contains('hp')) t.hp = parseInt(e.target.value, 10) || 0;
+  if (e.target.classList.contains('hp')) { hpInput(t, e.target.value); renderTokenList(); save(); return; }
   if (e.target.classList.contains('maxhp')) t.maxHp = Math.max(0, parseInt(e.target.value, 10) || 0);
   refreshLabel(t);
   save();
@@ -4180,6 +4188,25 @@ let fogVis = null;       // що герої бачать просто зараз
 const isHero = (t) => t.kind === 'hero' || !!t.owner;
 const fogOn = () => !!state.fog?.on && !!map;
 const fogSrc = (t) => ({ x: t.x, y: t.y, s: occ(t) });
+// Освітлення: «день» — усі бачать на дальність зору; «сутінки» — без темнозору лише на 30 фт; «темрява» — лише темнозір
+// і світло: власне (факел, ліхтар) чи будь-яке джерело на карті, яке герой бачить зі звичайної дальності
+const LIGHT_PROPS = { torch: 40, lantern: 30, candles: 10, fireplace: 30, campfire: 40, stove: 10 };
+function sightR(t, radius, mode) {
+  const base = mode === 'dim' ? Math.min(radius, 6) : 0.6;
+  return Math.min(radius, Math.max(base, (+t.dv || 0) / 5, (+t.light || 0) / 5));
+}
+function partyVis(g, lm, i) {
+  const f = state.fog, radius = clamp(f.radius || 12, 1, 60), mode = f.light || 'day';
+  const hs = state.tokens.filter((t) => isHero(t) && (t.level ?? 0) === i), st = seeThrough(g, lm);
+  if (mode === 'day') return computeVisible(st, hs.map(fogSrc), radius);
+  const near = computeVisible(st, hs.map((t) => ({ ...fogSrc(t), r: sightR(t, radius, mode) })), radius);
+  const lights = state.tokens.filter((t) => (t.level ?? 0) === i && +t.light > 0).map((t) => ({ ...fogSrc(t), r: t.light / 5 }));
+  for (const p of g.props || []) if (LIGHT_PROPS[p.type]) lights.push({ x: p.x, y: p.y, s: 1, r: LIGHT_PROPS[p.type] / 5 });
+  if (!lights.length) return near;
+  const lit = computeVisible(st, lights, radius), far = computeVisible(st, hs.map(fogSrc), radius);
+  for (let k = 0; k < near.length; k++) if (lit[k] && far[k]) near[k] = 1;
+  return near;
+}
 
 // Клітинки будь-якого поверху (для поверху, якого зараз не видно на екрані, рахуємо окремо)
 const gridCache = new WeakMap();
@@ -4215,7 +4242,7 @@ function tokenSeen(t) {
 function fogSignature() {
   if (!state.fog?.on) return 'off';
   const f = state.fog;
-  return `${fogRev}|${viewLevel}|${fogPreview}|${net.role}|${f.auto}|${f.radius}|` + state.tokens.map((t) => `${t.x},${t.y},${t.level},${isHero(t) ? 1 : 0}`).join(';');
+  return `${fogRev}|${viewLevel}|${fogPreview}|${net.role}|${f.auto}|${f.radius}|${f.light}|` + state.tokens.map((t) => `${t.x},${t.y},${t.level},${isHero(t) ? 1 : 0},${t.dv || 0},${t.light || 0}`).join(';');
 }
 
 let fogHiddenSig = '';
@@ -4240,13 +4267,13 @@ function refreshFog() {
       if (!hs.length) return;
       const g = levelGrid(i);
       const ex = ensureExplored(lv, g);
-      const nx = mergeExplored(ex, computeVisible(seeThrough(g, lv.map), hs.map(fogSrc), radius));
+      const nx = mergeExplored(ex, partyVis(g, lv.map, i));
       if (nx !== ex) { lv.explored = nx; changed = true; }
     });
   }
   let shown = ensureExplored(state.levels[viewLevel], map);
   if (f.auto !== false) {
-    fogVis = computeVisible(seeThrough(map, state.map), heroesOn(viewLevel).map(fogSrc), radius);
+    fogVis = partyVis(map, state.map, viewLevel);
     if (!host) shown = mergeExplored(shown, fogVis); // у гравця відкривається одразу, не чекаючи майстра
   } else {
     // Лише ручний режим: усе, що відкрив майстер, видно повністю
@@ -4294,12 +4321,14 @@ function syncFogForm() {
   $('#fog-auto').checked = f.auto !== false;
   $('#fog-radius').value = r;
   $('#fog-radius-val').textContent = `${r} кл. (${r * 5} фт)`;
+  $('#fog-light').value = f.light || 'day';
   $('#fog-preview').checked = fogPreview;
   $('#fog-opts').classList.toggle('hidden', !f.on);
 }
 function setFog(patch) {
   state.fog = { on: false, auto: true, radius: 12, ...state.fog, ...patch };
   syncFogForm();
+  renderTokenList();
   fogRev++;
   save();
 }
@@ -4309,6 +4338,7 @@ $('#fog-on').addEventListener('change', (e) => {
 });
 $('#fog-auto').addEventListener('change', (e) => setFog({ auto: e.target.checked }));
 $('#fog-radius').addEventListener('input', (e) => setFog({ radius: parseInt(e.target.value, 10) || 12 }));
+$('#fog-light').addEventListener('change', (e) => { setFog({ light: e.target.value }); renderTokenList(); });
 $('#fog-preview').addEventListener('change', (e) => { fogPreview = e.target.checked; fogRev++; });
 $('#fog-reveal-all').addEventListener('click', () => {
   const lv = state.levels[viewLevel];
@@ -4789,6 +4819,8 @@ function receiveHero(peerId, name, tok) {
     spellDC: tok.spellDC != null ? clamp(tok.spellDC | 0, 1, 40) : null, spellAtk: tok.spellAtk != null ? clamp(tok.spellAtk | 0, -5, 25) : null,
     castMod: tok.castMod != null ? clamp(tok.castMod | 0, -5, 15) : null, charLevel: clamp(tok.charLevel | 0, 1, 20),
     dexMod: clamp(tok.dexMod | 0, -5, 10), intMod: clamp(tok.intMod | 0, -5, 10), rv: tok.rv ? sanitizeRv(tok.rv) : null,
+    dv: [0, 60, 90, 120].includes(+tok.dv) ? +tok.dv : 0, conMod: clamp(tok.conMod | 0, -5, 10), conSave: clamp(tok.conSave | 0, -5, 20),
+    hd: Array.isArray(tok.hd) ? tok.hd.slice(0, 4).filter((x) => Array.isArray(x)).map(([n, d]) => [clamp(n | 0, 1, 20), [6, 8, 10, 12].includes(+d) ? +d : 8]) : null,
     slotsMax: Array.isArray(tok.slotsMax) ? tok.slotsMax.slice(0, 9).map((v) => clamp(v | 0, 0, 9)) : null,
     pact: tok.pact ? { count: clamp(tok.pact.count | 0, 0, 4), level: clamp(tok.pact.level | 0, 1, 5) } : null,
     spellSrc: tok.spellSrc && typeof tok.spellSrc === 'object' ? Object.fromEntries(Object.entries(tok.spellSrc).filter(([id, v]) => SPELL[id] && Array.isArray(v)).slice(0, 60)
@@ -5248,6 +5280,122 @@ function performCast(req, fromName) {
   save();
 }
 
+// Зміна хітів зі столу: шкода (з урахуванням тимчасових хітів і падіння) чи лікування — з рядком у журналі.
+// Шкода тому, хто тримає концентрацію, — одразу рятівний кидок Статури (СК 10 або половина шкоди, до 30)
+function changeHp(t, delta, note = '') {
+  delta = Math.round(delta);
+  if (!delta) return;
+  if (delta < 0) hurt(t, -delta);
+  else t.hp = Math.min(+t.maxHp || t.hp + delta, (+t.hp || 0) + delta);
+  log(`${delta < 0 ? '💥' : '💚'} ${esc(t.name)}: ${delta < 0 ? `−${-delta}` : `+${delta}`} ${tr('хітів')}${note ? ` ${esc(note)}` : ''} (${t.hp}/${t.maxHp})${t.hp === 0 ? ` — ${tr('падає!')}` : ''}`, delta < 0 && t.hp === 0 ? 'fail' : 'info');
+  if (delta < 0 && t.conc) {
+    const dc = Math.min(30, Math.max(10, Math.floor(-delta / 2)));
+    if (t.hp <= 0) applyTokenPatch(t, { conc: null }, true);
+    else if (t.conSave != null) {
+      const r = rollFormula(`1d20${fmtMod(t.conSave)}`), ok = r.total >= dc;
+      log(`🔁 ${esc(t.name)}: ${tr('концентрація')} «${esc(t.conc)}» — ${tr('Статура')} ${describeRoll(r)} = <b>${r.total}</b> ${tr('проти СК')} ${dc}: ${ok ? tr('утримує') : tr('втрачає')}`, ok ? 'info' : 'fail');
+      if (!ok) applyTokenPatch(t, { conc: null }, true);
+    } else log(`🔁 ${esc(t.name)}: ${tr('кидок Статури на концентрацію')} «${esc(t.conc)}», ${tr('СК')} ${dc}`, 'info');
+  }
+  refreshLabel(t);
+}
+// Поле хітів: «23» — стільки й буде; «-23», «+7», «-2d6+3», «+1d8» — шкода чи лікування (формулу кидає майстер)
+function hpInput(t, raw) {
+  const v = String(raw).trim().replace(/[−–]/g, '-').replace(/\s+/g, '').replace(/к/gi, 'd');
+  const m = v.match(/^([+-])(.+)$/);
+  if (!m) { const n = parseInt(v, 10); if (Number.isFinite(n)) t.hp = clamp(n, -999, 99999); refreshLabel(t); return; }
+  let amt;
+  if (/^\d+$/.test(m[2])) amt = +m[2];
+  else { try { const r = rollFormula(m[2]); amt = r.total; } catch (e) { return toast(e.message, true); } }
+  changeHp(t, m[1] === '-' ? -amt : amt, /d/i.test(m[2]) ? `(${m[2]})` : '');
+}
+
+// ⏳ / ⛺ Відпочинок героїв (правила 2024): короткий — кубики хітів і комірки договору, довгий — усе
+const hdTotal = (t) => (t.hd || []).reduce((a, [n]) => a + n, 0);
+const hdLeft = (t) => Math.max(0, hdTotal(t) - (t.hdUsed || 0));
+const hdDie = (t) => Math.max(...(t.hd || [[1, 8]]).map(([, d]) => d));
+function hdRow(t) {
+  return `<span class="hd-row" data-id="${t.id}"><b>${esc(t.name)}</b> ${t.hp}/${t.maxHp} · ${tr('кубиків хітів')}: ${hdLeft(t)}/${hdTotal(t)} ${hdLeft(t) && t.hp < t.maxHp ? `<button data-hd="1">🎲 ${tr('Кинути')} 1d${hdDie(t)}${fmtMod(t.conMod || 0)}</button>` : ''}</span>`;
+}
+$('#rest-short').addEventListener('click', () => {
+  const hs = state.tokens.filter(isHero);
+  if (!hs.length) return toast(tr('На карті немає героїв'), true);
+  log(`⏳ ${tr('Короткий відпочинок (1 година)')}`, 'info');
+  for (const t of hs) {
+    if (t.pact) { const used = [...(t.slotsUsed || [])]; used[(t.slotsMax || []).length] = 0; t.slotsUsed = used; }
+    if (t.hd?.length) logLocal(hdRow(t), 'info');
+    else logLocal(`<b>${esc(t.name)}</b>: ${tr('кубиків хітів немає в даних — додай героя з аркуша персонажа')}`, 'info');
+  }
+  renderSpellPanel();
+  save();
+});
+$('#dice-log').addEventListener('click', (e) => {
+  const b = e.target.closest('.hd-row button[data-hd]');
+  if (!b) return;
+  const row = b.closest('.hd-row'), t = getToken(row.dataset.id);
+  if (!t || !hdLeft(t)) return;
+  const r = rollFormula(`1d${hdDie(t)}${fmtMod(t.conMod || 0)}`);
+  t.hdUsed = (t.hdUsed || 0) + 1;
+  changeHp(t, Math.max(0, r.total), `(${tr('кубик хітів')} ${describeRoll(r)})`);
+  row.outerHTML = hdRow(t);
+  renderTokenList();
+  save();
+});
+$('#rest-long').addEventListener('click', () => {
+  const hs = state.tokens.filter(isHero);
+  if (!hs.length) return toast(tr('На карті немає героїв'), true);
+  if (!confirm(tr('Довгий відпочинок (8 годин): герої відновлять усі хіти, комірки заклинань і кубики хітів. Продовжити?'))) return;
+  for (const t of hs) {
+    if (isRev()) applyTokenPatch(t, { rest: 1 });
+    if (t.conc) applyTokenPatch(t, { conc: null }, true);
+    t.hp = t.maxHp;
+    delete t.thp;
+    t.slotsUsed = [];
+    t.hdUsed = 0;
+    delete t.ds;
+    const ex = (t.conds || []).find((c) => c.id === 'exhaustion');
+    if (ex) { ex.lvl = (ex.lvl || 1) - 1; if (ex.lvl <= 0) t.conds = t.conds.filter((c) => c !== ex); }
+    refreshLabel(t);
+  }
+  log(`⛺ ${tr('Довгий відпочинок: герої повністю відновились')} (${hs.map((t) => esc(t.name)).join(', ')})`, 'info');
+  renderTokenList();
+  renderSpellPanel();
+  save();
+});
+
+// Шкода кільком: список фігурок поверху з галочками «зачепило» й «½»
+function renderMassHp() {
+  const box = $('#mass-list');
+  if (!box || !$('#mass-hp').open) return;
+  const keep = new Map([...box.querySelectorAll('li')].map((li) => [li.dataset.id, [li.querySelector('.m-on').checked, li.querySelector('.m-half').checked]]));
+  box.innerHTML = state.tokens.filter((t) => (t.level ?? 0) === viewLevel).map((t) => {
+    const [on, half] = keep.get(t.id) || [t.id === selectedId, false];
+    return `<li data-id="${t.id}"><label><input type="checkbox" class="m-on" ${on ? 'checked' : ''}> ${esc(t.name)} <small>${t.hp}/${t.maxHp}</small></label><label class="m-h" title="${esc(tr('Пройшов рятівний кидок — половина'))}"><input type="checkbox" class="m-half" ${half ? 'checked' : ''}> ½</label></li>`;
+  }).join('') || `<li class="muted">${tr('На цьому поверсі нікого немає')}</li>`;
+}
+$('#mass-hp').addEventListener('toggle', renderMassHp);
+$('#mass-go').addEventListener('click', () => {
+  const v = $('#mass-amt').value.trim().replace(/[−–]/g, '-').replace(/\s+/g, '').replace(/к/gi, 'd');
+  const m = v.match(/^([+-]?)(.+)$/);
+  const picked = [...$('#mass-list').querySelectorAll('li[data-id]')].filter((li) => li.querySelector('.m-on').checked);
+  if (!m || !picked.length) return toast(tr('Введи шкоду (напр. -8d6) і познач цілі'), true);
+  let amt, r = null;
+  if (/^\d+$/.test(m[2])) amt = +m[2];
+  else { try { r = rollFormula(m[2]); amt = r.total; } catch (e) { return toast(e.message, true); } }
+  const heal = m[1] === '+';
+  log(`${heal ? '💚' : '💥'} ${tr(heal ? 'Лікування групи' : 'Шкода по групі')} ${r ? `${esc(m[2])} ${describeRoll(r)} = ` : ''}<b>${amt}</b> → ${picked.length} ${tr('цілям')}`, 'info');
+  for (const li of picked) {
+    const t = getToken(li.dataset.id);
+    if (!t) continue;
+    const half = li.querySelector('.m-half').checked;
+    const a = half ? Math.floor(amt / 2) : amt;
+    changeHp(t, heal ? a : -a, half ? tr('(половина)') : '');
+  }
+  renderTokenList();
+  renderMassHp();
+  save();
+});
+
 function playFx(fx) {
   if ((fx.level ?? 0) !== viewLevel) return;
   spellFx.play(fx);
@@ -5261,11 +5409,8 @@ $('#dice-log').addEventListener('click', (e) => {
   const t = getToken(row.dataset.id);
   if (!t) return;
   const amt = +b.dataset.amt;
-  if (amt < 0) hurt(t, -amt);
-  else t.hp = Math.min(t.maxHp, t.hp + amt);
-  refreshLabel(t);
+  changeHp(t, amt);
   renderTokenList();
-  if (amt) log(`${amt < 0 ? '💥' : '💚'} ${esc(t.name)}: ${amt < 0 ? `−${-amt}` : `+${amt}`} хітів (${t.hp}/${t.maxHp})${t.hp === 0 ? ' — падає!' : ''}`, amt < 0 && t.hp === 0 ? 'fail' : 'info');
   row.innerHTML = `<span>${esc(t.name)}</span> <small>✓ ${amt ? (amt < 0 ? `−${-amt}` : `+${amt}`) : 'без змін'}</small>`;
   save();
 });
@@ -5981,7 +6126,7 @@ function hostFogVis() {
   return state.levels.map((lv, i) => {
     const g = levelGrid(i);
     if (!g) return null;
-    if (f.auto !== false) return computeVisible(seeThrough(g, lv.map), state.tokens.filter((t) => isHero(t) && (t.level ?? 0) === i).map(fogSrc), radius);
+    if (f.auto !== false) return partyVis(g, lv.map, i);
     return Uint8Array.from(ensureExplored(lv, g), (c) => (c === '1' ? 1 : 0));
   });
 }
