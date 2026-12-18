@@ -72,6 +72,13 @@ def same(a, b):
     return a.startswith(b) or b.startswith(a)
 
 
+def only_history(sha):
+    """Коміт змінює лише саму презентацію — для нього слайд не потрібен."""
+    out = subprocess.run(['git', '-C', str(ROOT), 'show', '--name-only', '--pretty=format:', sha],
+                         capture_output=True).stdout.decode('utf-8').split()
+    return bool(out) and all(f.startswith('history/') or f == 'tools/history_update.py' for f in out)
+
+
 def update(data, commits):
     known = {c['sha'] for c in data.get('commits', [])}
     stages = data.get('stages', [])
@@ -89,6 +96,8 @@ def update(data, commits):
                 if i <= li:
                     rec['stage'] = s['id']
                     break
+        elif only_history(c['sha']):
+            continue
         else:
             title, changes = split_changes(c['subject'], c['body'])
             rec.update({'auto': True, 'title': title, 'changes': changes, 'shot': None})
