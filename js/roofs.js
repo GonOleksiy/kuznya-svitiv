@@ -612,7 +612,9 @@ export function buildRoofs(map, board) {
   for (const o of rounds) {
     let base = 0;
     for (let y = Math.floor(o.y - o.r); y <= Math.ceil(o.y + o.r - 1); y++) for (let x = Math.floor(o.x - o.r); x <= Math.ceil(o.x + o.r - 1); x++) if (x >= 0 && y >= 0 && x < W && y < H) base = Math.max(base, board.cellElev(x, y));
-    const h1 = hashXY(Math.floor(o.x), Math.floor(o.y), 7), h2 = hashXY(Math.floor(o.x), Math.floor(o.y), 8);
+    // Вежі муру — однакові по всьому місту (дах і колір беремо від першої)
+    const k0 = o.solid && o.top === 'cone' ? rounds.find((q) => q.solid && q.top === 'cone') : o;
+    const h1 = hashXY(Math.floor(k0.x), Math.floor(k0.y), 7), h2 = hashXY(Math.floor(k0.x), Math.floor(k0.y), 8);
     let kind = o.t === 'tower' ? 'slate' : o.top === 'wood' ? (h1 < 0.5 ? 'thatch' : 'shingle') : pickW(table, h1);
     if (kind === 'thatch' && o.solid) kind = 'shingle';
     let color = o.t === 'tower' ? [0x4b4f86, 0x5a3f7a, 0x2f5a72][Math.floor(h2 * 3)] : ROOF[kind].colors[Math.floor(h2 * ROOF[kind].colors.length) % ROOF[kind].colors.length];

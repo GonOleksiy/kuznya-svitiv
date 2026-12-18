@@ -127,7 +127,7 @@ export function generateMap({ width, height, theme, seed, city }) {
     const c = genCity(w, h, makeRng(`city|${seed}|${w}x${h}|${city?.kind}|${city?.walls}|${city?.river}|${city?.relief}|${city?.purpose || ''}|${city?.wallType || ''}`), city || {});
     // Малюється як «таверна» (дерев'яні підлоги, трава, міські моделі)
     return { width: w, height: h, theme: 'tavern', seed: String(seed), cells: Array.from(c.grid.c), props: c.props, spawn: c.spawn,
-      locks: {}, heights: c.heights, tone: c.tone, win: c.win, elev: c.elev, areas: c.areas, round: c.round, cityName: c.name, cityIntro: c.intro, cityPurpose: c.purpose };
+      locks: {}, heights: c.heights, tone: c.tone, win: c.win, elev: c.elev, areas: c.areas, round: c.round, crenel: c.crenel, gates: c.gates, wtowers: c.towers, cityName: c.name, cityIntro: c.intro, cityPurpose: c.purpose };
   }
   const fn = { dungeon: genDungeon, cave: genCave, tavern: genTavern, forest: genForest }[theme] || genDungeon;
   const { grid, props, spawn } = fn(w, h, rng);

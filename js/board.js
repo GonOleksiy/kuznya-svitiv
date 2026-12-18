@@ -470,7 +470,7 @@ export class Board {
     const g = new GB(), wd = new GB(), rk = new GB(), fr = new GB(), wn = new GB(), st = new GB();
     this.buildPalisade(map, wd);
     this.buildRocks(map, rk);
-    if (!list.length && !wd.count && !rk.count) return;
+    if (!list.length && !wd.count && !rk.count && !map.crenel?.length && !map.gates?.length && !map.wtowers?.length) return;
     const N = 40;
     for (const o of list) {
       const cells = roundValid(map, o);
@@ -647,6 +647,79 @@ export class Board {
             for (let y = yl + 0.18; y < yt; y += 0.2) st.box(x, y, z, Math.abs(tx) * 0.32 + 0.04, 0.035, Math.abs(tz) * 0.32 + 0.04, sideC);
           } }
       }
+    }
+    // 🏰 Зубці кам'яного муру (зовнішній край бойового ходу й квадратних веж)
+    for (const [i, m] of map.crenel || []) {
+      const x = i % w, y = Math.floor(i / w);
+      if (map.cells[i] !== T.WALL) continue;
+      const top = this.wallBase(x, y) + this.hAt(i, this.wallHeight), col = new THREE.Color(map.tone?.[i] || pal.wall).multiplyScalar(0.97);
+      const X = x - w / 2, Z = y - h / 2, D = 0.24, MW = 0.3, MH = 0.42;
+      const k = (x * 7 + y * 3) % 2; // зубці через один уздовж усього муру
+      for (const [bit, horiz, fix] of [[1, true, 0], [2, true, 1 - D], [4, false, 0], [8, false, 1 - D]]) {
+        if (!(m & bit)) continue;
+        // Низький парапет на всю довжину й зубці над ним
+        if (horiz) g.box(X + 0.5, top, Z + fix + D / 2, 1, 0.16, D, col); else g.box(X + fix + D / 2, top, Z + 0.5, D, 0.16, 1, col);
+        for (const c of k ? [0.25] : [0.75]) {
+          if (horiz) g.box(X + c, top + 0.16, Z + fix + D / 2, MW, MH - 0.16, D, col);
+          else g.box(X + fix + D / 2, top + 0.16, Z + c, D, MH - 0.16, MW, col);
+        }
+      }
+    }
+    // 🚪 Брами: кам'яна арка над проїздом, стулки відчинені всередину, піднята ґрата. Окремий меш —
+    // фігурки проходять під аркою, а не вилазять на неї (main.surfaceY його не бачить)
+    const gt = new GB(), gw = new GB();
+    for (const G of map.gates || []) {
+      const W = G.horiz ? G.w : G.h, U0 = G.horiz ? G.x : G.y, V0 = G.horiz ? G.y : G.x;
+      let base = Infinity;
+      for (let j = G.y; j < G.y + G.h; j++) for (let i = G.x; i < G.x + G.w; i++) base = Math.min(base, this.cellElev(i, j));
+      const H0 = G.wallH || 2.6, spring = Math.min(1.25, H0 * 0.42), crown = H0 - 0.45, col = new THREE.Color(0x8e8a82), dark = new THREE.Color(0x2a2a2e);
+      const at = (u, v) => (G.horiz ? [u - w / 2, v - h / 2] : [v - w / 2, u - h / 2]);
+      const box = (B, u, v, su, y, sy, sv, c) => { const [x, z] = at(u, v); B.box(x, y, z, G.horiz ? su : sv, sy, G.horiz ? sv : su, c); };
+      const N = Math.max(8, W * 5);
+      for (let k = 0; k < N; k++) {
+        const u = U0 + (k + 0.5) * W / N, t = (u - U0 - W / 2) / (W / 2), ya = spring + (crown - spring) * Math.sqrt(Math.max(0, 1 - t * t));
+        box(gt, u, V0 + 1, W / N + 0.01, base + ya, H0 - ya, 2, col);
+      }
+      // Зубці над брамою з боку поля
+      const vo = G.out < 0 ? V0 + 0.12 : V0 + 1.88;
+      box(gt, U0 + W / 2, vo, W, base + H0, 0.16, 0.24, col);
+      for (let u = U0 + 0.25; u < U0 + W; u += 0.6) box(gt, u, vo, 0.3, base + H0 + 0.16, 0.26, 0.24, col);
+      // Піднята ґрата з гострими кінцями біля зовнішнього краю арки
+      const vg = G.out < 0 ? V0 + 0.45 : V0 + 1.55;
+      for (let u = U0 + 0.2; u < U0 + W - 0.1; u += 0.22) {
+        const t = (u - U0 - W / 2) / (W / 2), ya = spring + (crown - spring) * Math.sqrt(Math.max(0, 1 - t * t));
+        box(gw, u, vg, 0.04, base + ya - 0.32, 0.34, 0.05, dark);
+      }
+      // Стулки: на завісах одразу за ґратою, відчинені всередину вздовж стінок проїзду — їх видно крізь арку
+      const dir = G.out < 0 ? 1 : -1, L = Math.min(1.5, W / 2 - 0.05), vin = vg + dir * 0.12, hl = spring + (crown - spring) * 0.55;
+      const wood = new THREE.Color(0x6b4220), band = new THREE.Color(0x2b2b30);
+      for (const uh of [U0 + 0.1, U0 + W - 0.1]) {
+        box(gw, uh, vin + dir * L / 2, 0.1, base, hl, L, wood);
+        for (const yb of [0.25, hl - 0.3]) box(gw, uh, vin + dir * L / 2, 0.12, base + yb, 0.07, L * 0.92, band);
+      }
+    }
+    // Двері веж муру: унизу з боку міста й на рівні бойового ходу (декор: кам'яне обрамлення, дошки, окуття)
+    for (const t of map.wtowers || []) for (const [dx, dy, up] of t.doors || []) {
+      const px = Math.floor(t.x + dx * (t.r + 0.5) - (dx ? 0 : 0.5)), py = Math.floor(t.y + dy * (t.r + 0.5) - (dy ? 0 : 0.5));
+      if (px < 0 || py < 0 || px >= w || py >= h) continue;
+      const k = py * w + px;
+      const y0 = up ? this.wallBase(px, py) + this.hAt(k, this.wallHeight) : this.cellElev(px, py);
+      const H = up ? 1.05 : 1.45, D = t.r - 0.06, X = t.x - w / 2 + dx * D, Z = t.y - h / 2 + dy * D;
+      const along = (W, Hh, T, off, y, c, B = c === stone ? gt : gw) => B.box(X + dx * off, y, Z + dy * off, dx ? T : W, Hh, dx ? W : T, c);
+      const stone = new THREE.Color(0x77736c), wood = new THREE.Color(0x5e3a1c), iron = new THREE.Color(0x2b2b30);
+      along(1.0, H + 0.14, 0.16, 0.02, y0, stone);          // обрамлення
+      for (let s2 = 0; s2 < 3; s2++) along(0.8 - s2 * 0.22, 0.08, 0.16, 0.02, y0 + H + 0.14 + s2 * 0.08, stone); // ступінчаста арка
+      along(0.78, H, 0.1, 0.1, y0, wood);                    // стулка
+      for (const yb of [0.22, H - 0.3]) along(0.8, 0.06, 0.06, 0.15, y0 + yb, iron);
+      along(0.06, 0.06, 0.06, 0.17, y0 + H * 0.5, iron);     // кільце
+    }
+    this.gateMesh = null;
+    if (gt.count) {
+      const m = new THREE.Mesh(gt.geometry(), new THREE.MeshLambertMaterial({ map: brickTexture('#f2f2f2'), vertexColors: true }));
+      m.castShadow = m.receiveShadow = true;
+      this.group.add(m);
+      this.gateMesh = m;
+      if (gw.count) { const m2 = new THREE.Mesh(gw.geometry(), new THREE.MeshLambertMaterial({ map: woodTexture(), vertexColors: true })); m2.castShadow = true; m.add(m2); }
     }
     if (g.count) {
       const mat = new THREE.MeshLambertMaterial({ map: brickTexture('#f2f2f2'), vertexColors: true });

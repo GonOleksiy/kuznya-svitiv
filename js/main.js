@@ -236,7 +236,7 @@ function computeMap(m) {
     return {
       width: m.width, height: m.height, theme: m.base || 'dungeon', style: m.style, seed: m.seed || 'custom',
       cells: m.cells, props: noTaken(m.props || []), heights: m.heights || null, elev: m.elev || null, tone: m.tone || null, win: m.win || null, spawn: m.spawn || { x: m.width >> 1, y: m.height >> 1 },
-      locks: m.locks || {}, round: m.round || null,
+      locks: m.locks || {}, round: m.round || null, crenel: m.crenel || null, gates: m.gates || null, wtowers: m.wtowers || null,
     };
   }
   if (m.theme === 'ai' && m.layout) { const a = layoutToMap(m.layout, m.width, m.height); return { ...a, props: noTaken(a.props), style: m.style }; }
@@ -3308,7 +3308,7 @@ function materializeLevel(i) {
   const mm = {
     theme: 'custom', base: b.theme, style: m.style, width: b.width, height: b.height, seed: b.seed,
     cells: Array.from(b.cells), props: structuredClone(b.props), spawn: { ...b.spawn }, heights: b.heights ? [...b.heights] : null, elev: b.elev ? [...b.elev] : null,
-    tone: b.tone ? [...b.tone] : null, win: b.win ? [...b.win] : null, city: m.city, round: b.round ? structuredClone(b.round) : null,
+    tone: b.tone ? [...b.tone] : null, win: b.win ? [...b.win] : null, city: m.city, round: b.round ? structuredClone(b.round) : null, crenel: b.crenel || null, gates: b.gates || null, wtowers: b.wtowers || null,
     layout: m.layout, prompt: m.prompt, locks: { ...(b.locks || {}) }, doors: m.doors, taken: m.taken, marks: m.marks,
   };
   for (const p of mm.props) p.sd ||= [p.x, p.y]; // «зерно» вигляду: предмет лишається тим самим після правок
@@ -4081,6 +4081,9 @@ async function resizeAll(r) {
     m.props = m.props.map((p) => ({ ...p, x: p.x - r.x0, y: p.y - r.y0 })).filter((p) => p.x >= 0 && p.y >= 0 && p.x + (p.w || 1) <= nw && p.y + (p.h || 1) <= nh);
     m.spawn = { x: clamp((m.spawn?.x ?? 0) - r.x0, 0, nw - 1), y: clamp((m.spawn?.y ?? 0) - r.y0, 0, nh - 1) };
     if (m.round) m.round = m.round.map((o) => ({ ...o, x: o.x - r.x0, y: o.y - r.y0, door: o.door && [o.door[0] - r.x0, o.door[1] - r.y0] }));
+    if (m.wtowers) m.wtowers = m.wtowers.map((t) => ({ ...t, x: t.x - r.x0, y: t.y - r.y0 }));
+    if (m.gates) m.gates = m.gates.map((G) => ({ ...G, x: G.x - r.x0, y: G.y - r.y0 })).filter((G) => G.x >= 0 && G.y >= 0 && G.x + G.w <= nw && G.y + G.h <= nh);
+    if (m.crenel) m.crenel = m.crenel.map(([i, k]) => [(Math.floor(i / m.width) - r.y0) * nw + (i % m.width) - r.x0, k, i % m.width - r.x0, Math.floor(i / m.width) - r.y0]).filter((c) => c[2] >= 0 && c[3] >= 0 && c[2] < nw && c[3] < nh).map(([i, k]) => [i, k]);
     if (m.layout?.areas) m.layout = { ...m.layout, areas: m.layout.areas.map((a) => ({ ...a, x: a.x - r.x0, y: a.y - r.y0 })) };
     Object.assign(m, { width: nw, height: nh, cells, heights, elev });
     autoWalls(m);

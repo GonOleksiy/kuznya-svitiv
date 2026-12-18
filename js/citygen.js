@@ -233,7 +233,7 @@ export function genCity(w, h, r, opts = {}) {
   const elev = makeRelief(w, h, r, RELIEF_AMP[opts.relief] ?? RELIEF_AMP.hills);
 
   // Межі забудови
-  const wm = hasWalls ? 3 : 1;
+  const wm = hasWalls ? (wallType === 'stone' ? 4 : 3) : 1; // кам'яний мур — у дві клітинки завтовшки
   const bx0 = wm + 1, by0 = wm + 1, bx1 = w - wm - 2, by1 = h - wm - 2;
 
   // Головні вулиці: перехрестя біля центру
@@ -287,8 +287,109 @@ export function genCity(w, h, r, opts = {}) {
     }
   }
 
-  // Мур із вежами та брамами. Камінь: круглі вежі з зубцями. Частокіл: загострені колоди й дерев'яні вежі на палях
-  if (hasWalls) {
+  // Мур із вежами та брамами. Камінь: товстий мур із бойовим ходом і зубцями, однакові вежі, брами з аркою.
+  // Частокіл: загострені колоди й дерев'яні вежі на палях
+  const crenel = [], gates = [], towers = []; // зубці: [клітинка, бічні грані назовні: 1 пн, 2 пд, 4 зх, 8 сх]; брами: прорізи під аркою
+  if (hasWalls && wallType === 'stone') {
+    const x0 = 2, y0 = 2, x1 = w - 3, y1 = h - 3;
+    const wallTone = 0x8e8a82, wallH = kind === 'capital' ? 3.2 : kind === 'city' ? 2.8 : 2.6, towerH = wallH + 2.3;
+    // Вежі в усього міста однакові: круглі (із зубцями чи конусом) або квадратні з зубцями
+    const square = r.chance(0.45), cone = !square && r.chance(0.45);
+    const cmask = new Map(), wt = [];
+    const wallAt = (x, y, hh, t = wallTone) => {
+      const o = O(x, y);
+      if (o === 1 || o === 3) return false; // брама або вода
+      g.set(x, y, T.WALL); setO(x, y, 4); heights[y * w + x] = hh; tone[y * w + x] = t;
+      return true;
+    };
+    const cren = (x, y, m) => { if (g.in(x, y)) cmask.set(y * w + x, (cmask.get(y * w + x) || 0) | m); };
+    for (let x = x0; x <= x1; x++) {
+      if (wallAt(x, y0, wallH)) cren(x, y0, 1); if (wallAt(x, y0 + 1, wallH)) cren(x, y0 + 1, 2);
+      if (wallAt(x, y1, wallH)) cren(x, y1, 2); if (wallAt(x, y1 - 1, wallH)) cren(x, y1 - 1, 1);
+    }
+    for (let y = y0; y <= y1; y++) {
+      if (wallAt(x0, y, wallH)) cren(x0, y, 4); if (wallAt(x0 + 1, y, wallH)) cren(x0 + 1, y, 8);
+      if (wallAt(x1, y, wallH)) cren(x1, y, 8); if (wallAt(x1 - 1, y, wallH)) cren(x1 - 1, y, 4);
+    }
+    // Вежа з центром (cx, cy) на осі муру (координати — межі клітинок). Не влазить (брама, вода) — не ставимо
+    const tower = (cx, cy) => {
+      if (round.some((o) => Math.hypot(o.x - cx, o.y - cy) < 4.5) || crenel.some((t) => t.tw && Math.hypot(t.cx - cx, t.cy - cy) < 4.5)) return;
+      if (square) {
+        const cells = [];
+        for (let j = cy - 2; j < cy + 2; j++) for (let i = cx - 2; i < cx + 2; i++) cells.push([i, j]);
+        if (cells.some(([i, j]) => !g.in(i, j) || O(i, j) === 1 || O(i, j) === 3)) return;
+        for (const [i, j] of cells) {
+          wallAt(i, j, towerH);
+          cmask.set(j * w + i, (j === cy - 2 ? 1 : 0) | (j === cy + 1 ? 2 : 0) | (i === cx - 2 ? 4 : 0) | (i === cx + 1 ? 8 : 0));
+        }
+        crenel.push({ tw: true, cx, cy });
+        wt.push({ x: cx, y: cy, r: 2, h: towerH });
+        return;
+      }
+      const cs = roundCells(cx, cy, 1.9, w, h);
+      if (cs.some((c) => O(c.x, c.y) === 1 || O(c.x, c.y) === 3)) return;
+      for (const c of cs) { wallAt(c.x, c.y, towerH); cmask.delete(c.y * w + c.x); }
+      round.push({ x: cx, y: cy, r: 1.9, h: towerH, solid: true, top: cone ? 'cone' : 'crenel', tone: wallTone });
+      wt.push({ x: cx, y: cy, r: 1.9, h: towerH });
+    };
+    // Брами: арка над проїздом крізь усю товщу муру, по вежі з кожного боку
+    const gateRuns = (cells) => {
+      const runs = [];
+      let a = null;
+      cells.forEach(([x, y], k) => {
+        const gate = O(x, y) === 1;
+        if (gate && a == null) a = k;
+        if (!gate && a != null) { runs.push([a, k - 1]); a = null; }
+      });
+      return runs;
+    };
+    for (const [horiz, fixed, isEnd] of [[true, y0, false], [true, y1, true], [false, x0, false], [false, x1, true]]) {
+      const from = (horiz ? x0 : y0) + 3, to = (horiz ? x1 : y1) - 3;
+      const cells = Array.from({ length: to - from + 1 }, (_, k) => (horiz ? [from + k, fixed] : [fixed, from + k]));
+      for (const [a, b] of gateRuns(cells)) {
+        const g0 = from + a, g1 = from + b, f0 = isEnd ? fixed - 1 : fixed, axis = isEnd ? fixed : fixed + 1;
+        gates.push(horiz ? { x: g0, y: f0, w: g1 - g0 + 1, h: 2, horiz: true, out: isEnd ? 1 : -1, wallH } : { x: f0, y: g0, w: 2, h: g1 - g0 + 1, horiz: false, out: isEnd ? 1 : -1, wallH });
+        if (horiz) { tower(g0 - 2, axis); tower(g1 + 3, axis); } else { tower(axis, g0 - 2); tower(axis, g1 + 3); }
+        const inward = isEnd ? -2 : 2;
+        for (const q of [g0 - 1, g1 + 1]) { const [tx, ty] = horiz ? [q, fixed + inward] : [fixed + inward, q]; if (O(tx, ty) === 0) pp.add('torch', tx, ty); }
+      }
+    }
+    // Кутові вежі й проміжні через кожні ~13 клітинок
+    tower(x0 + 1, y0 + 1); tower(x1, y0 + 1); tower(x0 + 1, y1); tower(x1, y1);
+    for (let x = x0 + 13; x < x1 - 6; x += 13) { tower(x, y0 + 1); tower(x, y1); }
+    for (let y = y0 + 12; y < y1 - 6; y += 12) { tower(x0 + 1, y); tower(x1, y); }
+    for (const [i, m] of cmask) if (m && g.c[i] === T.WALL) crenel.push([i, m]);
+    // Двері веж: унизу — з боку міста, нагорі — на бойовий хід (туди, де до вежі примикає мур)
+    for (const t of wt) {
+      const doors = [];
+      for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
+        const px = Math.floor(t.x + dx * (t.r + 0.5) - (dx ? 0 : 0.5)), py = Math.floor(t.y + dy * (t.r + 0.5) - (dy ? 0 : 0.5));
+        if (!g.in(px, py)) continue;
+        const k = py * w + px;
+        if (g.c[k] === T.WALL && Math.abs(heights[k] - wallH) < 0.01) doors.push([dx, dy, 1]);
+        else if (px > x0 + 1 && px < x1 - 1 && py > y0 + 1 && py < y1 - 1 && !doors.some((d) => !d[2])) {
+          // Перед дверима — дві вільні клітинки завширшки у дві (без будинків, води й муру)
+          let free = true;
+          for (let s1 = 0; s1 < 2 && free; s1++) for (let s2 = -1; s2 <= 0 && free; s2++) {
+            const qx = dx ? px + dx * s1 : Math.floor(t.x) + s2, qy = dy ? py + dy * s1 : Math.floor(t.y) + s2;
+            if (![0, 1, 2, 6].includes(O(qx, qy))) free = false;
+          }
+          if (free) {
+            doors.push([dx, dy, 0]);
+            for (let s1 = 0; s1 < 2; s1++) for (let s2 = -1; s2 <= 0; s2++) {
+              const qx = dx ? px + dx * s1 : Math.floor(t.x) + s2, qy = dy ? py + dy * s1 : Math.floor(t.y) + s2;
+              if (O(qx, qy) === 0 || O(qx, qy) === 6) { g.set(qx, qy, T.PATH); setO(qx, qy, 2); }
+            }
+          }
+        }
+      }
+      t.doors = doors;
+    }
+    towers.push(...wt);
+    for (let k = crenel.length - 1; k >= 0; k--) if (crenel[k].tw) crenel.splice(k, 1);
+    areas.push({ type: 'walls', label: '🏰 Кам\'яні мури з вежами',
+      notes: `Мури у дві сажні завтовшки з бойовим ходом за зубцями, ${square ? 'квадратні' : 'круглі'} вежі й брами з аркою та стулками. На мури не вилізеш без мотузки й кішки (Атлетика, СК 15); нагору — сходами у вежах.`, x: 0, y: 0, w: 0, h: 0 });
+  } else if (hasWalls) {
     const x0 = 2, y0 = 2, x1 = w - 3, y1 = h - 3;
     const wood = wallType === 'wood';
     const wallTone = wood ? PALISADE_TONE : 0x8e8a82, wallH = wood ? 1.7 : kind === 'capital' ? 2.6 : 2.2, towerH = wood ? 2.4 : wallH + 1;
@@ -597,7 +698,7 @@ export function genCity(w, h, r, opts = {}) {
   const spawnY = hasWalls ? h - 2 : Math.min(h - 1, cy + 4);
   const spawn = { x: cx, y: village ? cy : spawnY };
   return {
-    grid: g, props: pp.props, spawn, heights, tone, win, elev: roundElev(elev), areas, round,
+    grid: g, props: pp.props, spawn, heights, tone, win, elev: roundElev(elev), areas, round, crenel, gates, towers,
     name: r.pick(CITY_NAMES), kind, purpose,
     intro: `${P.icon} ${P.label}: ${r.pick(P.why)}. ${P.notes}`,
   };
