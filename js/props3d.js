@@ -1052,6 +1052,20 @@ export function buildProps3D(map, parent, { maxLights = 10 } = {}) {
         o.position.z += dy * off;
       }
     }
+    // Вивіска, смолоскип, ліхтар, стяг на стіні не мають пролазити крізь дах: верх — нижче за верх стіни
+    if (p.type === 'sign' || (wall && ['torch', 'banner'].includes(p.type))) {
+      const wx = p.type === 'sign' ? p.x : p.x + wall[0], wy = p.type === 'sign' ? p.y : p.y + wall[1];
+      const wh = at(wx, wy) === WALL ? map.heights?.[wy * map.width + wx] || 0 : 0;
+      if (wh > 0.3) {
+        o.updateMatrixWorld(true);
+        const top = bb.setFromObject(o).max.y, lim = wh - 0.12;
+        if (top > lim) {
+          const dy = Math.min(top - lim, 0.7);
+          o.position.y -= dy;
+          if (top - dy > lim) o.scale.multiplyScalar(Math.max(0.55, lim / (top - dy)));
+        }
+      }
+    }
     // Дрібниці на стільниці / тумбі: висота — верх предмета під ними
     if (Array.isArray(p.sh)) {
       // На полиці: зсуваємось уздовж полиці на u і «пускаємо промінь» згори вниз від потрібного рівня — до дошки під ним

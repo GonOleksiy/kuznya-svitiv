@@ -32,6 +32,7 @@ import { FogLayer, computeVisible, emptyExplored, mergeExplored, setExploredRect
 import { Weather, mountWeatherDial, weatherOf, weatherHint, WEATHERS, sunElev, fmtHour } from './weather.js';
 import { buildRoofs, roofAt, houseLevels } from './roofs.js';
 import { Puddles } from './puddles.js';
+import { Smoke } from './smoke.js';
 import { HIDDEN_LAYER } from './batch.js';
 
 const $ = (s) => document.querySelector(s);
@@ -106,6 +107,11 @@ new ResizeObserver(resize).observe(stage);
 resize();
 
 const board = new Board(scene, renderer);
+// Місто під другими поверхами (лише показ) і висота другого поверху
+let bgBoard = null;
+const STOREY = 1.38;
+// Висота землі під точкою з урахуванням того, що поверх над містом піднято
+const boardH = (x, z) => board.heightAt(x, z) + (board.yOff || 0);
 board.sun = sun;
 // 🌦️ Погода й час доби (state.weather) — діє на світло, опади, туман
 const weather = new Weather({ scene, hemi, sun, board, camera, target: () => controls.target, mobile: matchMedia('(max-width: 760px)').matches });
@@ -254,7 +260,36 @@ async function buildMap(resetCamera) {
   } else {
     map = computeMap(m);
     board.doorState = m.doors || {};
+    // Другі поверхи будинків — над містом: унизу видно місто (стіни першого поверху до перекриття),
+    // а поверх стоїть на висоті другого поверху кожного будинку
+    const lv = state.levels[viewLevel];
+    let gi = -1;
+    if (lv?.houses && !lv.basement) for (let i = viewLevel - 1; i >= 0; i--) if (!state.levels[i].houses && !state.levels[i].basement) { gi = i; break; }
+    if (gi >= 0) {
+      const g = computeMap(state.levels[gi].map);
+      bgBoard ||= new Board(scene, renderer);
+      bgBoard.props3d = state.props3d !== false;
+      bgBoard.cutH = STOREY;
+      bgBoard.build(g);
+      bgBoard.setWallHeight(state.wallHeight);
+      const cut = new Set();
+      for (let i = 0; i < g.width * g.height; i++) if (bgBoard.levelH?.[i] > 0) cut.add(i);
+      bgBoard.setCut(cut);
+      const el = new Float32Array(map.width * map.height);
+      for (let i = 0; i < el.length; i++) {
+        const b0 = bgBoard.levelBase?.[i];
+        el[i] = map.cells[i] !== T.VOID && b0 !== undefined && !Number.isNaN(b0) ? b0 : g.elev?.[i] || 0;
+      }
+      map = { ...map, elev: Array.from(el) };
+      board.overlay = true; board.yOff = STOREY;
+    } else {
+      bgBoard?.clear();
+      board.overlay = false; board.yOff = 0;
+    }
     board.build(map);
+    board.group.position.y = board.yOff;
+    board.group.updateMatrix();
+    board.group.updateMatrixWorld(true);
   }
   board.setWallHeight(state.wallHeight);
   board.setGridVisible(state.grid);
@@ -264,6 +299,8 @@ async function buildMap(resetCamera) {
   // 💧 Калюжі (зникають разом з group при перебудові)
   const pdl = map.cells ? puddles.build({ ...map, roofs: state.map.roofs }, board) : null;
   if (pdl) board.group.add(pdl);
+  // Дим із коминів
+  smoke.build(board.roofs, board.group);
   // Які предмети стоять у якій будівлі: під дахом їх не малюємо (менше роботи відеокарті)
   if (board.roofs) for (const o of board.propObjects || []) {
     const c = o.userData.cell;
@@ -326,7 +363,7 @@ function focusArea(a) {
   if (!a || !a.w) return;
   const cur = currentSpherical();
   const target = new THREE.Vector3(a.x + a.w / 2 - map.width / 2, 0, a.y + a.h / 2 - map.height / 2);
-  target.y = board.heightAt(target.x, target.z);
+  target.y = boardH(target.x, target.z);
   animateCamera(target, cur.phi, cur.theta, Math.min(cur.radius, Math.max(a.w, a.h) * 1.4 + 6));
 }
 
@@ -604,8 +641,11 @@ const getToken = (id) => state.tokens.find((t) => t.id === id);
 function tokenWorld(t) {
   const s = occ(t);
   const x = t.x + s / 2 - map.width / 2, z = t.y + s / 2 - map.height / 2;
-  return new THREE.Vector3(x, surfaceY(x, z, !!t.roof) + altOf(t), z);
+  const y = surfaceY(x, z, !!t.roof, t.id);
+  return new THREE.Vector3(x, y + altOf(t), z);
 }
+// Де фігурка стоїть зараз (для сходів у баштах: на сходинку можна ступити лише з сусідньої, не стрибнути нагору)
+var standY = new Map();
 function altOf(t) { return clamp(+t.alt || 0, 0, 500) / 5; } // 1 клітинка = 5 фт
 // На що можна вилізти: стіни (і дахи будинків по стінах), столи, ящики, бочки, вози…; дерева, вогні й стяги — ні
 var NO_CLIMB = new Set(['tree', 'bush', 'torch', 'banner', 'candles', 'lantern', 'flowers', 'mushroom', 'key', 'stairs', 'campfire', 'rug', 'cage']);
@@ -616,9 +656,21 @@ function climbable(o) {
   return !(p.type === 'obj' && NO_CLIMB_RE.test(p.m || ''));
 }
 var downRay = new THREE.Raycaster(), DOWN = new THREE.Vector3(0, -1, 0), rayFrom = new THREE.Vector3();
-function surfaceY(x, z, onRoof = false) {
+function surfaceY(x, z, onRoof = false, id = null) {
+  const y = surfaceY0(x, z, onRoof);
+  // Сходи й галерея башт: промінь іде не згори, а з висоти «на крок вище», ніж фігурка стоїть зараз
+  if (!board.stairMesh) return y;
+  const prev = id != null && standY.has(id) ? standY.get(id) : boardH(x, z);
+  board.group.updateMatrixWorld();
+  downRay.set(rayFrom.set(x, prev + 0.65, z), DOWN);
+  const hs = downRay.intersectObject(board.stairMesh, true)[0];
+  const r = hs ? Math.max(y, hs.point.y) : y;
+  if (id != null) standY.set(id, r);
+  return r;
+}
+function surfaceY0(x, z, onRoof = false) {
   downRay.layers.enable(HIDDEN_LAYER);
-  const ground = board.heightAt(x, z);
+  const ground = boardH(x, z);
   const objs = [];
   if (onRoof && board.roofs) objs.push(board.roofs);
   if (board.wallMesh) objs.push(board.wallMesh);
@@ -887,6 +939,7 @@ const ndc = new THREE.Vector2();
 const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 // Точка на землі під курсором (з урахуванням рельєфу)
 function rayGround(p) {
+  groundPlane.constant = -(board.yOff || 0);
   if (board.hasElev && board.ground) {
     const hit = raycaster.intersectObject(board.ground, false)[0];
     if (hit) { p.copy(hit.point); return p; }
@@ -976,18 +1029,25 @@ window.addEventListener('pointermove', (e) => {
   }
   setRay(e);
   const p = new THREE.Vector3();
-  if (!rayGround(p)) return;
   const t = getToken(drag.id);
   if (!t) return;
+  // Фігурку можна поставити просто на дах: курсор над видимим дахом — вона там і стає
+  let up = false;
+  if (board.roofs) {
+    const rh = raycaster.intersectObject(board.roofs, true).find((h) => h.object.visible && h.object.userData.kind !== 'facade');
+    if (rh) { p.copy(rh.point); up = true; }
+  }
+  if (!up && !rayGround(p)) return;
   const s = occ(t);
   const nx = clamp(Math.round(p.x + map.width / 2 - s / 2), 0, map.width - s);
   const ny = clamp(Math.round(p.z + map.height / 2 - s / 2), 0, map.height - s);
-  if (nx !== t.x || ny !== t.y) {
-    t.x = nx; t.y = ny;
+  if (up && !roofAt(board.roofs, nx, ny)) up = false;
+  if (nx !== t.x || ny !== t.y || !!t.roof !== up) {
+    t.x = nx; t.y = ny; t.roof = up;
     views.get(t.id)?.target.copy(tokenWorld(t));
     drag.moved = true;
-    if (net.role === 'client') net.send({ t: 'move', id: t.id, x: nx, y: ny });
-    else if (net.role === 'host') net.broadcast({ t: 'move', id: t.id, x: nx, y: ny });
+    if (net.role === 'client') net.send({ t: 'move', id: t.id, x: nx, y: ny, roof: up });
+    else if (net.role === 'host') net.broadcast({ t: 'move', id: t.id, x: nx, y: ny, roof: up });
   }
 });
 
@@ -3730,14 +3790,14 @@ function placeFree(m, ch, aim) {
   if (aim.kind === 'wall') {
     if (isWallItem(ch)) {
       pt.addScaledVector(aim.n, Math.max(0.04, depth * 0.6));
-      fy = Math.max(0, pt.y - board.heightAt(pt.x, pt.z) - size[2] * 0.5);
+      fy = Math.max(0, pt.y - boardH(pt.x, pt.z) - size[2] * 0.5);
     } else {
       pt.addScaledVector(aim.n, Math.max(0.3, depth + 0.05)); // біля стіни, на підлозі
       fy = 0;
     }
     r = [0, Math.atan2(aim.n.x, aim.n.z), 0];
   } else if (aim.kind === 'top') {
-    fy = Math.max(0, pt.y - board.heightAt(pt.x, pt.z));
+    fy = Math.max(0, pt.y - boardH(pt.x, pt.z));
   }
   const fx = pt.x + W / 2, fz = pt.z + H / 2;
   if (fx < 0 || fz < 0 || fx > W || fz > H) { toast('Це за межами карти', true); return false; }
@@ -4020,6 +4080,7 @@ async function resizeAll(r) {
 /* ================= 🌫️ Туман війни ================= */
 // state.fog = { on, auto, radius }; розвідане — у state.levels[i].explored ('0'/'1' на клітинку)
 const puddles = new Puddles();
+const smoke = new Smoke();
 const marks = new Marks(scene); // 📍 пінги, лінійки, малюнки, шпильки
 const fog = new FogLayer(scene, { slices: matchMedia('(max-width: 760px)').matches ? 5 : 7 });
 let fogRev = 0;          // лічильник змін, після яких туман треба перемалювати
@@ -4469,6 +4530,7 @@ renderer.setAnimationLoop(() => {
   weather.set(wx);
   weather.update(dt);
   puddles.setWeather(wx);
+  smoke.update(dt, wx, renderer.domElement.height);
   Object.assign(REV_ENV, wx);
   updateRoofs();
   updateTokenLights(time);
@@ -4691,7 +4753,7 @@ reloadHeroes();
 // t.spells — підготовлені заклинання героя (з аркуша), t.slotsMax/t.pact — комірки, t.slotsUsed — витрачені.
 // state.zones — тривалі ділянки заклинань (туман, павутина, духи-охоронці…), видимі всім.
 const spellFx = new SpellFX(scene);
-spellFx.groundY = (x, z) => board.heightAt(x, z);
+spellFx.groundY = (x, z) => boardH(x, z);
 const spellPanel = document.createElement('div');
 spellPanel.id = 'spell-panel';
 spellPanel.className = 'hidden';
@@ -5862,8 +5924,9 @@ function onClientMessage(id, name, msg) {
     if (!t || !(state.netFreeMove || t.owner === name)) return sendStateTo(id); // повертаємо як було
     t.x = clamp(msg.x | 0, 0, map.width - occ(t));
     t.y = clamp(msg.y | 0, 0, map.height - occ(t));
+    if ('roof' in msg) t.roof = !!msg.roof && !!roofAt(board.roofs, t.x, t.y);
     views.get(t.id)?.target.copy(tokenWorld(t));
-    net.broadcast({ t: 'move', id: t.id, x: t.x, y: t.y }, id);
+    net.broadcast({ t: 'move', id: t.id, x: t.x, y: t.y, roof: !!t.roof }, id);
     checkKeys(t);
     checkStairs(t);
     checkFields(t);
@@ -5929,6 +5992,7 @@ function onHostMessage(msg) {
     const t = getToken(msg.id);
     if (t && !(drag && drag.id === t.id)) {
       t.x = msg.x; t.y = msg.y;
+      if ('roof' in msg) t.roof = !!msg.roof;
       views.get(t.id)?.target.copy(tokenWorld(t));
     }
   } else if (msg.t === 'log') log(cleanLogHtml(msg.html), msg.cls);
@@ -6289,7 +6353,7 @@ const markBar = $('#mark-bar');
 const myMarkName = () => (net.role === 'none' || !net.role ? '' : myNetName() || (net.role === 'host' ? 'Майстер' : ''));
 const markColor = () => parseInt(($('#mark-color').value || '#ffd23f').slice(1), 16);
 const lvMarks = (lv = viewLevel) => (state.levels[lv].map.marks ||= { draw: [], pins: [] }); // позначки живуть разом із картою: нова карта — чисто
-function markH(x, z) { return board.hasElev ? board.cellElev(Math.floor(x + map.width / 2), Math.floor(z + map.height / 2)) : 0; }
+function markH(x, z) { return (board.hasElev ? board.cellElev(Math.floor(x + map.width / 2), Math.floor(z + map.height / 2)) : 0) + (board.yOff || 0); }
 function markPoint(e) {
   setRay(e);
   const p = new THREE.Vector3();
