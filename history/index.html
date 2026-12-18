@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Кузня Світів — история разработки</title>
+<meta name="claude:search" content="Слайды с историей разработки браузерного D&D-стола «Кузня Світів»: этапы по датам, снимки до и после, группы изменений и полный список коммитов. Листаются стрелками, тёмное оформление в духе старинного гримуара с золотом.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Alegreya:ital,wght@0,400;0,600;1,400&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#1a120c;--bg2:#24190f;--ink:#efe2c8;--mute:#bba98a;--gold:#d8ad50;--gold2:#8a6a2c;--red:#b8443a;--line:#4a3620}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Alegreya,Georgia,serif;overflow:hidden}
+h1,h2,h3{font-family:Cinzel,Georgia,serif;font-weight:700;line-height:1.08;margin:0;color:var(--gold)}
+h1{font-size:clamp(34px,5.4vw,58px)}h2{font-size:clamp(26px,3.6vw,42px)}h3{font-size:19px}
+p{margin:0}
+#deck{display:flex;height:100vh;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scroll-behavior:smooth;scrollbar-width:none}
+#deck::-webkit-scrollbar{display:none}
+.sl{flex:0 0 100%;height:100%;scroll-snap-align:start;overflow-y:auto;padding:clamp(18px,4vh,44px) clamp(16px,4vw,56px) 84px;display:flex;flex-direction:column;gap:18px;background:radial-gradient(120% 90% at 50% 0%,#2c1f13 0%,var(--bg) 70%)}
+.in{width:100%;max-width:1240px;margin:0 auto;display:flex;flex-direction:column;gap:18px;flex:1}
+.kick{color:var(--mute);font-size:15px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:13px;padding:2px 10px;border-radius:99px;border:1px solid var(--c);color:var(--c);background:color-mix(in srgb,var(--c) 12%,transparent)}
+.two{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:28px;align-items:start;flex:1}
+ul.it{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:9px}
+ul.it li{padding-left:22px;position:relative}
+ul.it li::before{content:"";position:absolute;left:4px;top:.62em;width:8px;height:8px;transform:rotate(45deg);background:var(--gold)}
+figure{margin:0;display:flex;flex-direction:column;gap:6px}
+figure img{width:100%;max-height:62vh;object-fit:contain;border-radius:8px;border:1px solid var(--line);box-shadow:0 10px 30px #0008;cursor:zoom-in;background:#0b0806}
+figcaption{font-size:14px;color:var(--mute)}
+.ph{aspect-ratio:16/10;border:1px dashed var(--gold2);border-radius:8px;display:grid;place-items:center;color:var(--mute);text-align:center;padding:20px;font-size:15px}
+.ba{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;flex:1}
+.tag{font-family:Cinzel,serif;font-size:14px;color:var(--bg);background:var(--mute);padding:1px 10px;border-radius:4px;align-self:flex-start}
+.tag.af{background:var(--gold)}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.stat{border-top:2px solid var(--gold2);padding-top:8px}
+.stat b{display:block;font-family:Cinzel,serif;font-size:clamp(24px,3vw,36px);color:var(--gold);line-height:1.1}
+.stat span{font-size:15px;color:var(--mute)}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:30px;align-items:center;flex:1}
+.bars{display:flex;flex-direction:column;gap:5px}
+.bar{display:grid;grid-template-columns:5.5em minmax(0,1fr) 2.6em;gap:10px;align-items:center;font-size:15px}
+.bar i{display:block;height:18px;border-radius:3px;background:linear-gradient(90deg,var(--gold2),var(--gold))}
+.bar em{font-style:normal;color:var(--mute);text-align:right}
+.mx{border-collapse:collapse;width:100%;font-size:13px}
+.mx th,.mx td{padding:2px 6px;border-bottom:1px solid var(--line);text-align:center}
+.mx th:first-child,.mx td:first-child{text-align:left}
+.mx th{color:var(--mute);font-weight:400;font-size:13px;vertical-align:bottom}
+.dot{display:inline-block;width:13px;height:13px;border-radius:50%;background:var(--c)}
+.g4{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.g4 figure img{max-height:29vh}
+.log{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 26px;font-size:14px}
+.log div{display:grid;grid-template-columns:4.6em 4.4em minmax(0,1fr);gap:8px;padding:4px 0;border-bottom:1px solid var(--line)}
+.log code{color:var(--gold);font-size:13px}
+.log time{color:var(--mute)}
+.log span{border-left:3px solid var(--c);padding-left:8px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.new{color:var(--red);font-family:Cinzel,serif;font-size:14px}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;align-items:center;gap:10px;padding:10px 16px;background:#120c08e6;border-top:1px solid var(--line)}
+nav button{font:600 15px Alegreya,serif;color:var(--ink);background:var(--bg2);border:1px solid var(--gold2);border-radius:6px;min-width:44px;min-height:40px;cursor:pointer}
+nav button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+#prog{flex:1;height:4px;background:var(--line);border-radius:2px;overflow:hidden}
+#prog i{display:block;height:100%;background:var(--gold);width:0}
+#num{color:var(--mute);font-size:14px;min-width:4.5em;text-align:right}
+#lb{position:fixed;inset:0;background:#000d;display:none;place-items:center;padding:16px;z-index:9;cursor:zoom-out}
+#lb img{max-width:100%;max-height:100%;border-radius:6px}
+#lb.on{display:grid}
+@media(max-width:820px){.two,.hero,.ba,.g4,.log{grid-template-columns:minmax(0,1fr)}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.mx{font-size:12px}}
+@media(prefers-reduced-motion:reduce){#deck{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<div id="deck"><section class="sl"><div class="in"><h1>Кузня Світів — история разработки</h1><p class="kick">Загружаю данные…</p></div></section></div>
+<nav><button id="prev" aria-label="Назад">‹</button><button id="next" aria-label="Вперёд">›</button><div id="prog"><i></i></div><span id="num"></span></nav>
+<div id="lb"><img alt=""></div>
+<script>
+// data.js без кэша: сервис-воркер сайта иначе может отдать старые данные
+function start() {
+const D = window.KUZNYA_HISTORY;
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const G = D.groups;
+const chip = (g) => G[g] ? `<span class="chip" style="--c:${G[g].color}">${esc(G[g].name)}</span>` : '';
+const MON = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
+const fdate = (d) => { const [y, m, dd] = d.split('-').map(Number); return `${dd} ${MON[m - 1]}`; };
+const sdate = (d) => d.slice(8, 10) + '.' + d.slice(5, 7);
+const img = (src, cap) => src ? `<figure><img src="${esc(src)}" alt="${esc(cap || '')}" loading="lazy">${cap ? `<figcaption>${esc(cap)}</figcaption>` : ''}</figure>` : `<div class="ph">Снимок этой версии ещё не сделан</div>`;
+const C = D.commits || [];
+const stageOf = (id) => C.filter((c) => c.stage === id);
+const slides = [];
+
+// 1. Титул
+slides.push(`<div class="hero"><div style="display:flex;flex-direction:column;gap:18px">
+  <h1>${esc(D.title)}</h1><p style="font-size:20px">${esc(D.subtitle)}</p>
+  <p class="kick">${C.length} коммитов · ${C.length ? fdate(C[0].date) + ' – ' + fdate(C[C.length - 1].date) + ' ' + C[C.length - 1].date.slice(0, 4) : ''}</p>
+  <p class="kick"><a style="color:var(--gold)" href="${esc(D.site)}">${esc(D.site.replace('https://', ''))}</a></p></div>
+  ${img((D.compare[0] || {}).after?.img, 'Стол сегодня')}</div>
+  <div class="stats">${D.stats.map((s) => `<div class="stat"><b>${esc(s.n)}</b><span>${esc(s.t)}</span></div>`).join('')}</div>`);
+
+// 2. Коммиты по дням
+const days = {};
+C.forEach((c) => { days[c.date] = (days[c.date] || 0) + 1; });
+const dk = Object.keys(days).sort(), mx = Math.max(1, ...Object.values(days));
+slides.push(`<h2>Темп: коммиты по дням</h2><p class="kick">Самые плотные дни — 2 и 3 декабря: город, стиль «гримуар», Реверс, путешествия, бестиарий и фигурки.</p>
+  <div class="bars">${dk.map((d) => `<div class="bar"><span>${fdate(d)}</span><i style="width:${(days[d] / mx * 100).toFixed(1)}%"></i><em>${days[d]}</em></div>`).join('')}</div>`);
+
+// 3. Этапы × группы
+slides.push(`<h2>Что менялось на каждом этапе</h2><div style="overflow-x:auto"><table class="mx"><thead><tr><th>Этап</th>${Object.values(G).map((g) => `<th>${esc(g.name)}</th>`).join('')}</tr></thead><tbody>
+  ${D.stages.map((s, i) => `<tr><td><b>${i + 1}.</b> ${esc(s.title)} <small style="color:var(--mute)">· ${esc(s.dates)}</small></td>${Object.keys(G).map((g) => `<td>${s.groups.includes(g) ? `<span class="dot" style="--c:${G[g].color}" title="${esc(G[g].name)}"></span>` : ''}</td>`).join('')}</tr>`).join('')}
+  </tbody></table></div>`);
+
+// 4. Этапы
+D.stages.forEach((s, i) => {
+  const n = stageOf(s.id).length;
+  slides.push(`<p class="kick">Этап ${i + 1} из ${D.stages.length} · ${esc(s.dates)}${n ? ` · ${n} коммит${n % 10 === 1 && n % 100 !== 11 ? '' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'а' : 'ов')}` : ''}</p>
+    <h2>${esc(s.title)}</h2><div class="chips">${s.groups.map(chip).join('')}</div>
+    <div class="two"><ul class="it">${s.items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>${s.shot ? img(s.shot) : ''}</div>`);
+});
+
+// 5. До / после
+D.compare.forEach((c) => {
+  const side = (x, af) => `<div style="display:flex;flex-direction:column;gap:8px"><span class="tag ${af ? 'af' : ''}">${af ? 'После' : 'До'} · ${esc(x.date)} · ${esc(x.sha)}</span>${img(x.img, x.cap)}</div>`;
+  slides.push(`<p class="kick">До и после</p><h2>${esc(c.title)}</h2><div class="chips">${chip(c.group)}</div><div class="ba">${side(c.before)}${side(c.after, 1)}</div>`);
+});
+
+// 6. Галерея
+if (D.gallery) slides.push(`<h2>${esc(D.gallery.title)}</h2><div class="chips">${chip(D.gallery.group)}</div><div class="g4">${D.gallery.items.map((x) => img(x.img, x.cap)).join('')}</div>`);
+
+// 7. Новые обновления (дописывает tools/history_update.py)
+C.filter((c) => c.auto).forEach((c) => {
+  slides.push(`<p class="kick"><span class="new">Обновление</span> · ${fdate(c.date)} ${c.date.slice(0, 4)} · <code>${esc(c.sha)}</code></p><h2>${esc(c.title)}</h2>
+    <div class="two"><ul class="it">${(c.changes || []).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>${img(c.shot, c.shot ? 'После обновления' : '')}</div>`);
+});
+
+// 8. Итог
+slides.push(`<h2>Итог</h2><ul class="it" style="font-size:19px;max-width:70ch">${D.summary.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+  <div class="chips">${Object.keys(G).map(chip).join('')}</div>`);
+
+// 9. Все коммиты, по 16 на слайд
+const stIdx = Object.fromEntries(D.stages.map((s, i) => [s.id, i]));
+const colorOf = (c) => { const s = D.stages[stIdx[c.stage]]; return s ? (G[s.groups[0]] || {}).color : 'var(--red)'; };
+for (let i = 0; i < C.length; i += 16) {
+  const part = C.slice(i, i + 16);
+  slides.push(`<h2>Все коммиты <small style="font-size:.5em;color:var(--mute)">${i + 1}–${i + part.length} из ${C.length}</small></h2>
+    <div class="log">${part.map((c) => `<div><code>${esc(c.sha)}</code><time>${sdate(c.date)}</time><span style="--c:${colorOf(c)}">${esc(c.subject)}</span></div>`).join('')}</div>`);
+}
+
+const deck = document.getElementById('deck');
+deck.innerHTML = slides.map((h) => `<section class="sl"><div class="in">${h}</div></section>`).join('');
+const secs = [...deck.children];
+const cur = () => Math.round(deck.scrollLeft / deck.clientWidth);
+const go = (i) => { i = Math.max(0, Math.min(secs.length - 1, i)); deck.scrollTo({ left: i * deck.clientWidth }); };
+const upd = () => { const i = cur(); document.getElementById('num').textContent = `${i + 1} / ${secs.length}`; document.querySelector('#prog i').style.width = ((i + 1) / secs.length * 100) + '%'; };
+deck.addEventListener('scroll', upd, { passive: true });
+document.getElementById('prev').onclick = () => go(cur() - 1);
+document.getElementById('next').onclick = () => go(cur() + 1);
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') lb.classList.remove('on');
+  if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); go(cur() + 1); }
+  if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); go(cur() - 1); }
+  if (e.key === 'Home') go(0);
+  if (e.key === 'End') go(secs.length - 1);
+});
+const lb = document.getElementById('lb');
+deck.addEventListener('click', (e) => { const im = e.target.closest('figure img'); if (im) { lb.querySelector('img').src = im.src; lb.classList.add('on'); } });
+lb.onclick = () => lb.classList.remove('on');
+upd();
+addEventListener('claude:export', (e) => e.detail.setRows('#deck', C.map((c) => ({ 'Коммит': c.sha, 'Дата': c.date, 'Изменения': c.subject }))));
+}
+{ const s = document.createElement('script'); s.src = 'data.js?t=' + Date.now(); s.onload = start; document.head.append(s); }
+</script>
+</body>
+</html>
