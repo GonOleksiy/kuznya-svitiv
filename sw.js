@@ -1,6 +1,7 @@
 // Офлайн-режим «Кузні Світів»: після першого відкриття сторінка, скрипти, стилі й картинки беруться з кешу,
 // тож стіл працює в залі без інтернету. Сторінка — спершу з мережі (щоб оновлення приходили одразу), решта — з кешу.
-const CACHE = 'kuznya-v1';
+// Номер версії вписує publish.ps1: новий sw.js → браузер ставить його заново, а старі кеші прибираються
+const CACHE = 'kuznya-202612181636';
 
 // Під час встановлення кладемо в кеш сторінку й усі модулі з import map поточної версії
 self.addEventListener('install', (e) => {
@@ -19,9 +20,10 @@ self.addEventListener('install', (e) => {
   })());
 });
 
-// Прибираємо файли старих версій (?v=інше число), щоб кеш не ріс
+// Прибираємо кеші попередніх версій (разом зі старими моделями й картинками) і файли зі старим ?v= у поточному
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
+    for (const k of await caches.keys()) if (k.startsWith('kuznya-') && k !== CACHE) await caches.delete(k);
     const c = await caches.open(CACHE);
     const page = await c.match('./');
     const v = page ? ((await page.text()).match(/\?v=(\d+)/) || [])[1] : null;

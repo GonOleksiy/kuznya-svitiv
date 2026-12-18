@@ -21,6 +21,11 @@ foreach ($f in Get-ChildItem "$PSScriptRoot\js" -Filter *.js) {
 }
 [IO.File]::WriteAllText("$PSScriptRoot\index.html", $html, (New-Object Text.UTF8Encoding $false))
 
+# Офлайн-кеш: нова назва кешу в sw.js — браузер оновить service worker і прибере старі версії файлів і моделей
+$sw = [IO.File]::ReadAllText("$PSScriptRoot\sw.js", [Text.Encoding]::UTF8)
+$sw = [regex]::Replace($sw, "const CACHE = 'kuznya-[^']*';", "const CACHE = 'kuznya-$v';")
+[IO.File]::WriteAllText("$PSScriptRoot\sw.js", $sw, (New-Object Text.UTF8Encoding $false))
+
 git add -A
 git commit -m $Message
 

@@ -181,7 +181,7 @@ function defaultState() {
     musicMood: 'auto',
   };
 }
-let state = store.load() || defaultState();
+let state = (await store.load()) || defaultState();
 state = { ...defaultState(), ...state };
 let selectedId = null;
 
@@ -203,15 +203,33 @@ const net = new Net({
   onClientMessage: (...a) => onClientMessage(...a),
   onHostMessage: (msg) => onHostMessage(msg),
   onClosed: (reason) => onNetClosed(reason),
+  onReconnecting: () => { netStatus('Зв\'язок із майстром обірвався — перепідключаюсь…', 'busy'); toast('Зв\'язок обірвався — перепідключаюсь…', true); },
+  onReconnected: () => { netStatus(''); toast('Знову в грі'); },
 });
 
-let saveTimer = null;
+let saveTimer = null, saveFailed = false;
+// Збереження не вдалося — не тост на 2 секунди, а значок, що висить, доки наступне збереження не пройде
+async function flushSave() {
+  clearTimeout(saveTimer); saveTimer = null;
+  const ok = await store.save(state);
+  if (ok === saveFailed) return;
+  saveFailed = !ok;
+  let b = document.getElementById('save-fail');
+  if (!ok && !b) {
+    b = document.createElement('div');
+    b.id = 'save-fail';
+    b.textContent = 'Сцену не збережено — зроби «Експорт» у вкладці «Гра», щоб не втратити';
+    document.body.appendChild(b);
+  }
+  if (b) b.hidden = ok;
+}
+// Закривають вкладку чи ховають застосунок — дописуємо відкладене збереження одразу
+addEventListener('pagehide', () => { if (saveTimer) flushSave(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && saveTimer) flushSave(); });
 function save() {
   if (net.role === 'client') return; // гравець бачить сцену майстра, у себе її не зберігає
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    if (!store.save(state)) toast('Не вдалося зберегти сцену — забагато даних (великі картинки?)', true);
-  }, 300);
+  saveTimer = setTimeout(flushSave, 300);
   if (net.role === 'host') scheduleBroadcast();
 }
 
@@ -933,6 +951,23 @@ function removeToken(id) {
   renderInit();
   log(`✖ ${esc(t.name)} прибрано з карти`, 'info');
   save();
+  // Випадковий Delete посеред бою не має коштувати боса: кілька секунд фігурку можна повернути на місце
+  const snap = structuredClone(t);
+  toast(`${t.name} прибрано`, false, { label: 'Повернути', run: () => {
+    if (getToken(snap.id)) return;
+    state.tokens.push(snap);
+    if (idx >= 0 && !state.init.order.includes(snap.id)) {
+      const at = Math.min(idx, state.init.order.length);
+      state.init.order.splice(at, 0, snap.id);
+      if (at <= state.init.turn && state.init.order.length > 1) state.init.turn++;
+    }
+    upsertTokenView(snap);
+    selectToken(snap.id);
+    renderTokenList();
+    renderInit();
+    log(`↩ ${esc(snap.name)} повернуто на карту`, 'info');
+    save();
+  } });
 }
 
 /* ---------- Мишка: перетягування фігурок ---------- */
@@ -1050,7 +1085,7 @@ window.addEventListener('pointermove', (e) => {
     views.get(t.id)?.target.copy(tokenWorld(t));
     drag.moved = true;
     if (net.role === 'client') net.send({ t: 'move', id: t.id, x: nx, y: ny, roof: up });
-    else if (net.role === 'host') net.broadcast({ t: 'move', id: t.id, x: nx, y: ny, roof: up });
+    else if (net.role === 'host') netMove({ t: 'move', id: t.id, x: nx, y: ny, roof: up });
   }
 });
 
@@ -1903,7 +1938,7 @@ async function walkToken(t, path) {
     if (!v || v.target.equals(tokenWorld(t))) return;
     const d = Math.hypot(v.target.x - tokenWorld(t).x, v.target.z - tokenWorld(t).z);
     v.target.copy(tokenWorld(t));
-    if (net.role === 'host') net.broadcast({ t: 'move', id: t.id, x: t.x, y: t.y });
+    if (net.role === 'host') netMove({ t: 'move', id: t.id, x: t.x, y: t.y });
     await sleep(Math.min(950, 420 + d * 60) + 80);
   };
   for (const c of path) {
@@ -2315,6 +2350,19 @@ function commitRv(t, extra = {}) {
   save();
 }
 // 🎲 Кидок формули прийому: «1к20+СТА» → к20 + модифікатор Статури
+// Перевірка характеристики «Реверсу» й кидок формули прийому — кидає майстер (і за гравців теж)
+function rvCheck(t, key) {
+  if (!(key in STATS)) return null;
+  const md = revMods(t)[key];
+  const r = rollFormula(`1d20${fmtMod(md)}`);
+  log(`🎲 ${esc(t.name)}: перевірка ${esc(tr(STATS[key]))} — ${describeRoll(r)} = <b>${r.total}</b>`, r.nat === 20 ? 'crit' : r.nat === 1 ? 'fail' : '');
+  return r;
+}
+function rvSkillRoll(t, sk) {
+  const c = skillCost(sk), r = rvRoll(t, c.roll);
+  if (r) log(`🎲 ${esc(t.name)}: «${esc(c.name)}» — ${esc(r.text)}`, r.nat === 20 ? 'crit' : r.nat === 1 ? 'fail' : '');
+  return r;
+}
 function rvRoll(t, formula) {
   if (!formula) return null;
   try {
@@ -2379,11 +2427,8 @@ rvPanel.addEventListener('click', (e) => {
   }
   // 🎲 Перевірка характеристики: к20 + модифікатор
   if (k === 'check') {
-    const key = b.dataset.s, md = revMods(t)[key];
-    const r = rollFormula(`1d20${fmtMod(md)}`);
-    showRoll(r);
-    log(`🎲 ${esc(t.name)}: перевірка ${esc(tr(STATS[key]))} — ${describeRoll(r)} = <b>${r.total}</b>`, r.nat === 20 ? 'crit' : r.nat === 1 ? 'fail' : '');
-    if (net.role === 'client') net.send({ t: 'roll', html: `🎲 ${esc(t.name)}: перевірка ${esc(tr(STATS[key]))} = <b>${r.total}</b>` });
+    if (net.role === 'client') return net.send({ t: 'roll', kind: 'check', tok: t.id, stat: b.dataset.s });
+    showRoll(rvCheck(t, b.dataset.s));
     return;
   }
   if (k === 'train') {
@@ -2434,9 +2479,8 @@ rvPanel.addEventListener('click', (e) => {
   if (k === 'soff') { rv.states.forEach((x) => { x.active = false; }); return commitRv(t, { rvLog: 'знімає всі стани' }); }
   // 🎲 Кинути формулу прийому без витрат (перевірка, підрахунок шкоди)
   if (k === 'roll' && sk) {
-    const c = skillCost(sk), r = rvRoll(t, c.roll);
-    if (r) log(`🎲 ${esc(t.name)}: «${esc(c.name)}» — ${esc(r.text)}`, r.nat === 20 ? 'crit' : r.nat === 1 ? 'fail' : '');
-    if (r && net.role === 'client') net.send({ t: 'roll', html: `🎲 ${esc(t.name)}: «${esc(c.name)}» — ${esc(r.text)}` });
+    if (net.role === 'client') return net.send({ t: 'roll', kind: 'skill', tok: t.id, skill: sk.id });
+    rvSkillRoll(t, sk);
     return;
   }
   // 📤 / 📥 Книга у файл і з файлу
@@ -2645,6 +2689,8 @@ function renderInit() {
 }
 $('#init-roll').addEventListener('click', () => {
   if (!state.tokens.length) return toast('Спершу додай персонажів на карту');
+  // Посеред бою повторний кидок скидає все на 1-й раунд — лише за згодою
+  if (state.init.round && state.init.order.length && !confirm(tr(`Бій уже йде (раунд ${state.init.round}). Перекинути ініціативу всім і почати з 1-го раунду?`))) return;
   const lines = [];
   for (const t of state.tokens) {
     const r = rollFormula(`1d20${fmtMod(t.initBonus)}`);
@@ -2750,22 +2796,32 @@ function showRoll(res) {
     num.textContent = res.min + Math.floor(Math.random() * (res.max - res.min + 1));
   }, 40);
 }
+// Кидок у журнал. Гравець кубики не кидає сам: шле майстрові формулу, кидає браузер майстра — результат не підробиш
+function rollToLog(formula, mode, who, label = '', secret = false) {
+  const res = rollFormula(formula, mode);
+  const tag = mode === 'adv' && /d20/i.test(formula) ? ' (перевага)' : mode === 'dis' && /d20/i.test(formula) ? ' (перешкода)' : '';
+  const extra = res.nat === 20 ? ' 🎉 Крит!' : res.nat === 1 ? ' 💀 Провал!' : '';
+  const html = `${esc(who + (label ? ` · ${label}` : ''))}: ${esc(res.formula)}${tag} → <b>${res.total}</b>${extra} <span class="det">${describeRoll(res)}</span>`;
+  const cls = res.nat === 20 ? 'crit' : res.nat === 1 ? 'fail' : '';
+  if (secret) logLocal(`🙈 ${tr('Таємно')} · ${html}`, `${cls} secret`);
+  else log(html, cls);
+  return res;
+}
+const rollShape = (r) => ({ total: r.total, nat: r.nat, min: r.min, max: r.max, formula: r.formula });
 function doRoll(formula, whoName = '', label = '') {
   const mode = document.querySelector('input[name=adv]:checked').value;
+  if (net.role === 'client') {
+    try { rollFormula(formula, mode); } catch (err) { return toast(err.message, true); } // помилку у формулі видно одразу
+    const tok = whoName ? state.tokens.find((t) => t.name === whoName && canMove(t)) : getToken(selectedId);
+    return net.send({ t: 'roll', f: formula, mode, tok: tok && canMove(tok) ? tok.id : null, label });
+  }
   let res;
   try {
-    res = rollFormula(formula, mode);
+    res = rollToLog(formula, mode, whoName || getToken(selectedId)?.name || (net.role === 'host' ? net.name || 'Майстер' : 'Майстер'), label, net.role === 'host' && $('#dice-secret').checked);
   } catch (err) {
     return toast(err.message, true);
   }
   showRoll(res);
-  const who = (whoName || getToken(selectedId)?.name || (net.role === 'client' ? net.name : 'Майстер')) + (label ? ` · ${label}` : '');
-  const tag = mode === 'adv' && /d20/i.test(formula) ? ' (перевага)' : mode === 'dis' && /d20/i.test(formula) ? ' (перешкода)' : '';
-  const extra = res.nat === 20 ? ' 🎉 Крит!' : res.nat === 1 ? ' 💀 Провал!' : '';
-  const html = `${esc(who)}: ${esc(res.formula)}${tag} → <b>${res.total}</b>${extra} <span class="det">${describeRoll(res)}</span>`;
-  const cls = res.nat === 20 ? 'crit' : res.nat === 1 ? 'fail' : '';
-  log(html, cls);
-  if (net.role === 'client') net.send({ t: 'roll', html, cls });
 }
 document.querySelectorAll('.dice-buttons button').forEach((b) => b.addEventListener('click', () => doRoll(b.dataset.f)));
 $('#dice-roll').addEventListener('click', () => doRoll($('#dice-formula').value));
@@ -2773,6 +2829,10 @@ $('#dice-formula').addEventListener('keydown', (e) => { if (e.key === 'Enter') d
 
 function log(html, cls = '', fromPeer = null) {
   if (net.role === 'host') net.broadcast({ t: 'log', html, cls }, fromPeer);
+  logLocal(html, cls);
+}
+// Лише у своєму журналі: таємні кидки майстра, шепіт
+function logLocal(html, cls = '') {
   const li = document.createElement('li');
   li.className = cls;
   li.innerHTML = html;
@@ -2782,12 +2842,21 @@ function log(html, cls = '', fromPeer = null) {
 }
 
 let toastTimer = null;
-function toast(text, isErr = false) {
+// Тост висить стільки, скільки треба, щоб дочитати (≈ 60 мс на літеру); з дією — кнопка в ньому й довше
+function toast(text, isErr = false, action = null) {
   const el = $('#toast');
   el.textContent = text;
-  el.className = `show ${isErr ? 'err' : ''}`;
+  if (action) {
+    const b = document.createElement('button');
+    b.className = 'toast-act';
+    b.textContent = action.label;
+    b.addEventListener('click', () => { clearTimeout(toastTimer); el.className = ''; action.run(); });
+    el.append(' ', b);
+  }
+  el.className = `show ${isErr ? 'err' : ''} ${action ? 'act' : ''}`;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.className = ''; }, 2200);
+  const ms = Math.min(9000, Math.max(2200, text.length * 60)) + (action ? 4000 : 0) + (isErr ? 1500 : 0);
+  toastTimer = setTimeout(() => { el.className = ''; }, ms);
 }
 
 /* ================= 🏰 Поверхи ================= */
@@ -4411,6 +4480,16 @@ $('#scene-import').addEventListener('change', async (e) => {
     toast('Це не схоже на файл сцени', true);
   }
 });
+$('#scene-restore').addEventListener('click', async () => {
+  const b = await store.backupInfo();
+  if (!b) return toast('Резервної копії ще немає — вона з\'явиться після першого збереження', true);
+  const when = new Date(b.t).toLocaleString();
+  if (!confirm(tr(`Повернути сцену, якою вона була ${when}? Поточну буде замінено (її теж можна спершу зберегти «Експортом»).`))) return;
+  const s = await store.loadBackup();
+  if (!s) return toast('Резервну копію не вдалося прочитати', true);
+  await loadScene({ ...defaultState(), ...s });
+  toast(`Повернуто сцену від ${when}`);
+});
 $('#scene-new').addEventListener('click', async () => {
   if (!confirm('Почати нову сцену? Поточна карта й персонажі зникнуть (якщо не зробиш експорт).')) return;
   await loadScene(defaultState());
@@ -5313,7 +5392,7 @@ function manifest(sp, t, req, sh, targets, slot) {
     t.x = p.x; t.y = p.y;
     const v = views.get(t.id);
     if (v) { v.target.copy(tokenWorld(t)); v.group.position.copy(v.target); }
-    if (net.role === 'host') net.broadcast({ t: 'move', id: t.id, x: t.x, y: t.y });
+    if (net.role === 'host') netMove({ t: 'move', id: t.id, x: t.x, y: t.y });
     log(`🌀 ${esc(t.name)} переноситься`, 'info');
     return;
   }
@@ -5861,6 +5940,8 @@ function roomLink() {
 
 function renderNet() {
   const on = !!net.role;
+  $('#chat-row').classList.toggle('hidden', !on);
+  $('#dice-secret-l').classList.toggle('hidden', net.role !== 'host');
   $('#net-off').classList.toggle('hidden', on);
   $('#net-on').classList.toggle('hidden', !on);
   document.body.classList.toggle('net-client', net.role === 'client');
@@ -5874,8 +5955,9 @@ function renderNet() {
     : '';
   $('#net-copy').classList.toggle('hidden', net.role !== 'host');
   const players = net.role === 'host' ? net.players : remotePlayers;
+  const kickBtn = (p) => { const id = net.role === 'host' && net.idByName(p); return id ? ` <button class="icon net-kick" data-kick="${esc(id)}" title="${esc(tr('Прибрати з гри'))}">✖</button>` : ''; };
   $('#net-players').innerHTML = [`<li><span class="dot"></span>${esc(net.role === 'host' ? `${net.name} (майстер, ти)` : remoteHostName ? `${remoteHostName} (майстер)` : 'Майстер')}</li>`,
-    ...players.map((p) => `<li><span class="dot"></span>${esc(p)}${p === net.name && net.role === 'client' ? ' (ти)' : ''}</li>`)].join('');
+    ...players.map((p) => `<li><span class="dot"></span>${esc(p)}${p === net.name && net.role === 'client' ? ' (ти)' : ''}${kickBtn(p)}</li>`)].join('');
   $('#net-free-move').checked = !!state.netFreeMove;
   if (!badge) {
     badge = document.createElement('div');
@@ -5892,9 +5974,36 @@ function scheduleBroadcast() {
   clearTimeout(bcTimer);
   bcTimer = setTimeout(broadcastState, 150);
 }
+// Що бачать гравці: туман рахує майстер (на кожному поверсі — від героїв), невидиме й сховане в тумані гравцям не шлемо зовсім
+function hostFogVis() {
+  if (!state.fog?.on) return null;
+  const f = state.fog, radius = clamp(f.radius || 12, 1, 60);
+  return state.levels.map((lv, i) => {
+    const g = levelGrid(i);
+    if (!g) return null;
+    if (f.auto !== false) return computeVisible(seeThrough(g, lv.map), state.tokens.filter((t) => isHero(t) && (t.level ?? 0) === i).map(fogSrc), radius);
+    return Uint8Array.from(ensureExplored(lv, g), (c) => (c === '1' ? 1 : 0));
+  });
+}
+function seenBy(t, name, vis) {
+  const mine = !!t.owner && t.owner === name;
+  if (t.invis && !mine && !state.netFreeMove) return false;
+  if (!vis || isHero(t) || mine) return true;
+  const lv = t.level ?? 0, v = vis[lv], W = state.levels[lv]?.map?.width;
+  if (!v || !W) return true;
+  const s = occ(t);
+  for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) if (v[(t.y + j) * W + t.x + i]) return true;
+  return false;
+}
+// Нотатки майстра про кімнати (пастки, скарби) гравцям не потрібні
+const playerMap = (m) => (m?.layout?.areas ? { ...m, layout: { ...m.layout, areas: m.layout.areas.map(({ notes, ...a }) => a) } } : m);
+let fogVisCache = null;
 // Картинки (фігурки, карта) пересилаємо кожному гравцю лише один раз
-function packState(peerId) {
+function packState(peerId, vis = hostFogVis()) {
   const sent = net.clientAssets(peerId) || new Set();
+  const cl = net.clients.get(peerId), name = cl?.name;
+  const tokens = state.tokens.filter((t) => seenBy(t, name, vis));
+  if (cl) cl.seen = new Set(tokens.map((t) => t.id));
   const assets = [];
   const pack = (data) => {
     if (!data) return null;
@@ -5906,22 +6015,28 @@ function packState(peerId) {
     assets,
     state: {
       ...state,
-      map: { ...state.map, image: pack(state.map.image), marks: undefined },
-      levels: state.levels.map((l) => ({ ...l, map: { ...l.map, image: pack(l.map.image), marks: l.map.marks && { ...l.map.marks, pins: (l.map.marks.pins || []).filter((p) => !p.secret) } } })),
-      tokens: state.tokens.map((t) => ({ ...t, img: pack(t.img) })),
+      map: { ...playerMap(state.map), image: pack(state.map.image), marks: undefined },
+      levels: state.levels.map((l) => ({ ...l, map: { ...playerMap(l.map), image: pack(l.map.image), marks: l.map.marks && { ...l.map.marks, pins: (l.map.marks.pins || []).filter((p) => !p.secret) } } })),
+      tokens: tokens.map((t) => ({ ...t, img: pack(t.img) })),
       travel: travel ? travel.pack(pack) : state.travel,
       players: net.players,
       hostName: net.name,
     },
   };
 }
-function sendStateTo(id) {
-  const { assets, state: s } = packState(id);
+function sendStateTo(id, vis) {
+  const { assets, state: s } = packState(id, vis);
   for (const a of assets) net.sendTo(id, { t: 'asset', ...a });
   net.sendTo(id, { t: 'state', state: s });
 }
 function broadcastState() {
-  for (const id of net.clients.keys()) sendStateTo(id);
+  const vis = hostFogVis();
+  for (const id of net.clients.keys()) sendStateTo(id, vis);
+}
+// Рух фігурки — лише тим гравцям, які її бачать (решта дізнається, щойно вона вийде з туману, з наступним станом)
+function netMove(msg, except = null) {
+  for (const [id, c] of net.clients) if (id !== except && c.conn.open && (!c.seen || c.seen.has(msg.id))) c.conn.send(msg);
+  scheduleBroadcast();
 }
 // Гравці не можуть підсунути у журнал довільний HTML — лишаємо тільки наше форматування
 const cleanLogHtml = (html) => String(html).slice(0, 600).replace(/<(?!\/?(b|s|span)( class="det")?>)[^>]*>/g, '');
@@ -5949,7 +6064,7 @@ function onClientMessage(id, name, msg) {
     t.y = clamp(msg.y | 0, 0, map.height - occ(t));
     if ('roof' in msg) t.roof = !!msg.roof && !!roofAt(board.roofs, t.x, t.y);
     views.get(t.id)?.target.copy(tokenWorld(t));
-    net.broadcast({ t: 'move', id: t.id, x: t.x, y: t.y, roof: !!t.roof }, id);
+    netMove({ t: 'move', id: t.id, x: t.x, y: t.y, roof: !!t.roof }, id);
     checkKeys(t);
     checkStairs(t);
     checkFields(t);
@@ -5973,23 +6088,82 @@ function onClientMessage(id, name, msg) {
   } else if (msg.t === 'hero') {
     receiveHero(id, name, msg.token);
   } else if (msg.t === 'roll') {
-    log(cleanLogHtml(msg.html), ['crit', 'fail'].includes(msg.cls) ? msg.cls : '', id);
+    // Кидає майстер. Від імені фігурки — лише своєї (або будь-якої, якщо майстер дозволив)
+    const t = msg.tok ? getToken(msg.tok) : null, own = t && (state.netFreeMove || t.owner === name);
+    let r = null;
+    try {
+      if (msg.kind === 'check' && own) r = rvCheck(t, String(msg.stat));
+      else if (msg.kind === 'skill' && own) { const sk = (t.rv?.skills || []).find((x) => x.id === msg.skill); if (sk) r = rvSkillRoll(t, sk); }
+      else if (!msg.kind && typeof msg.f === 'string' && msg.f.length <= 60) {
+        const mode = ['adv', 'dis'].includes(msg.mode) ? msg.mode : 'normal';
+        r = rollToLog(msg.f, mode, own ? t.name : name, String(msg.label || '').slice(0, 40));
+      }
+    } catch (e) { net.sendTo(id, { t: 'log', html: esc(e.message), cls: 'fail' }); }
+    if (r && r.total != null) net.sendTo(id, { t: 'rolled', res: rollShape(r) });
+  } else if (msg.t === 'chat') {
+    deliverChat(name, id, String(msg.text || ''));
   }
 }
 
-$('#net-host').addEventListener('click', async () => {
+// Чат: усім або пошепки (/ш Ім'я текст). Розсилає майстер; шепіт між гравцями майстер теж бачить
+function parseChat(text, names) {
+  const m = text.match(/^\/(ш|w|п|whisper)\s+(.+)$/i);
+  if (!m) return { to: null, text };
+  const rest = m[2], low = rest.toLowerCase();
+  const to = [...names].sort((a, b) => b.length - a.length).find((n) => low.startsWith(`${n.toLowerCase()} `));
+  return to ? { to, text: rest.slice(to.length + 1).trim() } : { to: '?', text: rest };
+}
+function deliverChat(from, fromId, raw) {
+  const names = [net.name, ...net.players].filter((n) => n && n !== from);
+  const { to, text } = parseChat(raw.trim().slice(0, 300), names);
+  if (!text) return;
+  const tell = (html) => (fromId ? net.sendTo(fromId, { t: 'log', html, cls: 'whisper' }) : logLocal(html, 'whisper'));
+  if (!to) return log(`<b>${esc(from)}</b>: ${esc(text)}`, 'chat');
+  if (to === '?') return tell(esc(tr('Кому шепнути? Напиши так: /ш Ім\'я текст')));
+  const w = tr('пошепки');
+  tell(`<b>${esc(from)}</b> → <b>${esc(to)}</b> (${w}): ${esc(text)}`);
+  const line = `<b>${esc(from)}</b> → <b>${esc(to)}</b> (${w}): ${esc(text)}`;
+  if (to === net.name) { if (fromId) logLocal(line, 'whisper'); return; }
+  const toId = net.idByName(to);
+  if (toId) net.sendTo(toId, { t: 'log', html: line, cls: 'whisper' });
+  if (fromId) logLocal(line, 'whisper'); // майстер бачить і шепіт гравців між собою
+}
+function sendChat() {
+  const inp = $('#chat-in'), text = inp.value.trim();
+  if (!text || !net.role) return;
+  inp.value = '';
+  if (net.role === 'client') net.send({ t: 'chat', text: text.slice(0, 300) });
+  else deliverChat(net.name || 'Майстер', null, text);
+}
+$('#chat-send').addEventListener('click', sendChat);
+$('#chat-in').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendChat(); });
+
+// Код кімнати майстра пам'ятаємо: перезавантажив сторінку — кімната та сама, гравці повертаються самі
+const HOST_KEY = 'kuznya-svitiv.net-host';
+const savedHost = () => { try { const h = JSON.parse(localStorage.getItem(HOST_KEY) || 'null'); return h && Date.now() - h.t < 12 * 3600e3 ? h : null; } catch { return null; } };
+async function hostRoom(auto = false) {
   const name = myNetName() || 'Майстер';
-  netStatus('Створюю кімнату…', 'busy');
+  netStatus(auto ? 'Відновлюю кімнату…' : 'Створюю кімнату…', 'busy');
   try {
-    await net.host(name);
+    await net.host(name, savedHost()?.code);
+    try { localStorage.setItem(HOST_KEY, JSON.stringify({ code: net.code, t: Date.now() })); } catch { /* нема сховища */ }
     state.netFreeMove = !!state.netFreeMove;
     netStatus('');
     renderNet();
     renderTokenList();
-    log(`🌐 Кімнату ${net.code} створено. Надішли гравцям посилання.`, 'info');
+    log(auto ? `🌐 Відновлено кімнату ${net.code} — гравці під'єднаються самі` : `🌐 Кімнату ${net.code} створено. Надішли гравцям посилання.`, 'info');
   } catch (e) {
     netStatus(e.message, 'err');
   }
+}
+$('#net-host').addEventListener('click', () => hostRoom());
+$('#net-players').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-kick]');
+  if (!b || net.role !== 'host') return;
+  const c = net.clients.get(b.dataset.kick);
+  if (!c || !confirm(tr(`Прибрати «${c.name}» з гри? Повернутися з цього браузера вже не зможе.`))) return;
+  net.kick(b.dataset.kick);
+  log(`🚪 ${esc(c.name)} — ${tr('прибрано з гри')}`, 'info');
 });
 $('#net-copy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(roomLink()); toast('Посилання скопійовано — надішли його гравцям'); } catch { toast(roomLink()); }
@@ -6018,7 +6192,8 @@ function onHostMessage(msg) {
       if ('roof' in msg) t.roof = !!msg.roof;
       views.get(t.id)?.target.copy(tokenWorld(t));
     }
-  } else if (msg.t === 'log') log(cleanLogHtml(msg.html), msg.cls);
+  } else if (msg.t === 'log') log(cleanLogHtml(msg.html), ['crit', 'fail', 'chat', 'whisper', 'info', ''].includes(msg.cls) ? msg.cls : '');
+  else if (msg.t === 'rolled' && msg.res) showRoll(msg.res);
   else if (msg.t === 'fx') playFx(msg.fx || {});
   else if (msg.t === 'ping' || msg.t === 'ruler') showMark(msg);
 }
@@ -6103,7 +6278,7 @@ $('#net-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinR
 async function backToOwnScene() {
   remoteSig = null;
   tokenSigs.clear();
-  await loadScene({ ...defaultState(), ...(store.load() || {}) });
+  await loadScene({ ...defaultState(), ...((await store.load()) || {}) });
 }
 function onNetClosed(reason) {
   toast(reason, true);
@@ -6114,6 +6289,7 @@ function onNetClosed(reason) {
 $('#net-leave').addEventListener('click', async () => {
   const wasClient = net.role === 'client';
   if (net.role === 'host' && !confirm('Завершити гру? Усі гравці від\'єднаються.')) return;
+  if (net.role === 'host') try { localStorage.removeItem(HOST_KEY); } catch { /* нема сховища */ }
   net.leave();
   renderNet();
   renderTokenList();
@@ -6178,7 +6354,7 @@ if (appQ.get('tab')) history.replaceState(null, '', location.pathname + (appQ.ge
 
 // 📲 Застосунок: офлайн-кеш (sw.js) і кнопка встановлення
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-  navigator.serviceWorker.register('./sw.js').catch(() => { /* без офлайну */ });
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => { /* без офлайну */ });
 }
 {
   let installEv = null;
@@ -6363,6 +6539,7 @@ document.addEventListener('keydown', (e) => {
 
 // Вхід за посиланням від майстра: ...?room=KZ-XXXX
 const roomParam = new URLSearchParams(location.search).get('room');
+if (!roomParam && savedHost()) hostRoom(true);
 if (roomParam) {
   showTab('scene');
   $('#net-code').value = roomParam;
