@@ -23,5 +23,17 @@ foreach ($f in Get-ChildItem "$PSScriptRoot\js" -Filter *.js) {
 
 git add -A
 git commit -m $Message
+
+# Презентація історії розробки (history/): новий слайд для щойно зробленого коміту + знімок «після».
+# Якщо щось не вийшло — публікація все одно йде далі
+try {
+  python -I tools/history_update.py --shot
+  if ($LASTEXITCODE -eq 0) {
+    git add history
+    git diff --cached --quiet
+    if ($LASTEXITCODE -ne 0) { git commit -m "Історія розробки: нові коміти" }
+  } else { Write-Warning 'Не вдалося оновити презентацію історії (history/)' }
+} catch { Write-Warning "Презентація історії: $_" }
+
 git push
 Write-Host "Опубліковано версію $v. Сайт оновиться приблизно за хвилину: https://gonoleksiy.github.io/kuznya-svitiv/"

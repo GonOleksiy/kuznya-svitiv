@@ -69,6 +69,9 @@ body.rev-mode .ds-marks .ds-bad { color: #e5493a; }
 body.rev-mode #init-list li.active { background: rgba(95, 208, 255, .15); color: var(--active); }
 body.rev-mode #stage { background: #08070d; }
 body.rev-mode #cam-bar { background: rgba(15, 13, 25, .88); border: 1px solid var(--line); }
+body.rev-mode #mark-bar { background: rgba(15, 13, 25, .88); border: 1px solid var(--line); }
+body.rev-mode #mark-bar button.on { background: linear-gradient(#7a58c7, #514784); color: #0f0d19; box-shadow: 0 0 10px #7a58c788; }
+body.rev-mode #mark-bar input[type=color] { border: 1px solid var(--line); background: none; }
 body.rev-mode #hint { color: var(--muted); background: rgba(15, 13, 25, .75); }
 body.rev-mode #dice-panel { background: rgba(17, 16, 29, .95); border: 1px solid var(--line); }
 body.rev-mode .dice-buttons .d20 { border-color: var(--accent); }

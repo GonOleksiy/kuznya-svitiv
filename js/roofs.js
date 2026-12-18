@@ -14,6 +14,41 @@ export function isOutdoor(map) {
 }
 
 // Будівлі: зв'язні області підлоги, з усіх боків обнесені стінами/дверима (не торкаються краю карти й вулиці)
+// Розкласти набір клітинок (Set індексів y*W+x) на кілька прямокутників (Г-, Т-подібні будинки): щоразу найбільший
+// прямокутник, потім кожен трохи розширюємо, щоб дахи сходилися на спільній стіні
+export function splitRects(cells, W) {
+  const rem = new Set(cells), out = [];
+  const xs = [...cells].map((i) => i % W), ys = [...cells].map((i) => (i / W) | 0);
+  const X0 = Math.min(...xs), Y0 = Math.min(...ys), X1 = Math.max(...xs), Y1 = Math.max(...ys);
+  while (rem.size >= 6 && out.length < 4) {
+    // Найбільший прямокутник у rem (гістограмами по рядках)
+    let best = null;
+    const hgt = new Array(X1 - X0 + 1).fill(0);
+    for (let y = Y0; y <= Y1; y++) {
+      for (let x = X0; x <= X1; x++) hgt[x - X0] = rem.has(y * W + x) ? hgt[x - X0] + 1 : 0;
+      for (let a = 0; a < hgt.length; a++) {
+        let mh = Infinity;
+        for (let b2 = a; b2 < hgt.length && hgt[b2]; b2++) {
+          mh = Math.min(mh, hgt[b2]);
+          const ar = mh * (b2 - a + 1);
+          if (!best || ar > best.ar) best = { ar, x: X0 + a, y: y - mh + 1, w: b2 - a + 1, h: mh };
+        }
+      }
+    }
+    if (!best || best.w < 3 || best.h < 3) break;
+    for (let y = best.y; y < best.y + best.h; y++) for (let x = best.x; x < best.x + best.w; x++) rem.delete(y * W + x);
+    out.push({ x: best.x, y: best.y, w: best.w, h: best.h });
+  }
+  // Крила заходять на спільну стіну з уже наявною частиною
+  for (const R of out.slice(1)) {
+    const all = (x0, y0, x1, y1) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (!cells.has(y * W + x)) return false; return true; };
+    if (all(R.x - 1, R.y, R.x - 1, R.y + R.h - 1)) { R.x--; R.w++; }
+    if (all(R.x + R.w, R.y, R.x + R.w, R.y + R.h - 1)) R.w++;
+    if (all(R.x, R.y - 1, R.x + R.w - 1, R.y - 1)) { R.y--; R.h++; }
+    if (all(R.x, R.y + R.h, R.x + R.w - 1, R.y + R.h)) R.h++;
+  }
+  return out;
+}
 export function findBuildings(map) {
   const { width: W, height: H, cells } = map;
   if (!cells || !isOutdoor(map)) return [];
@@ -23,9 +58,15 @@ export function findBuildings(map) {
     const st = [s];
     seen[s] = 1;
     let x0 = W, y0 = H, x1 = -1, y1 = -1, open = false, n = 0;
+    const region = new Set();
     while (st.length) {
       const i = st.pop(), x = i % W, y = (i / W) | 0;
       n++;
+      // Клітинка разом зі стінами довкола
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy;
+        if (nx >= 0 && ny >= 0 && nx < W && ny < H) { const c = cells[ny * W + nx]; if (c === T.FLOOR || c === T.WALL || c === T.DOOR) region.add(ny * W + nx); }
+      }
       x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const nx = x + dx, ny = y + dy;
@@ -36,7 +77,9 @@ export function findBuildings(map) {
     }
     if (open || n > W * H * 0.3) continue;
     const box = { x: x0 - 1, y: y0 - 1, w: x1 - x0 + 3, h: y1 - y0 + 3 };
-    boxes.push({ ...box, rooms: [box] });
+    // Не прямокутна кімната (Г-подібний будинок) — кілька прямокутників
+    const rooms = region.size < box.w * box.h * 0.9 ? splitRects(region, W) : [box];
+    boxes.push({ ...box, rooms: rooms.length ? rooms : [box], cells: region });
   }
   // Кімнати одного будинку (спільна стіна) — разом
   const touch = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -46,7 +89,7 @@ export function findBuildings(map) {
       const a = boxes[i], b = boxes[j];
       if (!touch(a, b)) continue;
       const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
-      boxes[i] = { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y, rooms: [...a.rooms, ...b.rooms] };
+      boxes[i] = { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y, rooms: [...a.rooms, ...b.rooms], cells: new Set([...(a.cells || []), ...(b.cells || [])]) };
       boxes.splice(j, 1);
       merged = true;
       break;
@@ -127,6 +170,37 @@ const DRAW = {
     }
     for (let r = 0; r < 3; r++) { const y = (r + 1) * S / 3 - 3; const gr = g.createLinearGradient(0, y - 6, 0, y + 3); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,0.28)'); g.fillStyle = gr; g.fillRect(0, y - 6, S, 9); }
   },
+  // Мідь із патиною: листи зі стоячими фальцами, плями окису
+  copper(g, S) {
+    g.fillStyle = grey(0.62); g.fillRect(0, 0, S, S);
+    for (let k = 0; k < 260; k++) { const v = 0.5 + rnd(k * 3) * 0.5; g.fillStyle = grey(v); g.globalAlpha = 0.25; g.fillRect(rnd(k) * S, rnd(k + 9) * S, 4 + rnd(k + 2) * 10, 3 + rnd(k + 5) * 8); }
+    g.globalAlpha = 1;
+    for (let c = 0; c < 4; c++) { const x = (c * S) / 4; g.fillStyle = grey(0.95); g.fillRect(x, 0, 2, S); g.fillStyle = grey(0.32); g.fillRect(x + 2, 0, 2, S); }
+    for (let r = 1; r < 3; r++) { g.fillStyle = grey(0.42); g.fillRect(0, (r * S) / 3, S, 1.5); }
+  },
+  // Дерен: трава на даху, стебельця й темніші купини
+  turf(g, S) {
+    g.fillStyle = grey(0.5); g.fillRect(0, 0, S, S);
+    for (let k = 0; k < 40; k++) { g.fillStyle = grey(0.32 + rnd(k * 7) * 0.2); g.globalAlpha = 0.35; g.beginPath(); g.ellipse(rnd(k) * S, rnd(k + 3) * S, 6 + rnd(k + 1) * 10, 4 + rnd(k + 2) * 6, 0, 0, 7); g.fill(); }
+    g.globalAlpha = 1;
+    for (let k = 0; k < 1100; k++) {
+      const x = rnd(k + 0.1) * S, y = rnd(k + 0.6) * S, l = 3 + rnd(k + 0.3) * 6;
+      g.strokeStyle = grey(0.5 + rnd(k + 0.9) * 0.5); g.lineWidth = 1;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rnd(k * 5) - 0.5) * 3, y - l); g.stroke();
+    }
+  },
+  // Жолобчаста (південна) черепиця: ряди напівциліндрів зверху вниз
+  clay(g, S) {
+    g.fillStyle = grey(0.4); g.fillRect(0, 0, S, S);
+    const cols = 6, cw = S / cols, rows = 4, rh = S / rows;
+    for (let c = 0; c < cols; c++) for (let r = 0; r < rows; r++) {
+      const x = c * cw, y = r * rh, v = 0.78 + rnd(c * 13 + r) * 0.22;
+      const gr = g.createLinearGradient(x, 0, x + cw, 0);
+      gr.addColorStop(0, grey(v * 0.55)); gr.addColorStop(0.5, grey(v)); gr.addColorStop(1, grey(v * 0.55));
+      g.fillStyle = gr; g.fillRect(x + 1, y, cw - 2, rh - 1);
+      g.fillStyle = grey(0.3); g.fillRect(x + 1, y + rh - 3, cw - 2, 2);
+    }
+  },
   // Фронтон: тинькована стіна з балками фахверку
   gable(g, S) {
     g.fillStyle = '#e9dcc0'; g.fillRect(0, 0, S, S);
@@ -142,12 +216,15 @@ const ROOF = {
   slate: { colors: [0x5a6472, 0x4a525e, 0x666d7a, 0x434b57, 0x55606a], th: 0.08, k: 1.0 },
   shingle: { colors: [0x7a5a3c, 0x6b4e33, 0x8a6a48, 0x5e4a38, 0x7f6a52], th: 0.09, k: 0.95 },
   thatch: { colors: [0xc9a55a, 0xb8954e, 0xd1b06a, 0xa88c4e], th: 0.24, k: 1.1 },
+  copper: { colors: [0x5f9e8a, 0x6aa894, 0x548f7c, 0x77b09a], th: 0.07, k: 0.9 },
+  turf: { colors: [0x6a8f45, 0x5f8240, 0x7a9a50, 0x587a3c], th: 0.3, k: 0.7 },
+  clay: { colors: [0xc8743f, 0xb9653a, 0xd4884f, 0xa95a34], th: 0.1, k: 0.6 },
 };
 const STYLE_ROOF = {
-  gothic: { slate: 1 }, infernal: { slate: 1 }, elven: { shingle: 2, slate: 1 }, swamp: { thatch: 3, shingle: 1 },
-  frozen: { shingle: 1, slate: 1 }, cartoon: { tile: 2, shingle: 1 },
+  gothic: { slate: 3, copper: 1 }, infernal: { slate: 1 }, elven: { shingle: 2, slate: 1, turf: 2, copper: 1 }, swamp: { thatch: 3, shingle: 1, turf: 2 },
+  frozen: { shingle: 2, slate: 2, turf: 1 }, cartoon: { tile: 2, shingle: 1, clay: 1 },
 };
-const KIND_ROOF = { village: { thatch: 5, shingle: 2 }, town: { shingle: 3, tile: 3, thatch: 1, slate: 1 }, city: { tile: 4, slate: 3, shingle: 1 }, capital: { tile: 4, slate: 4 } };
+const KIND_ROOF = { village: { thatch: 5, shingle: 2, turf: 1 }, town: { shingle: 3, tile: 3, thatch: 1, slate: 1, clay: 1 }, city: { tile: 4, slate: 3, shingle: 1, clay: 1 }, capital: { tile: 4, slate: 4, clay: 1 } };
 const STYLE_TINT = { infernal: 0x6a2a24, elven: 0x3f7a6a, cartoon: null, swamp: 0x5e6a40, gothic: 0x3c3f4a };
 function pickW(table, h) {
   const e = Object.entries(table), sum = e.reduce((a, [, w]) => a + w, 0);
@@ -157,7 +234,7 @@ function pickW(table, h) {
 }
 const hashXY = (x, y, s) => rnd(x * 12.9898 + y * 78.233 + s * 37.719);
 
-class GB {
+export class GB {
   constructor() { this.p = []; this.n = []; this.uv = []; this.c = []; this.idx = []; }
   get count() { return this.idx.length; }
   // Опуклий багатокутник; out — куди «назовні» (нормаль розвертаємо туди)
@@ -203,15 +280,20 @@ function roofOne(B, kind, b, o, opt) {
   const L = alongX ? b.w : b.h, S = alongX ? b.h : b.w;
   const R = ROOF[kind] || ROOF.tile;
   const th = R.th, over = kind === 'thatch' ? 0.38 : 0.3, gOver = kind === 'thatch' ? 0.3 : 0.22;
-  const rise = Math.min(2.4, Math.max(0.7, (S / 2) * R.k * opt.kMul));
+  // Форма: gable (двосхилий), gambrel (ламаний), saltbox (несиметричний), shed (односхилий), hip (вальмовий)
+  const shape = opt.hip ? 'hip' : opt.shape || 'gable';
+  let rise = Math.min(2.4, Math.max(0.7, (S / 2) * R.k * opt.kMul));
+  if (shape === 'gambrel') rise = Math.min(2.7, Math.max(0.9, (S / 2) * 1.1 * opt.kMul));
+  if (shape === 'shed') rise = Math.min(1.6, Math.max(0.5, S * 0.3 * opt.kMul));
   const k = rise / (S / 2), y0 = -over * k;
+  let yLo = y0;
   // Світові координати з канонічних (a — уздовж гребеня, b — упоперек)
   const P = (a, y, c) => (alongX ? [o.x + a, o.y + y, o.z + c] : [o.x + c, o.y + y, o.z + a]);
   const V = (da, dy, dc) => (alongX ? new THREE.Vector3(da, dy, dc) : new THREE.Vector3(dc, dy, da));
   const base = new THREE.Color(opt.color);
   // Колір: темніше біля карниза, світліше до гребеня; у морозному стилі — сніг зверху
   const shade = (p) => {
-    const f = Math.max(0, Math.min(1, (p[1] - o.y - y0) / (rise - y0)));
+    const f = Math.max(0, Math.min(1, (p[1] - o.y - yLo) / (rise - yLo)));
     const c = base.clone().multiplyScalar(0.86 + 0.26 * f);
     if (opt.snow) c.lerp(SNOW, 0.55 + 0.35 * f);
     return c;
@@ -219,26 +301,57 @@ function roofOne(B, kind, b, o, opt) {
   const trimC = base.clone().multiplyScalar(0.55), dark = new THREE.Color(0x2a1d14), stone = new THREE.Color(opt.stone);
   const T = B[kind], slopeLen = Math.hypot(S / 2 + over, rise - y0);
   const hip = opt.hip;
+  // Профіль даху впоперек гребеня: точки [c, y] від одного карниза до другого
+  let prof = null, apexC = S / 2;
   if (!hip) {
-    // Два схили
-    T.poly([P(-gOver, y0, -over), P(L + gOver, y0, -over), P(L + gOver, rise, S / 2), P(-gOver, rise, S / 2)], [[0, 0], [L, 0], [L, slopeLen], [0, slopeLen]], shade, V(0, 1, -1));
-    T.poly([P(L + gOver, y0, S + over), P(-gOver, y0, S + over), P(-gOver, rise, S / 2), P(L + gOver, rise, S / 2)], [[0, 0], [L, 0], [L, slopeLen], [0, slopeLen]], shade, V(0, 1, 1));
-    // Товщина: карнизи, торці схилів, споді
-    for (const [c, s] of [[-over, -1], [S + over, 1]]) {
-      B.trim.poly([P(-gOver, y0, c), P(L + gOver, y0, c), P(L + gOver, y0 - th, c), P(-gOver, y0 - th, c)], [[0, 0], [1, 0], [1, 1], [0, 1]], trimC, V(0, 0, s));
-      B.trim.poly([P(-gOver, y0 - th, c), P(L + gOver, y0 - th, c), P(L + gOver, rise - th, S / 2), P(-gOver, rise - th, S / 2)], [[0, 0], [1, 0], [1, 1], [0, 1]], trimC, V(0, -1, 0));
+    if (shape === 'gambrel') { const bc = S * 0.22, by = rise * 0.7, k1 = by / bc; prof = [[-over, -over * k1], [bc, by], [S / 2, rise], [S - bc, by], [S + over, -over * k1]]; }
+    else if (shape === 'saltbox') { const ac = S * 0.36, k1 = rise / ac, k2 = rise / (S - ac); prof = [[-over, -over * k1], [ac, rise], [S + over, -over * k2]]; apexC = ac; }
+    else if (shape === 'shed') { const kk = rise / S; prof = [[-over, rise + over * kk], [S + over, -over * kk]]; apexC = 0; }
+    else prof = [[-over, y0], [S / 2, rise], [S + over, y0]];
+    yLo = Math.min(...prof.map((q) => q[1]));
+  }
+  const yAt = (c) => {
+    if (!prof) return k * Math.min(c, S - c);
+    for (let i = 0; i < prof.length - 1; i++) {
+      const [c0, a0] = prof[i], [c1, a1] = prof[i + 1];
+      if (c >= c0 && c <= c1) return a0 + ((a1 - a0) * (c - c0)) / (c1 - c0 || 1);
     }
-    for (const a of [-gOver, L + gOver]) for (const c of [-over, S + over]) {
-      B.trim.poly([P(a, y0, c), P(a, rise, S / 2), P(a, rise - th, S / 2), P(a, y0 - th, c)], [[0, 0], [1, 0], [1, 1], [0, 1]], trimC, V(Math.sign(a - L / 2), 0, 0));
+    return 0;
+  };
+  if (!hip) {
+    // Відстань уздовж схилу від найближчого карниза — для текстури (рядки черепиці йдуть від карниза)
+    const ai = prof.reduce((m, q, i) => (q[1] > prof[m][1] ? i : m), 0);
+    const d = [0];
+    for (let i = 1; i < prof.length; i++) d.push(d[i - 1] + Math.hypot(prof[i][0] - prof[i - 1][0], prof[i][1] - prof[i - 1][1]));
+    const D = d[d.length - 1], v = d.map((x, i) => (i <= ai && ai > 0 ? x : D - x));
+    for (let i = 0; i < prof.length - 1; i++) {
+      const [c0, a0] = prof[i], [c1, a1] = prof[i + 1], out = V(0, c1 - c0, -(a1 - a0));
+      T.poly([P(-gOver, a0, c0), P(L + gOver, a0, c0), P(L + gOver, a1, c1), P(-gOver, a1, c1)], [[0, v[i]], [L, v[i]], [L, v[i + 1]], [0, v[i + 1]]], shade, out);
+      // Споді, торці схилів
+      B.trim.poly([P(-gOver, a0 - th, c0), P(L + gOver, a0 - th, c0), P(L + gOver, a1 - th, c1), P(-gOver, a1 - th, c1)], [[0, 0], [1, 0], [1, 1], [0, 1]], trimC, V(0, -1, 0));
+      for (const a of [-gOver, L + gOver]) B.trim.poly([P(a, a0, c0), P(a, a1, c1), P(a, a1 - th, c1), P(a, a0 - th, c0)], [[0, 0], [1, 0], [1, 1], [0, 1]], trimC, V(Math.sign(a - L / 2), 0, 0));
     }
-    // Фронтони з фахверком
+    // Карнизи
+    for (const [i, s2] of [[0, -1], [prof.length - 1, 1]]) {
+      const [c, y] = prof[i];
+      B.trim.poly([P(-gOver, y, c), P(L + gOver, y, c), P(L + gOver, y - th, c), P(-gOver, y - th, c)], [[0, 0], [1, 0], [1, 1], [0, 1]], trimC, V(0, 0, s2));
+    }
+    // Фронтони з фахверком (багатокутник під профілем) і висока стіна під односхилим дахом
+    const gp = [[0, 0], [S, 0]];
+    if (yAt(S) - th > 0.03) gp.push([S, yAt(S) - th]);
+    for (let i = prof.length - 1; i >= 0; i--) { const [c, y] = prof[i]; if (c > 0.001 && c < S - 0.001 && y - th > 0.03) gp.push([c, y - th]); }
+    if (yAt(0) - th > 0.03) gp.push([0, yAt(0) - th]);
     for (const a of [0.02, L - 0.02]) {
-      B.gable.poly([P(a, 0, 0), P(a, 0, S), P(a, rise - th, S / 2)], [[0, 0], [S, 0], [S / 2, rise]], WHITE, V(Math.sign(a - L / 2), 0, 0));
+      B.gable.poly(gp.map(([c, y]) => P(a, y, c)), gp.map(([c, y]) => [c, y]), WHITE, V(Math.sign(a - L / 2), 0, 0));
       // Віконце на горищі
-      if (rise > 1) {
-        const wy = rise * 0.32, ws = Math.min(0.42, S * 0.12);
-        B.trim.poly([P(a + Math.sign(a - L / 2) * 0.01, wy, S / 2 - ws / 2), P(a + Math.sign(a - L / 2) * 0.01, wy, S / 2 + ws / 2), P(a + Math.sign(a - L / 2) * 0.01, wy + ws * 1.2, S / 2 + ws / 2), P(a + Math.sign(a - L / 2) * 0.01, wy + ws * 1.2, S / 2 - ws / 2)], [[0, 0], [1, 0], [1, 1], [0, 1]], dark, V(Math.sign(a - L / 2), 0, 0));
+      if (rise > 1 && shape !== 'shed') {
+        const wy = rise * 0.32, ws = Math.min(0.42, S * 0.12), ax = a + Math.sign(a - L / 2) * 0.01;
+        B.trim.poly([P(ax, wy, apexC - ws / 2), P(ax, wy, apexC + ws / 2), P(ax, wy + ws * 1.2, apexC + ws / 2), P(ax, wy + ws * 1.2, apexC - ws / 2)], [[0, 0], [1, 0], [1, 1], [0, 1]], dark, V(Math.sign(a - L / 2), 0, 0));
       }
+    }
+    for (const c of [0.02, S - 0.02]) {
+      const yy = yAt(c < S / 2 ? 0 : S) - th;
+      if (yy > 0.1) B.gable.poly([P(0, 0, c), P(L, 0, c), P(L, yy, c), P(0, yy, c)], [[0, 0], [L, 0], [L, yy], [0, yy]], WHITE, V(0, 0, c < S / 2 ? -1 : 1));
     }
   } else {
     // Чотирисхилий (вальмовий) дах: короткий гребінь, на кінцях — трикутні схили
@@ -257,16 +370,16 @@ function roofOne(B, kind, b, o, opt) {
   }
   // Гребінь
   const ridgeA0 = hip ? L / 2 - Math.max(0, (L - S) / 2) : -gOver, ridgeA1 = hip ? L / 2 + Math.max(0, (L - S) / 2) : L + gOver;
-  if (ridgeA1 - ridgeA0 > 0.1) {
+  if (ridgeA1 - ridgeA0 > 0.1 && shape !== 'shed') {
     const len = ridgeA1 - ridgeA0, mid = (ridgeA0 + ridgeA1) / 2;
-    const [cx, cy, cz] = P(mid, rise - 0.05, S / 2);
+    const [cx, cy, cz] = P(mid, rise - 0.05, apexC);
     const target = kind === 'thatch' ? T : B.trim;
     const col = kind === 'thatch' ? base.clone().multiplyScalar(0.8) : trimC;
     if (alongX) target.box(cx, cy, cz, len, kind === 'thatch' ? 0.2 : 0.12, kind === 'thatch' ? 0.42 : 0.24, opt.snow ? SNOW : col);
     else target.box(cx, cy, cz, kind === 'thatch' ? 0.42 : 0.24, kind === 'thatch' ? 0.2 : 0.12, len, opt.snow ? SNOW : col);
   }
   // Слухові віконця на довгих крутих дахах
-  if (!hip && kind !== 'thatch' && L >= 6 && k > 0.8 && opt.dormers) {
+  if (shape === 'gable' && kind !== 'thatch' && kind !== 'turf' && L >= 6 && k > 0.8 && opt.dormers) {
     const n = Math.min(3, Math.floor(L / 4));
     for (let i = 0; i < n; i++) {
       const ac = (L * (i + 1)) / (n + 1), bf = Math.max(0.35, S * 0.16), yb = k * bf, hw = 0.38, top = yb + 0.5;
@@ -283,7 +396,7 @@ function roofOne(B, kind, b, o, opt) {
   // Комин
   if (opt.chimney) {
     const ca = hip ? L / 2 + (opt.chimney > 0.5 ? 1 : -1) * Math.min(L / 2 - 0.6, Math.max(0, (L - S) / 2) + 0.2) : L * (opt.chimney > 0.5 ? 0.78 : 0.22);
-    const cb = S / 2 - Math.min(0.7, S * 0.18), ys = k * cb - 0.3, top = rise + 0.55;
+    const cb = S / 2 - Math.min(0.7, S * 0.18), ys = yAt(cb) - 0.3, top = Math.max(rise, yAt(cb) + 0.3) + 0.55;
     const [cx, , cz] = P(ca, 0, cb);
     B.trim.box(cx, o.y + ys, cz, 0.46, top - ys, 0.46, stone);
     B.trim.box(cx, o.y + top, cz, 0.58, 0.09, 0.58, stone.clone().multiplyScalar(0.7));
@@ -305,6 +418,44 @@ function roofFlat(B, b, o, opt) {
 }
 const SNOW = new THREE.Color(0xf2f6fa), WHITE = new THREE.Color(0xffffff);
 
+// ⭕ Клітинки круглої споруди (як у citygen.roundCells) і чи вона ще ціла після правок редактором
+export function roundValid(map, o) {
+  const { width: W, height: H, cells } = map;
+  const inside = (x, y) => Math.hypot(x + 0.5 - o.x, y + 0.5 - o.y) <= o.r;
+  const list = [];
+  let walls = 0, need = 0;
+  for (let y = Math.floor(o.y - o.r - 1); y <= Math.ceil(o.y + o.r); y++) for (let x = Math.floor(o.x - o.r - 1); x <= Math.ceil(o.x + o.r); x++) {
+    if (x < 0 || y < 0 || x >= W || y >= H || !inside(x, y)) continue;
+    const edge = o.solid || !inside(x + 1, y) || !inside(x - 1, y) || !inside(x, y + 1) || !inside(x, y - 1);
+    if (!edge) continue;
+    need++;
+    const c = cells[y * W + x];
+    if (c === T.WALL) { walls++; list.push(y * W + x); } else if (c === T.DOOR) walls++;
+  }
+  return need && walls >= need * 0.6 ? list : null;
+}
+// Конічний дах над круглою вежею (центр o, радіус R), у будівник T; повертає висоту конуса
+function roofCone(T, trim, o, R, rise, color, snow, kind, N = 28, rot = 0) {
+  const base = new THREE.Color(color), slant = Math.hypot(R, rise);
+  const col = (p) => { const f = Math.max(0, Math.min(1, (p[1] - o.y) / rise)); const c = base.clone().multiplyScalar(0.84 + 0.3 * f); if (snow) c.lerp(SNOW, 0.5 + 0.4 * f); return c; };
+  const apex = [o.x, o.y + rise, o.z];
+  for (let k = 0; k < N; k++) {
+    const a0 = (k / N) * Math.PI * 2 + rot, a1 = ((k + 1) / N) * Math.PI * 2 + rot;
+    const p0 = [o.x + Math.cos(a0) * R, o.y, o.z + Math.sin(a0) * R], p1 = [o.x + Math.cos(a1) * R, o.y, o.z + Math.sin(a1) * R];
+    const am = (a0 + a1) / 2;
+    T.poly([p0, p1, apex], [[a0 * R, 0], [a1 * R, 0], [am * R, slant]], col, new THREE.Vector3(Math.cos(am), 0.6, Math.sin(am)));
+    // Карниз із товщиною
+    const th = kind === 'thatch' ? 0.2 : 0.08;
+    trim.poly([p0, p1, [p1[0], p1[1] - th, p1[2]], [p0[0], p0[1] - th, p0[2]]], [[0, 0], [1, 0], [1, 1], [0, 1]], base.clone().multiplyScalar(0.55), new THREE.Vector3(Math.cos(am), 0, Math.sin(am)));
+  }
+  // Шпиль із кулькою
+  if (N > 4) {
+    trim.box(o.x, o.y + rise - 0.1, o.z, 0.08, 0.55, 0.08, new THREE.Color(0x3a3028));
+    trim.box(o.x, o.y + rise + 0.42, o.z, 0.16, 0.16, 0.16, new THREE.Color(0xd9a441));
+  }
+  return rise;
+}
+
 // board — щоб узяти висоти стін і рельєф. Повертає групу з дахами; group.userData.list — будівлі ({ userData: { box }, visible })
 export function buildRoofs(map, board) {
   const group = new THREE.Group();
@@ -313,9 +464,28 @@ export function buildRoofs(map, board) {
   const wallH = board.wallHeight || 0.8;
   const style = map.style || 'classic', kindMap = map.city?.kind;
   const table = STYLE_ROOF[style] || KIND_ROOF[kindMap] || { shingle: 3, thatch: 2, tile: 1 };
-  const B = { tile: new GB(), slate: new GB(), shingle: new GB(), thatch: new GB(), gable: new GB(), trim: new GB() };
-  const list = [];
+  const B = { tile: new GB(), slate: new GB(), shingle: new GB(), thatch: new GB(), copper: new GB(), turf: new GB(), clay: new GB(), gable: new GB(), trim: new GB() };
+  const list = [], facades = [];
+  const rounds = (map.round || []).filter((o) => (o.top === 'cone' || o.top === 'wood') && roundValid(map, o));
+  const inRound = (b) => rounds.some((o) => !o.solid && Math.hypot(b.x + b.w / 2 - o.x, b.y + b.h / 2 - o.y) < o.r);
+  for (const o of rounds) {
+    let base = 0;
+    for (let y = Math.floor(o.y - o.r); y <= Math.ceil(o.y + o.r - 1); y++) for (let x = Math.floor(o.x - o.r); x <= Math.ceil(o.x + o.r - 1); x++) if (x >= 0 && y >= 0 && x < W && y < H) base = Math.max(base, board.cellElev(x, y));
+    const h1 = hashXY(Math.floor(o.x), Math.floor(o.y), 7), h2 = hashXY(Math.floor(o.x), Math.floor(o.y), 8);
+    let kind = o.t === 'tower' ? 'slate' : o.top === 'wood' ? (h1 < 0.5 ? 'thatch' : 'shingle') : pickW(table, h1);
+    if (kind === 'thatch' && o.solid) kind = 'shingle';
+    let color = o.t === 'tower' ? [0x4b4f86, 0x5a3f7a, 0x2f5a72][Math.floor(h2 * 3)] : ROOF[kind].colors[Math.floor(h2 * ROOF[kind].colors.length) % ROOF[kind].colors.length];
+    if (STYLE_TINT[style]) color = new THREE.Color(color).lerp(new THREE.Color(STYLE_TINT[style]), 0.5).getHex();
+    const ranges = Object.fromEntries(Object.entries(B).map(([k, g]) => [k, [g.count, 0]]));
+    const wood = o.top === 'wood';
+    const R = wood ? o.r * 1.75 : o.r + (o.solid ? 0.6 : 0.65), rise = wood ? R * 0.9 : o.t === 'tower' ? R * 2.1 : o.solid ? R * 1.5 : R * 1.35;
+    roofCone(B[kind], B.trim, { x: o.x - W / 2, y: base + o.h + (wood ? 1.05 : 0), z: o.y - H / 2 }, R, rise, color, style === 'frozen', kind, wood ? 4 : 28, wood ? Math.PI / 4 : 0);
+    for (const [k, g] of Object.entries(B)) ranges[k][1] = g.count;
+    const bx = Math.floor(o.x - o.r), by = Math.floor(o.y - o.r), bw = Math.ceil(o.x + o.r) - bx, bh = Math.ceil(o.y + o.r) - by;
+    list.push({ userData: { box: { x: bx, y: by, w: bw, h: bh, top: base + o.h, rise } }, visible: true, ranges, round: true });
+  }
   for (const b of boxes) {
+    if (inRound(b)) continue;
     let top = 0, base = 0;
     for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) {
       const i = y * W + x;
@@ -326,7 +496,9 @@ export function buildRoofs(map, board) {
     const h1 = hashXY(b.x, b.y, 1), h2 = hashXY(b.x, b.y, 2), h3 = hashXY(b.x, b.y, 3);
     const big = b.w * b.h >= 70;
     let kind = pickW(table, h1);
-    if (big && kind === 'thatch') kind = 'shingle';
+    if (big && (kind === 'thatch' || kind === 'turf')) kind = 'shingle';
+    // Великі кам'яні будівлі міста (храм, маєток, ратуша) — під мідним дахом із патиною
+    if (big && (kindMap === 'city' || kindMap === 'capital' || style === 'gothic') && hashXY(b.x, b.y, 11) < 0.4) kind = 'copper';
     const R = ROOF[kind];
     let color = R.colors[Math.floor(h2 * R.colors.length) % R.colors.length];
     if (STYLE_TINT[style]) color = new THREE.Color(color).lerp(new THREE.Color(STYLE_TINT[style]), 0.5).getHex();
@@ -338,17 +510,60 @@ export function buildRoofs(map, board) {
     };
     const ranges = Object.fromEntries(Object.entries(B).map(([k, g]) => [k, [g.count, 0]]));
     // Кімнати, що разом заповнюють прямокутник (≥ 82 %), — під одним дахом; інакше кожна кімната — своїм (складний дах)
-    const area = b.rooms.reduce((a, r) => a + r.w * r.h, 0);
-    const parts = b.rooms.length > 1 && area < b.w * b.h * 0.82 ? b.rooms : [b];
-    let rise = 0;
+    let covered = b.w * b.h;
+    if (b.rooms.length > 1) { const u = new Set(); for (const r of b.rooms) for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) u.add(y * W + x); covered = u.size; }
+    let parts = [b];
+    if (b.rooms.length > 1 && covered < b.w * b.h * 0.95) { const sp = b.cells ? splitRects(b.cells, W) : b.rooms; if (sp.length) parts = sp; }
+    // Пласкі дахи з парапетом — у пустелі й інколи на великих кам'яницях міста
+    const flat = style === 'desert' || (big && parts.length === 1 && (kindMap === 'city' || kindMap === 'capital') && hashXY(b.x, b.y, 12) < 0.1);
+    let rise = 0, mainShape = null;
     for (const r of parts) {
       const o = { x: r.x - W / 2, y: base + top, z: r.y - H / 2 };
-      const ratio = Math.max(r.w, r.h) / Math.min(r.w, r.h);
-      if (style === 'desert') rise = Math.max(rise, roofFlat(B, r, o, opt));
-      else rise = Math.max(rise, roofOne(B, kind, r, o, { ...opt, hip: ratio < 1.35 && hashXY(r.x, r.y, 6) < 0.75, chimney: r === parts[0] ? opt.chimney : 0, dormers: opt.dormers }));
+      const ratio = Math.max(r.w, r.h) / Math.min(r.w, r.h), S = Math.min(r.w, r.h), L = Math.max(r.w, r.h);
+      let shape;
+      if (ratio < 1.35 && hashXY(r.x, r.y, 6) < 0.7) shape = 'hip';
+      else if (mainShape) shape = mainShape === 'hip' ? 'hip' : 'gable'; // крило — як головний дах (хрестом)
+      else shape = pickW({ gable: 5, hip: 1.5, saltbox: S >= 5 ? 1.5 : 0, gambrel: L >= 7 && S >= 5 ? 1.6 : 0, shed: S <= 5 && L <= 8 ? 1.3 : 0 }, hashXY(r.x, r.y, 9));
+      mainShape ||= shape;
+      if (flat) rise = Math.max(rise, roofFlat(B, r, o, style === 'desert' ? opt : { ...opt, color: 0x9a948a }));
+      else rise = Math.max(rise, roofOne(B, kind, r, o, { ...opt, hip: shape === 'hip', shape, chimney: r === parts[0] ? opt.chimney : 0, dormers: opt.dormers }));
     }
+    if (top >= 1.9) facades.push({ b, top, base });
     for (const [k, g] of Object.entries(B)) ranges[k][1] = g.count;
     list.push({ userData: { box: { x: b.x, y: b.y, w: b.w, h: b.h, top: base + top, rise } }, visible: true, ranges });
+  }
+  // Фасади високих будинків: міжповерхові пояси й вікна верхніх поверхів (лишаються, навіть коли дах сховано)
+  const F = new GB(), band = new THREE.Color(0x4a3526), glass = new THREE.Color(0x26303c), sill = new THREE.Color(0xd9ccb0);
+  const solid = (c) => c === T.WALL || c === T.FLOOR || c === T.DOOR;
+  for (const { b, top } of facades) {
+    const ids = b.cells ? [...b.cells] : [];
+    if (!ids.length) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) ids.push(y * W + x);
+    for (const i of ids) {
+      if (map.cells[i] !== T.WALL) continue;
+      const x = i % W, y = (i / W) | 0, e = board.cellElev(x, y);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H || solid(map.cells[ny * W + nx])) continue;
+        const fx = x - W / 2 + 0.5 + dx * 0.5, fz = y - H / 2 + 0.5 + dy * 0.5, tx = dy ? 1 : 0, tz = dx ? 1 : 0;
+        for (let st = 1; st < 3; st++) {
+          const yb = e + st * 1.05;
+          if (yb > e + top - 0.25) break;
+          F.box(fx + dx * 0.03, yb, fz + dy * 0.03, dy ? 1.0 : 0.07, 0.09, dx ? 1.0 : 0.07, band);
+          if ((dx ? y : x) % 2 === 0) continue;
+          const yw = yb + 0.28;
+          if (yw + 0.5 > e + top - 0.05) continue;
+          const ox = fx + dx * 0.025, oz = fz + dy * 0.025, hw = 0.17;
+          F.poly([[ox - tx * hw, yw, oz - tz * hw], [ox + tx * hw, yw, oz + tz * hw], [ox + tx * hw, yw + 0.46, oz + tz * hw], [ox - tx * hw, yw + 0.46, oz - tz * hw]], [[0, 0], [1, 0], [1, 1], [0, 1]], glass, new THREE.Vector3(dx, 0, dy));
+          F.box(ox, yw - 0.06, oz, dy ? 0.46 : 0.08, 0.06, dx ? 0.46 : 0.08, sill);
+          F.box(ox, yw + 0.46, oz, dy ? 0.46 : 0.07, 0.05, dx ? 0.46 : 0.07, band);
+        }
+      }
+    }
+  }
+  if (F.count) {
+    const fm = new THREE.Mesh(F.geometry(), new THREE.MeshLambertMaterial({ vertexColors: true }));
+    fm.castShadow = false; fm.receiveShadow = true; fm.userData.kind = 'facade';
+    group.add(fm);
   }
   const mats = {};
   const mat = (key, map) => (mats[key] ||= new THREE.MeshLambertMaterial({ map, vertexColors: true, side: THREE.DoubleSide }));
@@ -414,8 +629,13 @@ export function houseLevels(map, rnd = Math.random) {
     if (cand.length < 2) continue;
     const up = cand[0], down = cand.find((c) => Math.abs(c.x - up.x) + Math.abs(c.y - up.y) >= 2) || cand[1];
     for (const lv of [upper, cellar]) {
+      // Г-подібний будинок — поверх тієї ж форми (b.cells), а не на все подвір'я
+      const inB = (x, y) => x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h && (!b.cells || b.cells.has(y * W + x));
       for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) {
-        const i = y * W + x, edge = x === b.x || y === b.y || x === b.x + b.w - 1 || y === b.y + b.h - 1;
+        if (!inB(x, y)) continue;
+        const i = y * W + x;
+        let edge = false;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (!inB(x + dx, y + dy)) edge = true;
         if (edge) {
           lv.cells[i] = T.WALL;
           lv.heights[i] = lv === cellar ? 1.2 : Math.max(1.1, map.heights?.[i] || 1.2);

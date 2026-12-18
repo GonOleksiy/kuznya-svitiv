@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { generateMap, layoutToMap, castleLayout, makeRng, T, WALKABLE, THEMES, KEY_COLORS } from './mapgen.js';
-import { CITY_KINDS, CITY_SIZE, RELIEFS, genHouse, HOUSE_TYPES, buildingLabel } from './citygen.js';
+import { CITY_KINDS, CITY_SIZE, RELIEFS, PURPOSES, genHouse, HOUSE_TYPES, buildingLabel } from './citygen.js';
 import { PROVIDERS, FREE_AIS, getEnabled, setEnabled, generateLayout, getApiKey, setApiKey, buildChatPrompt, parseLayoutText, askFreeText } from './ai.js';
 import { Board } from './board.js';
 import { loadPropModels, onKitLoaded, getCatalog, kitsReady, footprint, KEY_HEX } from './props3d.js';
@@ -27,6 +27,7 @@ import { aiLangWord, tr } from './i18n.js';
 import { openGuide } from './guide.js';
 import { RULES, COST, revMax, revEnsure, revStartTurn, revRegen, revRest, spellCost, revBadge, rvOf, rvPanelHtml, rvSaveForm, useSkill, skillCost, sanitizeRv, STATE_PRESETS, rid, STATS, revMods, revInitStats, revAC, revTrain, revPassDays, grantTemp, learning, revRollFormula, SKILL_TPL, ITEM_TPL, revQuickHtml, SKILL_KITS, revQuickList, REV_ENV } from './reverse.js';
 import { Net, hashStr } from './net.js';
+import { Marks, nameColor } from './marks.js';
 import { FogLayer, computeVisible, emptyExplored, mergeExplored, setExploredRect } from './fog.js';
 import { Weather, mountWeatherDial, weatherOf, weatherHint, WEATHERS, sunElev, fmtHour } from './weather.js';
 import { buildRoofs, roofAt, houseLevels } from './roofs.js';
@@ -228,7 +229,7 @@ function computeMap(m) {
     return {
       width: m.width, height: m.height, theme: m.base || 'dungeon', style: m.style, seed: m.seed || 'custom',
       cells: m.cells, props: noTaken(m.props || []), heights: m.heights || null, elev: m.elev || null, tone: m.tone || null, win: m.win || null, spawn: m.spawn || { x: m.width >> 1, y: m.height >> 1 },
-      locks: m.locks || {},
+      locks: m.locks || {}, round: m.round || null,
     };
   }
   if (m.theme === 'ai' && m.layout) { const a = layoutToMap(m.layout, m.width, m.height); return { ...a, props: noTaken(a.props), style: m.style }; }
@@ -285,6 +286,7 @@ async function buildMap(resetCamera) {
   renderCityInfo();
   fogRev++;
   renderZones();
+  renderMarks();
 }
 
 // Після зміни карти переносимо всіх персонажів на вільні прохідні клітинки
@@ -327,6 +329,7 @@ function focusArea(a) {
 /* ---------- 🏰 Місто й село ---------- */
 fillSelect($('#city-kind'), Object.entries(CITY_KINDS).map(([k, v]) => [k, `${v} (${CITY_SIZE[k].join('×')})`]));
 fillSelect($('#city-relief'), Object.entries(RELIEFS));
+fillSelect($('#city-purpose'), [['auto', '🎯 Обере місцевість'], ...Object.entries(PURPOSES).map(([k, v]) => [k, `${v.icon} ${v.label}`])]);
 fillSelect($('#city-style'), Object.entries(MAP_STYLES));
 $('#city-kind').value = 'town';
 $('#city-relief').value = 'hills';
@@ -342,7 +345,7 @@ function cityLayout() {
   const k = CITY_KINDS[kind] || 'Поселення';
   state.map.layout = {
     name: `${k} ${name}`,
-    intro: `${k} ${name}${state.map.city?.walls ? ', оточене мурами з вежами' : ''}${state.map.city?.river ? ', стоїть над річкою' : ''}. Помітних місць: ${special}.`,
+    intro: `${k} ${name}${state.map.city?.walls ? ', оточене мурами з вежами' : ''}${state.map.city?.river ? ', стоїть над річкою' : ''}. ${map.cityIntro || ''} Помітних місць: ${special}.`.replace(/\s+/g, ' '),
     areas: map.areas || [],
   };
 }
@@ -366,7 +369,8 @@ $('#city-build').addEventListener('click', async () => {
   const seed = $('#city-seed').value.trim() || randomSeed();
   state.map = {
     theme: 'city', width: w, height: h, seed, image: null, style: $('#city-style').value,
-    city: { kind, walls: $('#city-walls').checked, river: $('#city-river').checked, relief: $('#city-relief').value },
+    city: { kind, walls: $('#city-walls').checked, river: $('#city-river').checked, relief: $('#city-relief').value,
+      purpose: $('#city-purpose').value === 'auto' ? undefined : $('#city-purpose').value, wallType: $('#city-wall-type').value },
   };
   resetFog();
   toast('🏰 Будую…');
@@ -614,6 +618,7 @@ function surfaceY(x, z, onRoof = false) {
   const objs = [];
   if (onRoof && board.roofs) objs.push(board.roofs);
   if (board.wallMesh) objs.push(board.wallMesh);
+  if (board.roundMesh) objs.push(board.roundMesh);
   for (const o of board.propObjects || []) if (o.visible !== false && climbable(o)) objs.push(o);
   if (!objs.length) return ground;
   board.group.updateMatrixWorld();
@@ -3216,8 +3221,8 @@ function materializeLevel(i) {
   const mm = {
     theme: 'custom', base: b.theme, style: m.style, width: b.width, height: b.height, seed: b.seed,
     cells: Array.from(b.cells), props: structuredClone(b.props), spawn: { ...b.spawn }, heights: b.heights ? [...b.heights] : null, elev: b.elev ? [...b.elev] : null,
-    tone: b.tone ? [...b.tone] : null, win: b.win ? [...b.win] : null, city: m.city,
-    layout: m.layout, prompt: m.prompt, locks: { ...(b.locks || {}) }, doors: m.doors, taken: m.taken,
+    tone: b.tone ? [...b.tone] : null, win: b.win ? [...b.win] : null, city: m.city, round: b.round ? structuredClone(b.round) : null,
+    layout: m.layout, prompt: m.prompt, locks: { ...(b.locks || {}) }, doors: m.doors, taken: m.taken, marks: m.marks,
   };
   for (const p of mm.props) p.sd ||= [p.x, p.y]; // «зерно» вигляду: предмет лишається тим самим після правок
   lv.map = mm;
@@ -3487,6 +3492,9 @@ async function applyEdit(tool, r) {
       });
       m.props = m.props.filter((p) => !inRect(p, c));
       for (const p of hs.props) m.props.push({ ...p, x: p.x + c.x0, y: p.y + c.y0 });
+      // Круглі вежі й башточки — разом із будинком
+      m.round = (m.round || []).filter((o) => !(o.x >= c.x0 && o.y >= c.y0 && o.x <= c.x1 + 1 && o.y <= c.y1 + 1));
+      for (const o of hs.round || []) m.round.push({ ...o, x: o.x + c.x0, y: o.y + c.y0, door: o.door && [o.door[0] + c.x0, o.door[1] + c.y0] });
       addAreas(m, hs.areas, c);
     }
     autoWalls(m);
@@ -3684,6 +3692,7 @@ function aimProp(e) {
   setRay(e);
   const objs = [];
   if (board.wallMesh) objs.push(board.wallMesh);
+  if (board.roundMesh) objs.push(board.roundMesh);
   for (const o of board.propObjects || []) if (o.visible !== false) objs.push(o);
   board.group.updateMatrixWorld();
   const h = raycaster.intersectObjects(objs, true)[0];
@@ -3984,6 +3993,7 @@ async function resizeAll(r) {
     m.tone = extra.tone; m.win = extra.win;
     m.props = m.props.map((p) => ({ ...p, x: p.x - r.x0, y: p.y - r.y0 })).filter((p) => p.x >= 0 && p.y >= 0 && p.x + (p.w || 1) <= nw && p.y + (p.h || 1) <= nh);
     m.spawn = { x: clamp((m.spawn?.x ?? 0) - r.x0, 0, nw - 1), y: clamp((m.spawn?.y ?? 0) - r.y0, 0, nh - 1) };
+    if (m.round) m.round = m.round.map((o) => ({ ...o, x: o.x - r.x0, y: o.y - r.y0, door: o.door && [o.door[0] - r.x0, o.door[1] - r.y0] }));
     if (m.layout?.areas) m.layout = { ...m.layout, areas: m.layout.areas.map((a) => ({ ...a, x: a.x - r.x0, y: a.y - r.y0 })) };
     Object.assign(m, { width: nw, height: nh, cells, heights, elev });
     autoWalls(m);
@@ -4000,6 +4010,7 @@ async function resizeAll(r) {
 
 /* ================= 🌫️ Туман війни ================= */
 // state.fog = { on, auto, radius }; розвідане — у state.levels[i].explored ('0'/'1' на клітинку)
+const marks = new Marks(scene); // 📍 пінги, лінійки, малюнки, шпильки
 const fog = new FogLayer(scene, { slices: matchMedia('(max-width: 760px)').matches ? 5 : 7 });
 let fogRev = 0;          // лічильник змін, після яких туман треба перемалювати
 let lastFogSig = '';
@@ -4443,6 +4454,7 @@ renderer.setAnimationLoop(() => {
   });
   spellFx.update(dt);
   fog.tick(dt);
+  marks.update(dt);
   const wx = weatherOf(state);
   weather.set(wx);
   weather.update(dt);
@@ -5798,8 +5810,8 @@ function packState(peerId) {
     assets,
     state: {
       ...state,
-      map: { ...state.map, image: pack(state.map.image) },
-      levels: state.levels.map((l) => ({ ...l, map: { ...l.map, image: pack(l.map.image) } })),
+      map: { ...state.map, image: pack(state.map.image), marks: undefined },
+      levels: state.levels.map((l) => ({ ...l, map: { ...l.map, image: pack(l.map.image), marks: l.map.marks && { ...l.map.marks, pins: (l.map.marks.pins || []).filter((p) => !p.secret) } } })),
       tokens: state.tokens.map((t) => ({ ...t, img: pack(t.img) })),
       travel: travel ? travel.pack(pack) : state.travel,
       players: net.players,
@@ -5855,6 +5867,8 @@ function onClientMessage(id, name, msg) {
   } else if (msg.t === 'tpatch') {
     const t = getToken(msg.id);
     if (t && (state.netFreeMove || t.owner === name)) applyTokenPatch(t, msg.patch || {}, !!msg.dropZones);
+  } else if (msg.t === 'ping' || msg.t === 'ruler' || msg.t === 'draw' || msg.t === 'pin' || msg.t === 'pin-del' || msg.t === 'marks-clear') {
+    onMarkMsg({ ...msg, by: name }, id);
   } else if (msg.t === 'zone-del') {
     const z = (state.zones || []).find((o) => o.id === msg.id);
     const c = z && getToken(z.casterId);
@@ -5908,6 +5922,7 @@ function onHostMessage(msg) {
     }
   } else if (msg.t === 'log') log(cleanLogHtml(msg.html), msg.cls);
   else if (msg.t === 'fx') playFx(msg.fx || {});
+  else if (msg.t === 'ping' || msg.t === 'ruler') showMark(msg);
 }
 
 const tokenSig = (t) => JSON.stringify([t.name, t.kind, t.icon, t.color, t.size, t.hp, t.maxHp, t.owner, t.img ? t.img.length : 0]);
@@ -5959,6 +5974,7 @@ async function applyRemoteState(s) {
   renderNet();
   fogRev++;
   renderZones();
+  renderMarks();
   renderSpellPanel();
   travel?.sync();
 }
@@ -6255,3 +6271,174 @@ if (roomParam) {
   if ($('#net-name').value.trim()) joinRoom(roomParam);
   else { netStatus('Введи своє ім’я в грі й натисни «Увійти»'); $('#net-name').focus(); }
 }
+
+/* ---------------- 📍 Позначки на столі (як у Roll20 / Foundry / Owlbear): пінг, лінійка, маркер, шпильки ---------------- */
+let markTool = null, markDrag = null, rulerSent = 0;
+const markBar = $('#mark-bar');
+const myMarkName = () => (net.role === 'none' || !net.role ? '' : myNetName() || (net.role === 'host' ? 'Майстер' : ''));
+const markColor = () => parseInt(($('#mark-color').value || '#ffd23f').slice(1), 16);
+const lvMarks = (lv = viewLevel) => (state.levels[lv].map.marks ||= { draw: [], pins: [] }); // позначки живуть разом із картою: нова карта — чисто
+function markH(x, z) { return board.hasElev ? board.cellElev(Math.floor(x + map.width / 2), Math.floor(z + map.height / 2)) : 0; }
+function markPoint(e) {
+  setRay(e);
+  const p = new THREE.Vector3();
+  return rayGround(p) ? p : null;
+}
+// Центр клітинки під точкою — лінійка міряє від клітинки до клітинки
+const snapCell = (p) => new THREE.Vector3(Math.floor(p.x + map.width / 2) - map.width / 2 + 0.5, 0, Math.floor(p.z + map.height / 2) - map.height / 2 + 0.5);
+function rulerText(a, b) {
+  const dx = Math.abs(Math.round(b.x - a.x)), dy = Math.abs(Math.round(b.z - a.z));
+  const cells = Math.max(dx, dy); // правила 5e: діагональ теж 5 футів
+  return `${cells * 5} ${tr('фт')} · ${cells} ${tr('кл.')}`;
+}
+function setMarkTool(t) {
+  markTool = markTool === t ? null : t;
+  for (const b of markBar.querySelectorAll('[data-mark]')) b.classList.toggle('on', b.dataset.mark === markTool);
+  stage.classList.toggle('marking', !!markTool);
+  if (markTool) {
+    const tip = { ping: 'Клікни на карту — усі побачать позначку', ruler: 'Тягни від клітинки до клітинки', draw: 'Малюй мишкою або пальцем', pin: 'Клікни на карту, щоб залишити нотатку' }[markTool];
+    if (tip) toast(tr(tip));
+  }
+}
+markBar.addEventListener('pointerdown', (e) => e.stopPropagation());
+markBar.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-mark]');
+  if (!b) return;
+  if (b.dataset.mark === 'clear') return clearMarks();
+  setMarkTool(b.dataset.mark);
+});
+
+// Показати пінг / лінійку (і свої, і чужі)
+function showMark(m) {
+  if ((m.lv ?? 0) !== viewLevel) return;
+  if (m.t === 'ping') {
+    const p = new THREE.Vector3(m.x, markH(m.x, m.z), m.z);
+    marks.ping(p, m.c ?? 0xffd23f, m.name || '');
+  } else if (m.t === 'ruler') {
+    const id = m.name || 'me';
+    if (m.end) return marks.fadeRuler(id, 2.5);
+    const a = new THREE.Vector3(m.a[0], markH(m.a[0], m.a[1]), m.a[1]), b = new THREE.Vector3(m.b[0], markH(m.b[0], m.b[1]), m.b[1]);
+    marks.ruler(id, a, b, m.c ?? 0xffd23f, (m.name ? m.name + ': ' : '') + rulerText(a, b));
+  }
+}
+// Надіслати свою позначку: гравець — майстрові, майстер — усім
+function sendMark(m) {
+  m.lv = viewLevel;
+  if (net.role === 'client') net.send(m);
+  else if (net.role === 'host') onMarkMsg({ ...m, by: myMarkName() }, null);
+  else onMarkMsg({ ...m, by: '' }, null);
+}
+// Майстер приймає позначку (свою чи гравця), зберігає малюнки й шпильки, роздає пінги й лінійки
+function onMarkMsg(m, fromId) {
+  const lv = clamp(m.lv | 0, 0, state.levels.length - 1), dm = !m.by || m.by === myMarkName();
+  if (m.t === 'ping' || m.t === 'ruler') {
+    const out = { t: m.t, lv, x: +m.x, z: +m.z, a: m.a, b: m.b, end: m.end, name: m.by, c: m.by ? nameColor(m.by) : m.c };
+    if (net.role === 'host') net.broadcast(out, fromId);
+    if (fromId != null || m.t === 'ping' || (m.t === 'ruler' && fromId == null)) showMark({ ...out, name: fromId == null ? (m.t === 'ruler' ? '' : m.by) : m.by });
+    return;
+  }
+  const mk = lvMarks(lv);
+  if (m.t === 'draw' && Array.isArray(m.d?.pts) && m.d.pts.length >= 4) {
+    mk.draw.push({ pts: m.d.pts.slice(0, 2000).map((v) => Math.round(+v * 100) / 100), c: (+m.d.c >>> 0) & 0xffffff, w: clamp(+m.d.w || 0.1, 0.04, 0.4), by: m.by || '' });
+    if (mk.draw.length > 300) mk.draw.shift();
+  } else if (m.t === 'pin' && m.p) {
+    mk.pins.push({ id: uid(), x: +m.p.x, z: +m.p.z, text: String(m.p.text || '').slice(0, 120), secret: dm && !!m.p.secret, by: m.by || '' });
+  } else if (m.t === 'pin-del') {
+    const i = mk.pins.findIndex((p) => p.id === m.id && (dm || p.by === m.by));
+    if (i >= 0) mk.pins.splice(i, 1);
+  } else if (m.t === 'marks-clear') {
+    mk.draw = dm ? [] : mk.draw.filter((d) => d.by !== m.by);
+  } else return;
+  if (lv === viewLevel) renderMarks();
+  save();
+}
+function renderMarks() {
+  const mk = state.levels?.[viewLevel]?.map?.marks || { draw: [], pins: [] };
+  marks.render(mk.draw || [], mk.pins || [], { dm: net.role !== 'client', heightAt: markH });
+}
+function clearMarks() {
+  const mine = (lvMarks().draw || []).filter((d) => net.role !== 'client' || d.by === myMarkName()).length;
+  if (!mine) return toast(tr('Немає малюнків, які можна стерти'));
+  sendMark({ t: 'marks-clear' });
+  toast(tr(net.role === 'client' ? 'Твої малюнки стерто' : 'Малюнки на цьому поверсі стерто'));
+}
+async function addPin(p) {
+  const text = prompt(tr('Текст нотатки на карті:'), '');
+  if (!text?.trim()) return;
+  const secret = net.role !== 'client' && confirm(tr('Сховати від гравців? (OK — бачить лише майстер)'));
+  sendMark({ t: 'pin', p: { x: Math.round(p.x * 100) / 100, z: Math.round(p.z * 100) / 100, text: text.trim(), secret } });
+}
+function pinUnder(e) {
+  setRay(e);
+  const h = raycaster.intersectObjects(marks.pinObjs || [], true)[0];
+  let o = h?.object;
+  while (o && !o.userData.pin) o = o.parent;
+  return o?.userData.pin || null;
+}
+
+stage.addEventListener('pointerdown', (e) => {
+  if (e.target !== renderer.domElement || e.button !== 0) return;
+  const tool = e.altKey ? 'ping' : markTool;
+  if (!tool || casting || fieldPlacing) return;
+  e.stopPropagation(); e.preventDefault();
+  const p = markPoint(e);
+  if (!p) return;
+  if (tool === 'ping') {
+    sendMark({ t: 'ping', x: Math.round(p.x * 100) / 100, z: Math.round(p.z * 100) / 100, c: markColor() });
+  } else if (tool === 'ruler') {
+    const a = snapCell(p);
+    markDrag = { tool, a, b: a.clone() };
+  } else if (tool === 'draw') {
+    markDrag = { tool, pts: [p.x, p.z] };
+  } else if (tool === 'pin') {
+    const pin = pinUnder(e);
+    if (pin) {
+      if (net.role === 'client' && pin.by !== myMarkName()) return toast(tr('Цю нотатку може прибрати лише її автор або майстер'), true);
+      if (confirm(tr('Прибрати нотатку?') + `\n«${pin.text}»`)) sendMark({ t: 'pin-del', id: pin.id });
+      return;
+    }
+    addPin(p);
+  }
+}, true);
+window.addEventListener('pointermove', (e) => {
+  if (!markDrag) return;
+  const p = markPoint(e);
+  if (!p) return;
+  if (markDrag.tool === 'ruler') {
+    const b = snapCell(p);
+    if (b.distanceTo(markDrag.b) < 0.01) return;
+    markDrag.b = b;
+    const m = { t: 'ruler', a: [markDrag.a.x, markDrag.a.z], b: [b.x, b.z], c: markColor(), lv: viewLevel };
+    showMark({ ...m, name: '' });
+    // Іншим — не частіше ніж 10 разів на секунду
+    const now = performance.now();
+    if (net.role !== 'none' && net.role && now - rulerSent > 100) { rulerSent = now; if (net.role === 'client') net.send(m); else net.broadcast({ ...m, name: myMarkName(), c: nameColor(myMarkName()) }); }
+  } else {
+    const pts = markDrag.pts, lx = pts[pts.length - 2], lz = pts[pts.length - 1];
+    if (Math.hypot(p.x - lx, p.z - lz) < 0.12) return;
+    pts.push(p.x, p.z);
+    marks.ruler('draw-preview', new THREE.Vector3(lx, markH(lx, lz), lz), new THREE.Vector3(p.x, markH(p.x, p.z), p.z), markColor(), '…');
+    // Живий попередній малюнок — просто перемальовуємо все з тимчасовою лінією
+    const mk = state.levels[viewLevel].map.marks || { draw: [], pins: [] };
+    marks.render([...(mk.draw || []), { pts, c: markColor(), w: 0.1 }], mk.pins || [], { dm: net.role !== 'client', heightAt: markH });
+    marks.clearRuler('draw-preview');
+  }
+}, true);
+window.addEventListener('pointerup', () => {
+  if (!markDrag) return;
+  const d = markDrag;
+  markDrag = null;
+  if (d.tool === 'ruler') {
+    marks.fadeRuler('me', 2.5);
+    const m = { t: 'ruler', end: true, lv: viewLevel };
+    if (net.role === 'client') net.send(m); else if (net.role === 'host') net.broadcast({ ...m, name: myMarkName() });
+  } else if (d.pts.length >= 4) sendMark({ t: 'draw', d: { pts: d.pts, c: markColor(), w: 0.1 } });
+  else renderMarks();
+}, true);
+window.addEventListener('keydown', (e) => {
+  if (e.target.closest('input, select, textarea, [contenteditable]') || e.ctrlKey || e.metaKey || e.altKey || (editTool === 'move' && gizmoSel)) return;
+  const k = e.key.toLowerCase();
+  if (k === 'r' || k === 'к') setMarkTool('ruler');
+  else if (k === 'd' || k === 'в') setMarkTool('draw');
+  else if (k === 'escape' && markTool) setMarkTool(markTool);
+});

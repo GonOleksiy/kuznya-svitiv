@@ -1,6 +1,8 @@
 // Ігрове поле в сцені: картинка карти на "столі", низькі стіни, сітка, дерева-фігурки.
 import * as THREE from 'three';
 import { Batch } from './batch.js';
+import { GB, roundValid } from './roofs.js';
+import { PALISADE_TONE, WOODTOWER_TONE, ROCK_TONE } from './citygen.js';
 import { T } from './mapgen.js';
 import { renderMapCanvas, treeCanvases, getPalette, shade, makeCanvas } from './maprender.js';
 import { PROP3D, buildProps3D, KEY_HEX } from './props3d.js';
@@ -46,6 +48,23 @@ function brickWorldUV(mat) {
   };
   mat.customProgramCacheKey = () => 'brick-world-uv';
   return mat;
+}
+// Деревина: волокна вздовж колоди (по вертикалі текстури) і темні сучки
+function woodTexture() {
+  const c = makeCanvas(64, 64), x = c.getContext('2d');
+  x.fillStyle = '#d8d8d8';
+  x.fillRect(0, 0, 64, 64);
+  for (let i = 0; i < 40; i++) {
+    const v = 150 + Math.floor(Math.random() * 90);
+    x.fillStyle = `rgba(${v},${v},${v},.5)`;
+    x.fillRect(Math.random() * 64, 0, 1 + Math.random() * 2, 64);
+  }
+  x.fillStyle = 'rgba(60,60,60,.5)';
+  for (let i = 0; i < 3; i++) { x.beginPath(); x.ellipse(Math.random() * 64, Math.random() * 64, 2, 4, 0, 0, 7); x.fill(); }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
 }
 // Верх стіни: кам'яні плити з фаскою (світлі — колір дає сама стіна)
 function capTexture() {
@@ -205,6 +224,7 @@ export class Board {
         this.group.add(this.lintelMesh);
       }
     }
+    this.buildRound(map);
     this.setWallHeight(this.wallHeight);
 
     this.buildDoors(map);
@@ -377,6 +397,199 @@ export class Board {
     }
   }
 
+  // ⭕ Круглі вежі й башточки: гладкі циліндри з цегли замість «сходинок» із кубиків (усі — один меш)
+  buildRound(map) {
+    this.roundHide = new Set();
+    this.roundMesh = null;
+    const list = map.round || [];
+    const { width: w, height: h } = map;
+    const pal = getPalette(map.theme, map.style);
+    const g = new GB(), wd = new GB(), rk = new GB();
+    this.buildPalisade(map, wd);
+    this.buildRocks(map, rk);
+    if (!list.length && !wd.count && !rk.count) return;
+    const N = 40;
+    for (const o of list) {
+      const cells = roundValid(map, o);
+      if (!cells) continue;
+      for (const i of cells) this.roundHide.add(i);
+      if (o.top === 'wood') { this.woodTower(map, o, cells, wd); continue; }
+      let base = Infinity;
+      for (const i of cells) base = Math.min(base, this.cellElev(i % w, Math.floor(i / w)));
+      if (!isFinite(base)) base = 0;
+      const cx = o.x - w / 2, cz = o.y - h / 2, y0 = base - 0.02, y1 = base + o.h;
+      const Ro = o.r + (o.solid ? 0.4 : 0.35), Ri = Math.max(0.3, o.r - 0.95);
+      const col = new THREE.Color(o.tone || pal.wall), capC = col.clone().multiplyScalar(1.12);
+      const P = (a, r, y) => [cx + Math.cos(a) * r, y, cz + Math.sin(a) * r];
+      const out = (a) => new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+      // Проріз для дверей
+      let gapA = null, gapW = 0;
+      if (o.door && !o.solid) { gapA = Math.atan2(o.door[1] + 0.5 - o.y, o.door[0] + 0.5 - o.x); gapW = 0.55 / o.r; }
+      const inGap = (a) => gapA != null && Math.abs(Math.atan2(Math.sin(a - gapA), Math.cos(a - gapA))) < gapW;
+      for (let k = 0; k < N; k++) {
+        const a0 = (k / N) * Math.PI * 2, a1 = ((k + 1) / N) * Math.PI * 2, am = (a0 + a1) / 2;
+        if (inGap(am)) continue;
+        g.poly([P(a0, Ro, y0), P(a1, Ro, y0), P(a1, Ro, y1), P(a0, Ro, y1)], [[a0 * Ro, y0], [a1 * Ro, y0], [a1 * Ro, y1], [a0 * Ro, y1]], col, out(am));
+        if (!o.solid) {
+          g.poly([P(a1, Ri, y0), P(a0, Ri, y0), P(a0, Ri, y1), P(a1, Ri, y1)], [[a1 * Ri, y0], [a0 * Ri, y0], [a0 * Ri, y1], [a1 * Ri, y1]], col, out(am).negate());
+          g.poly([P(a0, Ri, y1), P(a1, Ri, y1), P(a1, Ro, y1), P(a0, Ro, y1)], [[0, 0], [1, 0], [1, 1], [0, 1]], capC, new THREE.Vector3(0, 1, 0));
+          // Торці біля дверей
+          if (inGap(a0 - (a1 - a0) / 2)) g.poly([P(a0, Ri, y0), P(a0, Ro, y0), P(a0, Ro, y1), P(a0, Ri, y1)], [[0, y0], [1, y0], [1, y1], [0, y1]], col, out(a0 - Math.PI / 2));
+          if (inGap(a1 + (a1 - a0) / 2)) g.poly([P(a1, Ro, y0), P(a1, Ri, y0), P(a1, Ri, y1), P(a1, Ro, y1)], [[0, y0], [1, y0], [1, y1], [0, y1]], col, out(a1 + Math.PI / 2));
+        } else g.poly([[cx, y1, cz], P(a1, Ro, y1), P(a0, Ro, y1)], [[0, 0], [1, 0], [0, 1]], capC, new THREE.Vector3(0, 1, 0));
+      }
+      // Над дверима — перемичка
+      if (gapA != null) {
+        const a0 = gapA - gapW, a1 = gapA + gapW, yl = base + Math.min(o.h, 1.05);
+        if (o.h > 1.15) for (let k = 0; k < 4; k++) {
+          const b0 = a0 + ((a1 - a0) * k) / 4, b1 = a0 + ((a1 - a0) * (k + 1)) / 4, bm = (b0 + b1) / 2;
+          g.poly([P(b0, Ro, yl), P(b1, Ro, yl), P(b1, Ro, y1), P(b0, Ro, y1)], [[b0 * Ro, yl], [b1 * Ro, yl], [b1 * Ro, y1], [b0 * Ro, y1]], col, out(bm));
+          g.poly([P(b1, Ri, yl), P(b0, Ri, yl), P(b0, Ri, y1), P(b1, Ri, y1)], [[b1 * Ri, yl], [b0 * Ri, yl], [b0 * Ri, y1], [b1 * Ri, y1]], col, out(bm).negate());
+          g.poly([P(b0, Ri, y1), P(b1, Ri, y1), P(b1, Ro, y1), P(b0, Ro, y1)], [[0, 0], [1, 0], [1, 1], [0, 1]], capC, new THREE.Vector3(0, 1, 0));
+          g.poly([P(b0, Ro, yl), P(b1, Ro, yl), P(b1, Ri, yl), P(b0, Ri, yl)], [[0, 0], [1, 0], [1, 1], [0, 1]], col, new THREE.Vector3(0, -1, 0));
+        }
+      }
+      // Зубці нагорі (вежі муру) і вузькі вікна-бійниці
+      if (o.top === 'crenel') {
+        const M = Math.max(8, Math.round(Ro * 5));
+        for (let k = 0; k < M; k += 1) if (k % 2 === 0) {
+          const a = (k / M) * Math.PI * 2, [x, , z] = P(a, Ro - 0.14, 0);
+          g.box(x, y1, z, 0.3, 0.32, 0.3, col);
+        }
+      }
+      if (!o.solid || o.top === 'crenel') {
+        const dark = new THREE.Color(0x1a1410), M = o.solid ? 4 : Math.max(3, Math.round(o.r * 1.6));
+        for (let k = 0; k < M; k++) {
+          const a = (k / M) * Math.PI * 2 + 0.4;
+          if (inGap(a) || (gapA != null && Math.abs(Math.atan2(Math.sin(a - gapA), Math.cos(a - gapA))) < gapW * 2)) continue;
+          for (let lv = 0; lv < Math.max(1, Math.floor(o.h / 1.4)); lv++) {
+            const yb = base + 0.55 + lv * 1.3;
+            if (yb + 0.5 > y1 - 0.15) break;
+            const da = 0.11 / Ro;
+            g.poly([P(a - da, Ro + 0.01, yb), P(a + da, Ro + 0.01, yb), P(a + da, Ro + 0.01, yb + 0.48), P(a - da, Ro + 0.01, yb + 0.48)], [[0, 0], [1, 0], [1, 1], [0, 1]], dark, out(a));
+          }
+        }
+      }
+    }
+    if (g.count) {
+      const mat = new THREE.MeshLambertMaterial({ map: brickTexture('#f2f2f2'), vertexColors: true });
+      this.roundMesh = new THREE.Mesh(g.geometry(), mat);
+      this.roundMesh.castShadow = this.roundMesh.receiveShadow = true;
+      this.group.add(this.roundMesh);
+    }
+    if (rk.count) {
+      const m = new THREE.Mesh(rk.geometry(), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+      m.castShadow = m.receiveShadow = true;
+      this.group.add(m);
+      if (this.roundMesh) this.roundMesh.add(m); else this.roundMesh = m;
+    }
+    if (wd.count) {
+      const m = new THREE.Mesh(wd.geometry(), new THREE.MeshLambertMaterial({ map: woodTexture(), vertexColors: true }));
+      m.castShadow = m.receiveShadow = true;
+      this.group.add(m);
+      if (this.roundMesh) this.roundMesh.add(m); else this.roundMesh = m;
+    }
+  }
+
+  // 🪵 Частокіл: кожна клітинка стіни з кольором PALISADE_TONE — ряд загострених колод з поперечиною
+  buildPalisade(map, B) {
+    const { width: w, height: h, cells, tone, heights } = map;
+    if (!tone) return;
+    const isP = (x, y) => x >= 0 && y >= 0 && x < w && y < h && cells[y * w + x] === T.WALL && (tone[y * w + x] === PALISADE_TONE || tone[y * w + x] === WOODTOWER_TONE);
+    const N = 7, up = new THREE.Vector3(0, 1, 0);
+    let seed = 1;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const stake = (x, z, y0, y1, rad, col) => {
+      const P = (a, r, y) => [x + Math.cos(a) * r, y, z + Math.sin(a) * r];
+      for (let k = 0; k < N; k++) {
+        const a0 = (k / N) * Math.PI * 2, a1 = ((k + 1) / N) * Math.PI * 2, am = (a0 + a1) / 2;
+        const n = new THREE.Vector3(Math.cos(am), 0, Math.sin(am));
+        B.poly([P(a0, rad, y0), P(a1, rad, y0), P(a1, rad, y1), P(a0, rad, y1)], [[k / N, y0], [(k + 1) / N, y0], [(k + 1) / N, y1], [k / N, y1]], col, n);
+        B.poly([P(a0, rad, y1), P(a1, rad, y1), [x, y1 + rad * 2.4, z]], [[k / N, 0], [(k + 1) / N, 0], [(k + 0.5) / N, 0.2]], col.clone().multiplyScalar(1.15), n.clone().add(up).normalize());
+      }
+    };
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      if (cells[i] !== T.WALL || tone[i] !== PALISADE_TONE) continue;
+      this.roundHide.add(i);
+      const base = this.cellElev(x, y) - 0.05, top = this.cellElev(x, y) + (heights?.[i] || 1.7);
+      const ex = isP(x - 1, y) || isP(x + 1, y), ez = isP(x, y - 1) || isP(x, y + 1);
+      const cxw = x - w / 2 + 0.5, czw = y - h / 2 + 0.5;
+      const pts = ex && ez ? [[-0.25, -0.25], [0.25, -0.25], [-0.25, 0.25], [0.25, 0.25]] : ez ? [[0, -0.34], [0, 0], [0, 0.34]] : [[-0.34, 0], [0, 0], [0.34, 0]];
+      for (const [dx, dz] of pts) {
+        const c = new THREE.Color(0x7a5532).multiplyScalar(0.8 + rnd() * 0.35);
+        stake(cxw + dx, czw + dz, base, top - 0.15 + rnd() * 0.25, 0.16, c);
+      }
+      // Поперечна жердина з внутрішнього боку
+      const beam = new THREE.Color(0x5e4126);
+      if (ex) B.box(cxw, base + (top - base) * 0.58, czw, 1.02, 0.12, 0.1, beam);
+      if (ez) B.box(cxw, base + (top - base) * 0.58, czw, 0.1, 0.12, 1.02, beam);
+    }
+  }
+  // 🪨 Скеля (стіни кольору ROCK_TONE): нерівні брили замість цегли
+  buildRocks(map, B) {
+    const { width: w, height: h, cells, tone, heights } = map;
+    if (!tone) return;
+    const ico = new THREE.IcosahedronGeometry(1, 1).toNonIndexed().getAttribute('position');
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      if (cells[i] !== T.WALL || tone[i] !== ROCK_TONE) continue;
+      this.roundHide.add(i);
+      const base = this.cellElev(x, y) - 0.1, hh = (heights?.[i] || 1.5) + 0.1;
+      const cx = x - w / 2 + 0.5, cz = y - h / 2 + 0.5;
+      const sx = 0.62 + rnd() * 0.12, sz = 0.62 + rnd() * 0.12, rot = rnd() * 6.28;
+      const col = new THREE.Color(ROCK_TONE).multiplyScalar(0.85 + rnd() * 0.3);
+      // Зсув вершин за їхнім напрямком — щоб сусідні брили були різні, але без дірок
+      const jit = new Map();
+      const vtx = (k) => {
+        const vx = ico.getX(k), vy = ico.getY(k), vz = ico.getZ(k);
+        const key = `${vx.toFixed(3)},${vy.toFixed(3)},${vz.toFixed(3)}`;
+        if (!jit.has(key)) jit.set(key, 0.85 + rnd() * 0.3);
+        const j = jit.get(key), c = Math.cos(rot), s = Math.sin(rot);
+        const px = vx * sx * j, pz = vz * sz * j;
+        return [cx + px * c - pz * s, base + (vy + 1) * 0.5 * hh * (0.9 + 0.1 * j), cz + px * s + pz * c];
+      };
+      for (let k = 0; k < ico.count; k += 3) {
+        const a = vtx(k), b = vtx(k + 1), c = vtx(k + 2);
+        const mid = new THREE.Vector3((a[0] + b[0] + c[0]) / 3 - cx, (a[1] + b[1] + c[1]) / 3 - base - hh / 2, (a[2] + b[2] + c[2]) / 3 - cz);
+        const shade = col.clone().multiplyScalar(mid.y > hh * 0.3 ? 1.1 : 0.9);
+        B.poly([a, b, c], [[0, 0], [1, 0], [0, 1]], shade, mid);
+      }
+    }
+  }
+  // 🪵 Дерев'яна вежа 2×2: зрубна основа, майданчик із поруччям, чотири стовпи під дахом (дах — у roofs.js)
+  woodTower(map, o, cells, B) {
+    const { width: w, height: h } = map;
+    let base = Infinity;
+    for (const i of cells) base = Math.min(base, this.cellElev(i % w, Math.floor(i / w)));
+    if (!isFinite(base)) base = 0;
+    const cx = o.x - w / 2, cz = o.y - h / 2, hs = o.r * 0.95, y1 = base + o.h;
+    const log = new THREE.Color(0x7a5634), dark = new THREE.Color(0x553a22), plank = new THREE.Color(0x8d6a45);
+    // Зруб: колоди горизонтальними вінцями
+    for (let yy = base, k = 0; yy < y1 - 0.05; yy += 0.24, k++) {
+      const c = log.clone().multiplyScalar(k % 2 ? 0.9 : 1.05);
+      B.box(cx, yy, cz - hs, hs * 2 + (k % 2 ? 0.16 : 0), 0.22, 0.2, c);
+      B.box(cx, yy, cz + hs, hs * 2 + (k % 2 ? 0.16 : 0), 0.22, 0.2, c);
+      B.box(cx - hs, yy, cz, 0.2, 0.22, hs * 2 + (k % 2 ? 0 : 0.16), c);
+      B.box(cx + hs, yy, cz, 0.2, 0.22, hs * 2 + (k % 2 ? 0 : 0.16), c);
+    }
+    B.box(cx, y1 - 0.06, cz, hs * 2, 0.1, hs * 2, plank); // заповнення зверху, щоб не просвічувало
+    // Майданчик ширший за зруб, поруччя, стовпи
+    const ph = hs + 0.3;
+    B.box(cx, y1 + 0.05, cz, ph * 2, 0.12, ph * 2, plank);
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) B.box(cx + sx * (ph - 0.08), y1 + 0.1, cz + sz * (ph - 0.08), 0.14, 0.95, 0.14, dark);
+    for (const s of [-1, 1]) {
+      B.box(cx, y1 + 0.62, cz + s * (ph - 0.08), ph * 2, 0.08, 0.08, dark);
+      B.box(cx + s * (ph - 0.08), y1 + 0.62, cz, 0.08, 0.08, ph * 2, dark);
+      B.box(cx, y1 + 0.15, cz + s * (ph - 0.06), ph * 2, 0.32, 0.05, plank.clone().multiplyScalar(0.85));
+      B.box(cx + s * (ph - 0.06), y1 + 0.15, cz, 0.05, 0.32, ph * 2, plank.clone().multiplyScalar(0.85));
+    }
+    // Підкоси під майданчиком
+    for (const [sx, sz] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) B.box(cx + sx * (hs + 0.15), y1 - 0.45, cz + sz * (hs + 0.15), sz ? 0.5 : 0.1, 0.4, sx ? 0.5 : 0.1, dark);
+  }
+
   // Стулка трохи нижча за сусідні стіни
   updateDoorHeights() {
     if (!this.doorObjs || !this.map) return;
@@ -426,7 +639,8 @@ export class Board {
       const top = this.cellElev(x, y) + Math.max(heights?.[y * w + x] || v, 0.01);
       p.set(x - w / 2 + 0.5, base, y - h / 2 + 0.5);
       s.y = Math.max(top - base, 0.01);
-      m.compose(p, q, s);
+      // Клітинки круглих веж малює гладкий циліндр (buildRound)
+      if (this.roundHide?.has(y * w + x)) { s.set(0, 0, 0); m.compose(p, q, s); s.set(1, 1, 1); } else m.compose(p, q, s);
       this.wallMesh.setMatrixAt(i, m);
     });
     this.wallMesh.instanceMatrix.needsUpdate = true;
