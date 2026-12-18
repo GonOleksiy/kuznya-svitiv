@@ -12,7 +12,8 @@
 Повторний запуск нічого не дублює: коміт, чий хеш уже є в data.json, пропускається.
 Знімок робить headless Chrome або Edge через DevTools-протокол — лише стандартна бібліотека Python.
 """
-import argparse, base64, json, os, random, shutil, socket, struct, subprocess, sys, tempfile, time, urllib.request
+import argparse
+import re, base64, json, os, random, shutil, socket, struct, subprocess, sys, tempfile, time, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -76,7 +77,16 @@ def only_history(sha):
     """Коміт змінює лише саму презентацію — для нього слайд не потрібен."""
     out = subprocess.run(['git', '-C', str(ROOT), 'show', '--name-only', '--pretty=format:', sha],
                          capture_output=True).stdout.decode('utf-8').split()
-    return bool(out) and all(f.startswith('history/') or f == 'tools/history_update.py' for f in out)
+    return bool(out) and all(f.startswith('history/') or f == 'tools/history_update.py' or (f == 'index.html' and only_bump(sha)) for f in out)
+
+
+def only_bump(sha):
+    """У index.html змінилися лише номери версій ?v= (так робить publish.ps1 при кожній публікації)."""
+    diff = subprocess.run(['git', '-C', str(ROOT), 'show', '--unified=0', '--pretty=format:', sha, '--', 'index.html'],
+                          capture_output=True).stdout.decode('utf-8', 'replace').splitlines()
+    rm = [re.sub(r'\?v=\d+', '', l[1:]).rstrip() for l in diff if l.startswith('-') and not l.startswith('---')]
+    add = [re.sub(r'\?v=\d+', '', l[1:]).rstrip() for l in diff if l.startswith('+') and not l.startswith('+++')]
+    return rm == add
 
 
 def update(data, commits):
