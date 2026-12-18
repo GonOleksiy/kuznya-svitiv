@@ -95,6 +95,7 @@ export const PROP3D = new Set([
   'barrel', 'crate', 'chest', 'sack', 'rubble', 'rock', 'pillar', 'table', 'chair', 'counter',
   'fireplace', 'stove', 'bed', 'mushroom', 'crystal', 'campfire', 'log', 'bush', 'well', 'altar', 'statue', 'tree', 'stairs', 'obj',
   'torch', 'banner', 'shelf', 'candles', 'weapons', 'cage', 'coffin', 'grave', 'tent', 'cart', 'anvil', 'cauldron', 'stump', 'lantern', 'key',
+  'knick', 'sign',
 ]);
 // Що висить на стіні або стоїть упритул (розвертаємо обличчям до кімнати й притискаємо до стіни)
 const WALL_HUG = new Set(['torch', 'banner', 'shelf', 'fireplace', 'stove']);
@@ -482,6 +483,22 @@ const BUILD = {
     return g;
   },
   // Поки набір моделей вантажиться — напівпрозора «коробка» на місці предмета
+  knick(p) {
+    const g = (KNICK[p.m] || KNICK.jar)(p);
+    g.userData.noRandomTurn = !!p.sh;
+    return g;
+  },
+  // Вивіска на кронштейні: стоїть у клітинці стіни біля дверей, висить назовні (перед = +z)
+  sign(p) {
+    const g = new THREE.Group(), iron = mat('#2e2a26');
+    g.add(mesh(box(0.05, 0.05, 0.62), iron, 0, 1.62, 0.78));
+    g.add(mesh(box(0.03, 0.3, 0.03), iron, 0, 1.5, 0.52));
+    g.add(mesh(box(0.02, 0.02, 0.3), iron, 0, 1.4, 0.64, -0.8, 0, 0));
+    for (const z of [0.66, 0.98]) g.add(mesh(box(0.01, 0.08, 0.01), iron, 0, 1.56, z));
+    g.add(mesh(box(0.04, 0.4, 0.42), [signMat(p.m), signMat(p.m), mat(WOOD_DARK), mat(WOOD_DARK), mat(WOOD_DARK), mat(WOOD_DARK)], 0, 1.32, 0.82));
+    g.userData.noRandomTurn = true;
+    return g;
+  },
   obj(p) {
     const g = new THREE.Group();
     const c = catalog[p.m];
@@ -681,6 +698,114 @@ function tintModel(g, p) {
   });
   return g;
 }
+/* ---------- Дрібнички (knick) і вивіски (sign) ---------- */
+// Дрібнички, яких немає в паках: кубок-трофей, глечик, череп, пісочний годинник, ріг, глобус, статуетка, кістки-кубики
+const KNICK = {
+  trophy() { // кубок-трофей на підставці з ручками
+    const g = new THREE.Group(), au = mat(GOLD, { emissive: '#3a2a08' });
+    g.add(mesh(box(0.1, 0.03, 0.1), mat(WOOD_DARK), 0, 0.015, 0));
+    g.add(mesh(cyl(0.012, 0.02, 0.06, 6), au, 0, 0.06, 0));
+    g.add(mesh(cyl(0.055, 0.025, 0.08, 8), au, 0, 0.13, 0));
+    for (const x of [-0.06, 0.06]) g.add(mesh(geo('handle', () => new THREE.TorusGeometry(0.025, 0.007, 4, 8, Math.PI)), au, x, 0.13, 0, 0, 0, x < 0 ? Math.PI / 2 : -Math.PI / 2));
+    return g;
+  },
+  goblet() {
+    const g = new THREE.Group(), m = mat('#c0c6cc');
+    g.add(mesh(cyl(0.035, 0.04, 0.01, 8), m, 0, 0.005, 0));
+    g.add(mesh(cyl(0.008, 0.008, 0.06, 5), m, 0, 0.04, 0));
+    g.add(mesh(cyl(0.04, 0.012, 0.06, 8), m, 0, 0.1, 0));
+    return g;
+  },
+  jar(p) {
+    const g = new THREE.Group(), c = ['#b5653a', '#7b8f5a', '#c9b48a', '#5f7f9a'][Math.floor(hash(p.x, p.y, 61) * 4)];
+    g.add(mesh(cyl(0.045, 0.04, 0.1, 8), mat(c), 0, 0.05, 0));
+    g.add(mesh(cyl(0.03, 0.045, 0.03, 8), mat(c), 0, 0.115, 0));
+    g.add(mesh(cyl(0.032, 0.032, 0.015, 8), mat(WOOD), 0, 0.135, 0));
+    return g;
+  },
+  skull() {
+    const g = new THREE.Group(), b = mat('#e8dfc8');
+    g.add(mesh(geo('skull', () => new THREE.IcosahedronGeometry(0.055, 1)), b, 0, 0.065, 0));
+    g.add(mesh(box(0.06, 0.035, 0.05), b, 0, 0.02, 0.02));
+    for (const x of [-0.02, 0.02]) g.add(mesh(box(0.02, 0.02, 0.01), mat('#2a2018'), x, 0.06, 0.05));
+    return g;
+  },
+  hourglass() {
+    const g = new THREE.Group(), w = mat(WOOD_DARK), gl = mat('#d9c48a', { transparent: true, opacity: 0.8 });
+    for (const y of [0.005, 0.155]) g.add(mesh(box(0.08, 0.01, 0.08), w, 0, y, 0));
+    for (const [x, z] of [[-0.03, -0.03], [0.03, 0.03], [-0.03, 0.03], [0.03, -0.03]]) g.add(mesh(cyl(0.004, 0.004, 0.15, 4), w, x, 0.08, z));
+    g.add(mesh(geo('hgA', () => new THREE.ConeGeometry(0.03, 0.07, 8)), gl, 0, 0.045, 0, Math.PI, 0, 0));
+    g.add(mesh(geo('hgA', () => new THREE.ConeGeometry(0.03, 0.07, 8)), gl, 0, 0.115, 0));
+    return g;
+  },
+  horn() { // ріг для пиття на підставці
+    const g = new THREE.Group();
+    g.add(mesh(box(0.14, 0.02, 0.05), mat(WOOD_DARK), 0, 0.01, 0));
+    const h = mesh(geo('horn', () => new THREE.ConeGeometry(0.03, 0.18, 7)), mat('#d8c9a0'), 0, 0.06, 0, 0, 0, Math.PI / 2 - 0.4);
+    g.add(h);
+    return g;
+  },
+  globe() {
+    const g = new THREE.Group();
+    g.add(mesh(cyl(0.04, 0.05, 0.02, 8), mat(WOOD_DARK), 0, 0.01, 0));
+    g.add(mesh(cyl(0.006, 0.006, 0.05, 4), mat(GOLD), 0, 0.04, 0));
+    g.add(mesh(geo('globe', () => new THREE.IcosahedronGeometry(0.055, 1)), mat('#4f7fa8'), 0, 0.11, 0));
+    return g;
+  },
+  figurine(p) {
+    const g = new THREE.Group(), c = mat(['#8b8781', '#c9a24a', '#7a5a3a'][Math.floor(hash(p.x, p.y, 62) * 3)]);
+    g.add(mesh(cyl(0.035, 0.04, 0.02, 8), c, 0, 0.01, 0));
+    g.add(mesh(cyl(0.018, 0.028, 0.09, 6), c, 0, 0.065, 0));
+    g.add(mesh(geo('figHead', () => new THREE.IcosahedronGeometry(0.02, 0)), c, 0, 0.125, 0));
+    return g;
+  },
+  dice() {
+    const g = new THREE.Group();
+    g.add(mesh(box(0.035, 0.035, 0.035), mat('#efe6d2'), -0.02, 0.0175, 0, 0, 0.4, 0));
+    g.add(mesh(box(0.035, 0.035, 0.035), mat('#b83a3a'), 0.025, 0.0175, 0.01, 0, 1.1, 0));
+    return g;
+  },
+  bread() {
+    const g = new THREE.Group();
+    g.add(mesh(geo('bread', () => { const q = new THREE.SphereGeometry(0.06, 7, 5); q.scale(1.4, 0.6, 1); return q; }), mat('#c48a45'), 0, 0.03, 0));
+    return g;
+  },
+  pot(p) { // горщик із квіткою
+    const g = new THREE.Group();
+    g.add(mesh(cyl(0.05, 0.04, 0.08, 8), mat('#b5653a'), 0, 0.04, 0));
+    g.add(mesh(geo('potLeaf', () => new THREE.IcosahedronGeometry(0.06, 0)), mat('#4d7d33'), 0, 0.11, 0));
+    g.add(mesh(geo('potFl', () => new THREE.IcosahedronGeometry(0.022, 0)), mat(['#d8484a', '#f0d050', '#e58bb0'][Math.floor(hash(p.x, p.y, 63) * 3)]), 0.02, 0.15, 0.01));
+    return g;
+  },
+};
+// Вивіска: малюємо символ ремесла на дошці (полотно → текстура). Вид за типом будівлі p.m
+const SIGN = {
+  tavern: ['#7a4a22', (x) => { x.fillStyle = '#e8c66a'; x.fillRect(22, 22, 20, 26); x.fillStyle = '#f5efe0'; x.fillRect(20, 16, 24, 8); x.strokeStyle = '#e8c66a'; x.lineWidth = 4; x.beginPath(); x.arc(44, 34, 7, -Math.PI / 2, Math.PI / 2); x.stroke(); }],
+  inn: ['#5a3a22', (x) => { x.fillStyle = '#e8d8b0'; x.fillRect(12, 32, 40, 10); x.fillRect(12, 22, 6, 20); x.fillStyle = '#b84a3a'; x.fillRect(20, 26, 30, 7); x.fillStyle = '#5a3a22'; x.fillRect(12, 42, 4, 8); x.fillRect(48, 42, 4, 8); }],
+  smithy: ['#3e3a36', (x) => { x.fillStyle = '#9aa2aa'; x.beginPath(); x.moveTo(10, 24); x.lineTo(54, 24); x.lineTo(46, 32); x.lineTo(40, 32); x.lineTo(40, 42); x.lineTo(48, 48); x.lineTo(18, 48); x.lineTo(26, 42); x.lineTo(26, 32); x.lineTo(16, 32); x.closePath(); x.fill(); }],
+  shop: ['#6a4a2a', (x) => { x.fillStyle = '#d9b45a'; x.beginPath(); x.arc(32, 38, 14, 0, Math.PI * 2); x.fill(); x.fillRect(26, 16, 12, 10); x.fillStyle = '#8a6a2a'; x.font = 'bold 16px serif'; x.textAlign = 'center'; x.fillText('$', 32, 44); }],
+  alchemist: ['#3a2a4a', (x) => { x.fillStyle = '#7fd08a'; x.beginPath(); x.arc(32, 40, 13, 0, Math.PI * 2); x.fill(); x.fillStyle = '#cfe8f0'; x.fillRect(27, 14, 10, 16); x.fillStyle = '#7a5a3a'; x.fillRect(26, 10, 12, 5); }],
+  library: ['#2e3a5a', (x) => { x.fillStyle = '#e8d8b0'; x.fillRect(12, 18, 19, 28); x.fillRect(33, 18, 19, 28); x.fillStyle = '#8a2a2a'; x.fillRect(31, 16, 2, 32); }],
+  guard: ['#4a2a2a', (x) => { x.fillStyle = '#c0c6cc'; x.beginPath(); x.moveTo(14, 14); x.lineTo(50, 14); x.lineTo(50, 32); x.quadraticCurveTo(50, 48, 32, 54); x.quadraticCurveTo(14, 48, 14, 32); x.closePath(); x.fill(); x.fillStyle = '#b83a3a'; x.fillRect(29, 18, 6, 30); x.fillRect(20, 26, 24, 6); }],
+  temple: ['#4a4a5a', (x) => { x.fillStyle = '#f0d050'; x.beginPath(); x.arc(32, 32, 10, 0, Math.PI * 2); x.fill(); for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4; x.fillRect(32 + Math.cos(a) * 15 - 2, 32 + Math.sin(a) * 15 - 2, 4, 4); } }],
+  warehouse: ['#5a4a32', (x) => { x.fillStyle = '#b08850'; x.fillRect(16, 20, 32, 28); x.strokeStyle = '#6a4a2a'; x.lineWidth = 3; x.strokeRect(16, 20, 32, 28); x.beginPath(); x.moveTo(16, 20); x.lineTo(48, 48); x.stroke(); }],
+};
+const signTex = new Map();
+function signMat(kind) {
+  if (!signTex.has(kind)) {
+    const [bg, draw] = SIGN[kind] || SIGN.shop;
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const x = c.getContext('2d');
+    x.fillStyle = bg; x.fillRect(0, 0, 64, 64);
+    x.strokeStyle = '#2a1a0e'; x.lineWidth = 4; x.strokeRect(2, 2, 60, 60);
+    draw(x);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.userData.shared = true;
+    const m = new THREE.MeshLambertMaterial({ map: t }); m.userData.shared = true;
+    signTex.set(kind, m);
+  }
+  return signTex.get(kind);
+}
+
 const pickBy = (p, k, list) => list[Math.floor(hash(p.x, p.y, k) * list.length) % list.length];
 const flames = (g, y = 0.27, s = 1) => {
   const a = mesh(geo('flameB', () => new THREE.ConeGeometry(0.15, 0.42, 6)), glow('#ff7a1a'), 0, y, 0);
@@ -888,6 +1013,8 @@ export function buildProps3D(map, parent, { maxLights = 10 } = {}) {
   // Стіна поруч: [dx, dy] або null
   const wallDir = (p) => [[-1, 0], [1, 0], [0, 1], [0, -1]].find(([dx, dy]) => at(p.x + dx, p.y + dy) === WALL) || null;
   const tops = new Map(); // клітинка → предмет, на який можна щось поставити (on: true)
+  const shelves = new Map(); // клітинка → полиця / шафа / стелаж (дрібнички з sh: [u, рівень])
+  const ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0), bb = new THREE.Box3();
   for (const p of map.props) {
     const make = BUILD[p.type];
     if (!make) continue;
@@ -926,6 +1053,33 @@ export function buildProps3D(map, parent, { maxLights = 10 } = {}) {
       }
     }
     // Дрібниці на стільниці / тумбі: висота — верх предмета під ними
+    if (Array.isArray(p.sh)) {
+      // На полиці: зсуваємось уздовж полиці на u і «пускаємо промінь» згори вниз від потрібного рівня — до дошки під ним
+      const base = shelves.get(`${p.x},${p.y}`);
+      if (!base) continue;
+      base.updateMatrixWorld(true);
+      bb.setFromObject(base);
+      const a = base.rotation.y, u = +p.sh[0] || 0, lv = +p.sh[1] || 1;
+      const hw = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z) * 0.5;
+      const px = (bb.min.x + bb.max.x) / 2 + Math.cos(a) * u * hw, pz = (bb.min.z + bb.max.z) / 2 - Math.sin(a) * u * hw;
+      const y0 = bb.min.y + (bb.max.y - bb.min.y) * lv + 0.02;
+      ray.set(new THREE.Vector3(px, y0, pz), down);
+      ray.far = (bb.max.y - bb.min.y) * 0.45 + 0.05;
+      const hit = ray.intersectObject(base, true).find((h) => h.face && h.face.normal.y > -0.2);
+      if (!hit || hit.point.y < bb.min.y + 0.12) continue;
+      o.position.set(px, hit.point.y - 0.002, pz);
+      o.rotation.y = a + (hash(p.x * 3 + u * 10, p.y, 64) - 0.5) * 0.6;
+      // Не вища за проміжок між дошками
+      const s = Math.min(1, ((bb.max.y - bb.min.y) * 0.3) / Math.max(0.05, new THREE.Box3().setFromObject(o).max.y - new THREE.Box3().setFromObject(o).min.y));
+      if (s < 1) o.scale.multiplyScalar(Math.max(0.5, s));
+      o.traverse((m) => { m.castShadow = false; }); // інакше розмита тінь дрібнички падає крізь полицю на підлогу
+      o.userData.cell = { x: p.x, y: p.y, w: 1, h: 1 };
+      o.userData.prop = p;
+      o.userData.baseScale = o.scale.clone();
+      group.add(o);
+      continue;
+    }
+    if (p.type === 'shelf' || (p.type === 'obj' && /shelf|bookcase|cabinet|nightstand/.test(p.m || ''))) shelves.set(`${p.x},${p.y}`, o);
     if (p.on && p.fy == null && p.fx != null) {
       const base = tops.get(`${Math.floor(p.fx)},${Math.floor(p.fz)}`);
       if (base) { base.updateMatrixWorld(true); o.position.y = new THREE.Box3().setFromObject(base).max.y - 0.005; }

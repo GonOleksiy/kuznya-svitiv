@@ -31,6 +31,7 @@ import { Marks, nameColor } from './marks.js';
 import { FogLayer, computeVisible, emptyExplored, mergeExplored, setExploredRect } from './fog.js';
 import { Weather, mountWeatherDial, weatherOf, weatherHint, WEATHERS, sunElev, fmtHour } from './weather.js';
 import { buildRoofs, roofAt, houseLevels } from './roofs.js';
+import { Puddles } from './puddles.js';
 import { HIDDEN_LAYER } from './batch.js';
 
 const $ = (s) => document.querySelector(s);
@@ -260,6 +261,9 @@ async function buildMap(resetCamera) {
   // 🏠 Дахи над будинками вуличної карти
   board.roofs = map.cells ? buildRoofs({ ...map, roofs: state.map.roofs, city: state.map.city, style: map.style || state.map.style }, board) : null;
   if (board.roofs?.userData.list.length) board.group.add(board.roofs); else board.roofs = null;
+  // 💧 Калюжі (зникають разом з group при перебудові)
+  const pdl = map.cells ? puddles.build({ ...map, roofs: state.map.roofs }, board) : null;
+  if (pdl) board.group.add(pdl);
   // Які предмети стоять у якій будівлі: під дахом їх не малюємо (менше роботи відеокарті)
   if (board.roofs) for (const o of board.propObjects || []) {
     const c = o.userData.cell;
@@ -4010,6 +4014,7 @@ async function resizeAll(r) {
 
 /* ================= 🌫️ Туман війни ================= */
 // state.fog = { on, auto, radius }; розвідане — у state.levels[i].explored ('0'/'1' на клітинку)
+const puddles = new Puddles();
 const marks = new Marks(scene); // 📍 пінги, лінійки, малюнки, шпильки
 const fog = new FogLayer(scene, { slices: matchMedia('(max-width: 760px)').matches ? 5 : 7 });
 let fogRev = 0;          // лічильник змін, після яких туман треба перемалювати
@@ -4458,6 +4463,7 @@ renderer.setAnimationLoop(() => {
   const wx = weatherOf(state);
   weather.set(wx);
   weather.update(dt);
+  puddles.setWeather(wx);
   Object.assign(REV_ENV, wx);
   updateRoofs();
   updateTokenLights(time);

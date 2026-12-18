@@ -135,6 +135,42 @@ export function renderMapCanvas(map, { skip3d = null } = {}) {
 
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) drawCell(ctx, at, x, y, px, pal, theme, r);
 
+  // Бруд: колії вздовж доріг, багнисті плями й витоптана трава біля доріг (окреме зерно — решта текстури та сама)
+  if (map.style !== 'frozen' && map.style !== 'desert') {
+    const rm = makeRng(`mud|${theme}|${map.seed}`), P = T.PATH;
+    const mud = (a) => `rgba(${70 + rm.int(0, 20)},${48 + rm.int(0, 12)},${28 + rm.int(0, 10)},${a})`;
+    const blot = (cx, cy, rr, a) => {
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rr);
+      g.addColorStop(0, mud(a)); g.addColorStop(0.7, mud(a * 0.6)); g.addColorStop(1, mud(0));
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.ellipse(cx, cy, rr, rr * rm.range(0.5, 1), rm.range(0, Math.PI), 0, Math.PI * 2); ctx.fill();
+    };
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const t = at(x, y), X = x * px, Y = y * px;
+      if (t === P) {
+        const hz = at(x - 1, y) === P && at(x + 1, y) === P, vt = at(x, y - 1) === P && at(x, y + 1) === P;
+        // Колії від возів — тільки на «вулицях» (дорога тягнеться в один бік)
+        if (hz !== vt) {
+          ctx.strokeStyle = 'rgba(40,26,14,0.28)';
+          ctx.lineWidth = px * 0.07;
+          for (const o of [0.32, 0.68]) {
+            ctx.beginPath();
+            if (hz) { ctx.moveTo(X, Y + px * o + Math.sin(x * 0.7) * px * 0.03); ctx.lineTo(X + px, Y + px * o + Math.sin((x + 1) * 0.7) * px * 0.03); }
+            else { ctx.moveTo(X + px * o + Math.sin(y * 0.7) * px * 0.03, Y); ctx.lineTo(X + px * o + Math.sin((y + 1) * 0.7) * px * 0.03, Y + px); }
+            ctx.stroke();
+          }
+        }
+        if (rm.chance(0.22)) blot(X + rm.next() * px, Y + rm.next() * px, px * rm.range(0.25, 0.55), rm.range(0.25, 0.45));
+      } else if (t === T.GRASS) {
+        // Трава, витоптана до землі з боку дороги
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          if (at(x + dx, y + dy) !== P || !rm.chance(0.45)) continue;
+          blot(X + px * (0.5 + dx * 0.42) + (dy ? rm.range(-0.3, 0.3) * px : 0), Y + px * (0.5 + dy * 0.42) + (dx ? rm.range(-0.3, 0.3) * px : 0), px * rm.range(0.2, 0.4), rm.range(0.3, 0.5));
+        }
+      }
+    }
+  }
+
   // М'які тіні біля стін (додають глибини)
   const solid = (t) => t === T.WALL || t === T.VOID;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -174,7 +210,10 @@ export function renderMapCanvas(map, { skip3d = null } = {}) {
 
   for (const p of map.props) {
     // Предмети, що стоять у 3D, лишають на підлозі лише м'яку тінь-пляму
-    if (skip3d?.has(p.type)) drawContactShadow(ctx, p, px);
+    if (skip3d?.has(p.type)) {
+      // Дрібнички на полицях і столах та вивіски на стінах тіні на підлогу не кидають (інакше — чорні плями)
+      if (!p.sh && !p.on && p.type !== 'sign') drawContactShadow(ctx, p, px);
+    }
     else drawProp(ctx, p, px, r, pal);
   }
   return { canvas: cv, px };

@@ -1,5 +1,6 @@
 import { genCity, makeRelief, roundElev } from './citygen.js';
 import { roomKit, K, FOOD, STUDY, BOTTLES } from './roomkit.js';
+import { dress } from './dress.js';
 // Генератор локацій. Видає чисті дані: сітку клітинок + список предметів.
 // Той самий формат зможе видавати ШІ, а рендер намалює його однаково.
 
@@ -131,6 +132,7 @@ export function generateMap({ width, height, theme, seed, city }) {
   const fn = { dungeon: genDungeon, cave: genCave, tavern: genTavern, forest: genForest }[theme] || genDungeon;
   const { grid, props, spawn } = fn(w, h, rng);
   const locks = decorate(theme, grid, props, makeRng(`${theme}|${seed}|${w}x${h}|decor`)) || {};
+  if (theme !== 'forest') dress(props, grid, makeRng(`${theme}|${seed}|${w}x${h}|dress`), () => theme);
   const out = { width: w, height: h, theme, seed: String(seed), cells: Array.from(grid.c), props, spawn, locks };
   // Лісові пагорби (окреме зерно — сама карта лишається тією ж)
   if (theme === 'forest') {

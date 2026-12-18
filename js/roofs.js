@@ -53,6 +53,12 @@ export function findBuildings(map) {
   const { width: W, height: H, cells } = map;
   if (!cells || !isOutdoor(map)) return [];
   const seen = new Uint8Array(W * H), boxes = [];
+  // Підлога башточок, прибудованих до кута будинку, — не частина прямокутного даху (у них свій конус)
+  for (const o of map.round || []) if (o.attach) for (let y = Math.floor(o.y - o.r - 1); y <= Math.ceil(o.y + o.r); y++) for (let x = Math.floor(o.x - o.r - 1); x <= Math.ceil(o.x + o.r); x++) {
+    if (x < 0 || y < 0 || x >= W || y >= H || Math.hypot(x + 0.5 - o.x, y + 0.5 - o.y) > o.r) continue;
+    const [ax, ay, bx, by] = o.attach;
+    if (x <= ax || y <= ay || x >= bx - 1 || y >= by - 1) seen[y * W + x] = 2;
+  }
   for (let s = 0; s < W * H; s++) {
     if (seen[s] || cells[s] !== T.FLOOR) continue;
     const st = [s];
@@ -65,13 +71,14 @@ export function findBuildings(map) {
       // Клітинка разом зі стінами довкола
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         const nx = x + dx, ny = y + dy;
-        if (nx >= 0 && ny >= 0 && nx < W && ny < H) { const c = cells[ny * W + nx]; if (c === T.FLOOR || c === T.WALL || c === T.DOOR) region.add(ny * W + nx); }
+        if (nx >= 0 && ny >= 0 && nx < W && ny < H && seen[ny * W + nx] !== 2) { const c = cells[ny * W + nx]; if (c === T.FLOOR || c === T.WALL || c === T.DOOR) region.add(ny * W + nx); }
       }
       x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const nx = x + dx, ny = y + dy;
         if (nx < 0 || ny < 0 || nx >= W || ny >= H) { open = true; continue; }
         const j = ny * W + nx, c = cells[j];
+        if (seen[j] === 2) continue;
         if (c === T.FLOOR) { if (!seen[j]) { seen[j] = 1; st.push(j); } } else if (c !== T.WALL && c !== T.DOOR) open = true;
       }
     }
@@ -234,6 +241,57 @@ function pickW(table, h) {
 }
 const hashXY = (x, y, s) => rnd(x * 12.9898 + y * 78.233 + s * 37.719);
 
+// Старість: бруд, потьоки й мох поверх текстури — шум за світовими координатами, тож кожен дах і стіна різні.
+// mode: 'roof' — плями, мох на схилах, потьоки; 'wall' — темніше й мох унизу, патьоки від дощу. moss — 0..1
+const GRIME_GLSL = `
+varying vec3 vGW; varying vec3 vGN; varying float vGY;
+float gh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float gnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(gh(i), gh(i + vec2(1.0, 0.0)), f.x), mix(gh(i + vec2(0.0, 1.0)), gh(i + vec2(1.0, 1.0)), f.x), f.y); }
+float gfbm(vec2 p){ return gnoise(p) * 0.55 + gnoise(p * 2.03 + 7.1) * 0.3 + gnoise(p * 4.1 + 3.3) * 0.15; }
+`;
+export function addGrime(mat, mode = 'roof', moss = 1) {
+  const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey?.bind(mat);
+  mat.onBeforeCompile = (sh, r) => {
+    prev?.(sh, r);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGW; varying vec3 vGN; varying float vGY;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+  vec4 gW = vec4(transformed, 1.0);
+#ifdef USE_INSTANCING
+  gW = instanceMatrix * gW;
+#endif
+  gW = modelMatrix * gW;
+  vGW = gW.xyz; vGY = position.y;
+#ifdef USE_INSTANCING
+  vGY = (instanceMatrix * vec4(transformed, 1.0)).y - instanceMatrix[3].y;   // висота від низу стіни
+#endif
+  vGN = normalize((modelMatrix * vec4(objectNormal, 0.0)).xyz);`);
+    const roof = `
+  float gn = gfbm(vGW.xz * 0.8 + vGW.y * 0.4);
+  float gn2 = gfbm(vGW.xz * 2.7 + vec2(vGW.y * 1.7, 17.0));
+  diffuseColor.rgb *= mix(0.68, 1.08, gn);                                   // нерівний колір, вигоріле й брудне
+  float streak = gnoise(vec2((vGW.x + vGW.z) * 11.0, vGW.y * 0.8));
+  diffuseColor.rgb *= 0.88 + 0.16 * streak;                                   // потьоки вздовж схилу
+  float moss = smoothstep(0.5, 0.78, gn2 * 0.75 + gn * 0.4) * ${moss.toFixed(2)} * clamp(vGN.y * 1.5, 0.0, 1.0);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.25, 0.33, 0.13) * (0.7 + 0.6 * gn2), moss * 0.8);
+  float lich = smoothstep(0.82, 0.9, gnoise(vGW.xz * 9.0 + 5.0)) * ${moss.toFixed(2)};
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.64, 0.42), lich * 0.5); // лишайник плямками`;
+    const wall = `
+  float gn = gfbm(vGW.xz * 1.1 + vGW.y * 0.6);
+  float gn2 = gfbm(vGW.xz * 3.3 + vGW.y * 2.1 + 11.0);
+  float low = 1.0 - smoothstep(0.0, 0.5 + 0.25 * gn, vGY);                   // нижня частина стіни
+  diffuseColor.rgb *= mix(0.8, 1.05, gn) * (1.0 - 0.3 * low * (0.5 + 0.5 * gn));  // бруд біля землі
+  float rain = smoothstep(0.62, 0.92, gnoise(vec2((vGW.x + vGW.z) * 6.0, 4.0))) * clamp(vGY * 0.6, 0.0, 1.0);
+  diffuseColor.rgb *= 1.0 - 0.18 * rain;                                      // потьоки від даху
+  float moss = low * smoothstep(0.5, 0.72, gn2) * ${moss.toFixed(2)};
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.24, 0.32, 0.13) * (0.75 + 0.5 * gn), moss * 0.75);`;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + GRIME_GLSL)
+      .replace('#include <map_fragment>', '#include <map_fragment>' + (mode === 'wall' ? wall : roof));
+  };
+  mat.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|grime-${mode}-${moss.toFixed(2)}`;
+  return mat;
+}
+
 export class GB {
   constructor() { this.p = []; this.n = []; this.uv = []; this.c = []; this.idx = []; }
   get count() { return this.idx.length; }
@@ -326,7 +384,19 @@ function roofOne(B, kind, b, o, opt) {
     const D = d[d.length - 1], v = d.map((x, i) => (i <= ai && ai > 0 ? x : D - x));
     for (let i = 0; i < prof.length - 1; i++) {
       const [c0, a0] = prof[i], [c1, a1] = prof[i + 1], out = V(0, c1 - c0, -(a1 - a0));
-      T.poly([P(-gOver, a0, c0), P(L + gOver, a0, c0), P(L + gOver, a1, c1), P(-gOver, a1, c1)], [[0, v[i]], [L, v[i]], [L, v[i + 1]], [0, v[i + 1]]], shade, out);
+      // Схил ділимо на смужки й злегка прогинаємо посередині (старі крокви) + дрібна нерівність черепиці
+      const span = L + 2 * gOver, na = Math.max(1, Math.round(span)), nt = 2, sag = opt.sag ?? 0.05;
+      const pt = (ia, it) => {
+        const u = ia / na, t = it / nt, a = -gOver + span * u;
+        const y = a0 + (a1 - a0) * t - sag * Math.sin(Math.PI * u) * Math.sin(Math.PI * t);
+        const q = P(a, y, c0 + (c1 - c0) * t);
+        if (ia > 0 && ia < na && it > 0 && it < nt) q[1] += (rnd(q[0] * 3.1 + q[2] * 7.7) - 0.5) * 0.05;
+        return q;
+      };
+      for (let ia = 0; ia < na; ia++) for (let it = 0; it < nt; it++) {
+        const va = v[i] + ((v[i + 1] - v[i]) * it) / nt, vb = v[i] + ((v[i + 1] - v[i]) * (it + 1)) / nt, ua = (span * ia) / na, ub = (span * (ia + 1)) / na;
+        T.poly([pt(ia, it), pt(ia + 1, it), pt(ia + 1, it + 1), pt(ia, it + 1)], [[ua, va], [ub, va], [ub, vb], [ua, vb]], shade, out);
+      }
       // Споді, торці схилів
       B.trim.poly([P(-gOver, a0 - th, c0), P(L + gOver, a0 - th, c0), P(L + gOver, a1 - th, c1), P(-gOver, a1 - th, c1)], [[0, 0], [1, 0], [1, 1], [0, 1]], trimC, V(0, -1, 0));
       for (const a of [-gOver, L + gOver]) B.trim.poly([P(a, a0, c0), P(a, a1, c1), P(a, a1 - th, c1), P(a, a0 - th, c0)], [[0, 0], [1, 0], [1, 1], [0, 1]], trimC, V(Math.sign(a - L / 2), 0, 0));
@@ -419,6 +489,26 @@ function roofFlat(B, b, o, opt) {
 const SNOW = new THREE.Color(0xf2f6fa), WHITE = new THREE.Color(0xffffff);
 
 // ⭕ Клітинки круглої споруди (як у citygen.roundCells) і чи вона ще ціла після правок редактором
+// Скло вікна — та сама картинка, що й у звичайних вікнах стін: блакитне скло з відблиском і хрестом рами.
+// Варіант solid — непрозорий (для вікон на фасаді й у вежах, за якими нема кімнати): скло лежить на темному тлі
+const WIN_TEX = {};
+export function windowTexture(solid = false) {
+  const k = solid ? 's' : 't';
+  if (WIN_TEX[k]) return WIN_TEX[k];
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d');
+  if (solid) { x.fillStyle = '#2e3a46'; x.fillRect(0, 0, 64, 64); }
+  x.fillStyle = 'rgba(160,205,232,.5)';
+  x.fillRect(0, 0, 64, 64);
+  x.fillStyle = 'rgba(255,255,255,.35)';
+  x.beginPath(); x.moveTo(10, 54); x.lineTo(30, 10); x.lineTo(38, 10); x.lineTo(18, 54); x.fill();
+  x.fillStyle = '#5a3d24';
+  x.fillRect(0, 0, 64, 6); x.fillRect(0, 58, 64, 6); x.fillRect(0, 0, 6, 64); x.fillRect(58, 0, 6, 64);
+  x.fillRect(30, 0, 4, 64); x.fillRect(0, 30, 64, 4);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return (WIN_TEX[k] = t);
+}
 export function roundValid(map, o) {
   const { width: W, height: H, cells } = map;
   const inside = (x, y) => Math.hypot(x + 0.5 - o.x, y + 0.5 - o.y) <= o.r;
@@ -505,6 +595,7 @@ export function buildRoofs(map, board) {
     if (style === 'cartoon') color = [0xd9503a, 0x3a7fd9, 0x4fae4a, 0xe0a030, 0xb05ac8][Math.floor(h2 * 5)];
     const opt = {
       color, snow: style === 'frozen', kMul: 0.85 + h3 * 0.3, dormers: h3 > 0.35,
+      sag: (kind === 'thatch' || kind === 'turf' ? 0.08 : kind === 'copper' ? 0.01 : 0.035) + hashXY(b.x, b.y, 13) * 0.06,
       chimney: hashXY(b.x, b.y, 4) < (kind === 'thatch' ? 0.35 : 0.6) ? hashXY(b.x, b.y, 5) : 0,
       stone: [0x8a7a6a, 0x7a6e66, 0x96826c][Math.floor(h3 * 3) % 3],
     };
@@ -533,7 +624,7 @@ export function buildRoofs(map, board) {
     list.push({ userData: { box: { x: b.x, y: b.y, w: b.w, h: b.h, top: base + top, rise } }, visible: true, ranges });
   }
   // Фасади високих будинків: міжповерхові пояси й вікна верхніх поверхів (лишаються, навіть коли дах сховано)
-  const F = new GB(), band = new THREE.Color(0x4a3526), glass = new THREE.Color(0x26303c), sill = new THREE.Color(0xd9ccb0);
+  const F = new GB(), Wn = new GB(), band = new THREE.Color(0x4a3526), white = new THREE.Color(0xffffff), sill = new THREE.Color(0xd9ccb0);
   const solid = (c) => c === T.WALL || c === T.FLOOR || c === T.DOOR;
   for (const { b, top } of facades) {
     const ids = b.cells ? [...b.cells] : [];
@@ -553,9 +644,64 @@ export function buildRoofs(map, board) {
           const yw = yb + 0.28;
           if (yw + 0.5 > e + top - 0.05) continue;
           const ox = fx + dx * 0.025, oz = fz + dy * 0.025, hw = 0.17;
-          F.poly([[ox - tx * hw, yw, oz - tz * hw], [ox + tx * hw, yw, oz + tz * hw], [ox + tx * hw, yw + 0.46, oz + tz * hw], [ox - tx * hw, yw + 0.46, oz - tz * hw]], [[0, 0], [1, 0], [1, 1], [0, 1]], glass, new THREE.Vector3(dx, 0, dy));
+          // UV: зовні зліва направо, щоб відблиск дивився однаково на всіх стінах
+          const fl = dx + dy < 0 ? 1 : 0;
+          Wn.poly([[ox - tx * hw, yw, oz - tz * hw], [ox + tx * hw, yw, oz + tz * hw], [ox + tx * hw, yw + 0.46, oz + tz * hw], [ox - tx * hw, yw + 0.46, oz - tz * hw]], [[fl, 0], [1 - fl, 0], [1 - fl, 1], [fl, 1]], white, new THREE.Vector3(dx, 0, dy));
           F.box(ox, yw - 0.06, oz, dy ? 0.46 : 0.08, 0.06, dx ? 0.46 : 0.08, sill);
           F.box(ox, yw + 0.46, oz, dy ? 0.46 : 0.07, 0.05, dx ? 0.46 : 0.07, band);
+        }
+      }
+    }
+  }
+  // 🌿 Зелень біля будинків: плющ по стінах, ящики з квітами під вікнами, трава й бур'ян під стінами
+  const leafC = [0x3f6b2a, 0x4d7d33, 0x5a8a3a, 0x355e25, 0x6a9442].map((c) => new THREE.Color(c));
+  const flowerC = [0xd8484a, 0xe58bb0, 0xf0d050, 0xffffff, 0x9a6ad0, 0xe9873a].map((c) => new THREE.Color(c));
+  const boxC = new THREE.Color(0x6b4a2c), grassC = [0x5f8a3a, 0x6f9a44, 0x4f7a30].map((c) => new THREE.Color(c));
+  const green = style === 'desert' ? 0.25 : style === 'frozen' || style === 'infernal' ? 0.15 : style === 'swamp' || style === 'elven' ? 1.6 : 1;
+  const seen = new Set();
+  for (const b of boxes) {
+    const ids = b.cells ? [...b.cells] : [];
+    if (!ids.length) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) ids.push(y * W + x);
+    const ivyB = hashXY(b.x, b.y, 21) < 0.6 * green; // цей будинок обріс плющем
+    for (const i of ids) {
+      if (map.cells[i] !== T.WALL || seen.has(i)) continue;
+      seen.add(i);
+      const x = i % W, y = (i / W) | 0, e = board.cellElev(x, y), wh = map.heights?.[i] || 1.2;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        const nc = map.cells[ny * W + nx];
+        if (solid(nc) || nc === T.WATER) continue;
+        const fx = x - W / 2 + 0.5 + dx * 0.5, fz = y - H / 2 + 0.5 + dy * 0.5, tx = dy ? 1 : 0, tz = dx ? 1 : 0;
+        const hh = hashXY(x * 3 + dx, y * 3 + dy, 22);
+        // Ящик із квітами під вікном
+        if (map.win?.[i] && hh < 0.5 * green + 0.15) {
+          const sy = e + Math.max(wh, 0.01);
+          F.box(fx + dx * 0.12, sy - 0.18, fz + dy * 0.12, dy ? 0.8 : 0.24, 0.16, dx ? 0.8 : 0.24, boxC);
+          for (let k = 0; k < 5; k++) {
+            const t = (k - 2) * 0.13, c = flowerC[(hashXY(x + k, y, 23) * flowerC.length) | 0];
+            F.box(fx + dx * 0.13 + tx * t * 1.2, sy - 0.03, fz + dy * 0.13 + tz * t * 1.2, 0.14, 0.13 + (k % 2) * 0.06, 0.14, k % 2 ? leafC[1] : c);
+          }
+        }
+        // Плющ: зелена «пляма» з листочків, що лізе від землі вгору
+        if (ivyB && hh < 0.6 && !map.win?.[i]) {
+          const ih = Math.min(wh, 0.6 + hashXY(x, y, 24) * 1.9);
+          const n = Math.round(ih * 22);
+          for (let k = 0; k < n; k++) {
+            const u = hashXY(x * 7 + k, y * 5 + dx + dy * 3, 25), v = hashXY(x * 5 - k, y * 7 + dx, 26);
+            const yy = e + v * ih, wdt = 0.95 * (1 - (v * 0.7) * (yy - e) / ih);
+            const c = leafC[(u * 7 | 0) % leafC.length], sz = 0.16 + u * 0.16;
+            F.box(fx + dx * 0.035 + tx * (u - 0.5) * wdt, yy, fz + dy * 0.035 + tz * (u - 0.5) * wdt, dy ? sz : 0.05, sz, dx ? sz : 0.05, c);
+          }
+        }
+        // Трава й бур'ян під стіною
+        if (nc === T.GRASS || (nc === T.PATH && hh > 0.7)) {
+          for (let k = 0; k < 3; k++) {
+            const u = hashXY(x + k * 13, y - k * 7 + dx, 27);
+            if (u > 0.8 * green) continue;
+            const gh = 0.1 + u * 0.18;
+            F.box(fx + dx * 0.08 + tx * (u - 0.5) * 0.9, e, fz + dy * 0.08 + tz * (u - 0.5) * 0.9, 0.07, gh, 0.07, grassC[k]);
+          }
         }
       }
     }
@@ -565,8 +711,14 @@ export function buildRoofs(map, board) {
     fm.castShadow = false; fm.receiveShadow = true; fm.userData.kind = 'facade';
     group.add(fm);
   }
+  if (Wn.count) {
+    const wm = new THREE.Mesh(Wn.geometry(), new THREE.MeshLambertMaterial({ map: windowTexture(true), vertexColors: true, side: THREE.DoubleSide }));
+    wm.castShadow = false; wm.receiveShadow = true; wm.userData.kind = 'facade';
+    group.add(wm);
+  }
   const mats = {};
-  const mat = (key, map) => (mats[key] ||= new THREE.MeshLambertMaterial({ map, vertexColors: true, side: THREE.DoubleSide }));
+  const mossK = style === 'desert' ? 0.15 : style === 'frozen' || style === 'infernal' ? 0.3 : style === 'swamp' || style === 'elven' ? 1.3 : 1;
+  const mat = (key, map) => (mats[key] ||= addGrime(new THREE.MeshLambertMaterial({ map, vertexColors: true, side: THREE.DoubleSide }), 'roof', key === 'copper' ? mossK * 0.3 : key === 'gable' || key === 'trim' ? mossK * 0.4 : mossK));
   const meshes = {};
   for (const [k, g] of Object.entries(B)) {
     if (!g.count) continue;

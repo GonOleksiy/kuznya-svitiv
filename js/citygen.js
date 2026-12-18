@@ -3,6 +3,7 @@
 // висоти стін (heights) і список будівель (areas) для вкладки «Місто».
 import { T, Grid, propPlacer, grove } from './mapgen.js';
 import { roomKit, K, OPP, FOOD, STUDY, BOTTLES } from './roomkit.js';
+import { dress } from './dress.js';
 
 export const CITY_KINDS = { village: 'Село', town: 'Містечко', city: 'Місто', capital: 'Столиця' };
 export const CITY_SIZE = { village: [48, 36], town: [72, 54], city: [96, 72], capital: [120, 90] };
@@ -576,8 +577,10 @@ export function genCity(w, h, r, opts = {}) {
     if (nearDoor) continue;
     const outside = hasWalls && (x < 2 || y < 2 || x > w - 3 || y > h - 3);
     const roll = r.next();
-    if (!nearStreet && roll < (outside ? 0.1 : 0.05)) pp.add('tree', x, y, { v: r.int(0, 3), s: r.range(1.8, 2.8) });
-    else if (roll < (outside ? 0.14 : 0.11)) pp.add(r.pick(['bush', 'bush', 'flowers', 'flowers', 'rock']), x, y);
+    // Більше зелені: дерева в дворах, кущі й квіти вздовж вулиць
+    if (!nearStreet && roll < (outside ? 0.13 : 0.09)) pp.add('tree', x, y, { v: r.int(0, 3), s: r.range(1.6, 2.8) });
+    else if (nearStreet && roll < 0.025) pp.add('tree', x, y, { v: r.int(0, 3), s: r.range(1.3, 1.9) });
+    else if (roll < (outside ? 0.24 : 0.22)) pp.add(r.pick(['bush', 'bush', 'bush', 'flowers', 'flowers', 'rock']), x, y);
   }
   // Кілька возів на головних вулицях
   for (let k = 0, c = 0; k < 40 && c < (big ? 4 : 2); k++) {
@@ -588,6 +591,9 @@ export function genCity(w, h, r, opts = {}) {
 
   // Вода — у низинах
   for (const i of river) elev[i] = Math.max(0, elev[i] - 0.5);
+  // Дрібниці на полицях і столах, вивіски біля дверей, декор біля входів
+  const typeAt = (x, y) => builds.find((b) => x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h)?.type || null;
+  dress(pp.props, g, r, typeAt);
   const spawnY = hasWalls ? h - 2 : Math.min(h - 1, cy + 4);
   const spawn = { x: cx, y: village ? cy : spawnY };
   return {
@@ -861,7 +867,7 @@ function buildOne(b, ctx) {
   }
   furnish(b, g, pp, r, (x, y) => win[y * w + x] === 1);
   // Г-подібний будинок: задній кут вирізаємо — там затишне подвір'ячко
-  if (['house', 'shop', 'inn', 'tavern', 'alchemist', 'manor', 'guard'].includes(b.type) && b.w >= 7 && b.h >= 7 && r.chance(0.42)) cutCorner(b, ctx, hh, col);
+  if (['house', 'shop', 'inn', 'tavern', 'alchemist', 'manor', 'guard', 'library'].includes(b.type) && b.w >= 7 && b.h >= 7 && r.chance(0.55)) cutCorner(b, ctx, hh, col);
   // Подвір'я: вивіска й ліхтар біля входу, квіти, бочки, дрова довкола
   const out = { n: [0, -1], s: [0, 1], w: [-1, 0], e: [1, 0] }[b.front];
   const sideCells = b.front === 'n' || b.front === 's' ? [[b.door.x - 1, b.door.y + out[1]], [b.door.x + 1, b.door.y + out[1]]] : [[b.door.x + out[0], b.door.y - 1], [b.door.x + out[0], b.door.y + 1]];
@@ -886,16 +892,31 @@ function buildOne(b, ctx) {
   const turrets = { manor: 2, temple: 2, library: 1, guard: 2, inn: 1 }[b.type] ?? (b.w * b.h >= 56 && r.chance(0.25) ? 1 : 0);
   const corners = [[b.x + 0.5, b.y + 0.5], [b.x + b.w - 0.5, b.y + 0.5], [b.x + 0.5, b.y + b.h - 0.5], [b.x + b.w - 0.5, b.y + b.h - 0.5]].sort(() => r.next() - 0.5);
   let made = 0;
+  // Башточка — порожниста кругла кімната, що виходить із кута будинку: всередині кута стіни розібрано, вхід — із дому,
+  // нагору веде гвинтова драбина (малює board), вікна — лише назовні
+  const TR = 1.75;
   for (const [cx, cy] of corners) {
     if (made >= turrets) break;
     if (g.get(Math.floor(cx), Math.floor(cy)) !== T.WALL) continue; // кут вирізано (Г-подібний будинок)
-    const cs = roundCells(cx, cy, 1.3, w, ctx.h ?? 999);
+    const cs = roundCells(cx, cy, TR, w, ctx.h ?? 999);
     const inB = (c) => c.x >= b.x && c.y >= b.y && c.x < b.x + b.w && c.y < b.y + b.h;
-    if (cs.some((c) => (!inB(c) && O(c.x, c.y) !== 0) || g.get(c.x, c.y) === T.DOOR || (inB(c) && g.get(c.x, c.y) === T.FLOOR && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => g.get(c.x + dx, c.y + dy) === T.DOOR)))) continue;
-    pp.clear(Math.floor(cx - 2), Math.floor(cy - 2), Math.ceil(cx + 2), Math.ceil(cy + 2), (p) => !cs.some((c) => c.x === p.x && c.y === p.y));
-    const th = heights[b.y * w + b.x] + 0.9;
-    for (const c of cs) { g.set(c.x, c.y, T.WALL); heights[c.y * w + c.x] = th; tone[c.y * w + c.x] = tone[b.y * w + b.x]; win[c.y * w + c.x] = 0; ctx.setO?.(c.x, c.y, 5); }
-    ctx.round.push({ x: cx, y: cy, r: 1.3, h: th, solid: true, top: 'cone', tone: tone[b.y * w + b.x] });
+    const inner = (c) => c.x > b.x && c.y > b.y && c.x < b.x + b.w - 1 && c.y < b.y + b.h - 1;
+    if (cs.length < 8 || cs.some((c) => (!inB(c) && O(c.x, c.y) !== 0) || g.get(c.x, c.y) === T.DOOR || (inB(c) && g.get(c.x, c.y) === T.FLOOR && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => g.get(c.x + dx, c.y + dy) === T.DOOR)))) continue;
+    pp.clear(Math.floor(cx - 3), Math.floor(cy - 3), Math.ceil(cx + 3), Math.ceil(cy + 3), (p) => {
+      for (let j = p.y; j < p.y + (p.h || 1); j++) for (let i = p.x; i < p.x + (p.w || 1); i++) if (cs.some((c) => c.x === i && c.y === j)) return false;
+      return true;
+    });
+    const th = heights[b.y * w + b.x] + 1.1, t0 = tone[b.y * w + b.x];
+    for (const c of cs) {
+      const i = c.y * w + c.x;
+      win[i] = 0;
+      // Кільце надворі (і на лінії стіни дому) — стіна башти; усе інше — підлога, спільна з домом
+      if (c.edge && !inner(c)) { g.set(c.x, c.y, T.WALL); heights[i] = th; tone[i] = t0; }
+      else { g.set(c.x, c.y, T.FLOOR); heights[i] = 0; tone[i] = 0; }
+      if (!inB(c)) ctx.setO?.(c.x, c.y, 5);
+    }
+    const hc = [b.x + b.w / 2, b.y + b.h / 2];
+    ctx.round.push({ x: cx, y: cy, r: TR, h: th, solid: false, top: 'cone', tone: t0, attach: [b.x, b.y, b.x + b.w, b.y + b.h], stair: Math.atan2(hc[1] - cy, hc[0] - cx) });
     made++;
   }
 }
@@ -904,14 +925,30 @@ function buildOne(b, ctx) {
 // стає недосяжною від входу, повертаємо все як було
 function cutCorner(b, ctx, hh, col) {
   const { g, pp, heights, tone, win, w, r } = ctx;
-  const back = { n: 's', s: 'n', w: 'e', e: 'w' }[b.front];
-  const cw = r.int(3, Math.floor(b.w / 2)), ch = r.int(3, Math.floor(b.h / 2));
-  const left = r.chance(0.5);
-  let x0, y0;
-  if (back === 's' || back === 'n') { x0 = left ? b.x : b.x + b.w - cw; y0 = back === 's' ? b.y + b.h - ch : b.y; }
-  else { x0 = back === 'e' ? b.x + b.w - cw : b.x; y0 = left ? b.y : b.y + b.h - ch; }
-  const inCut = (x, y) => x >= x0 && x < x0 + cw && y >= y0 && y < y0 + ch;
+  // Форма в «своїх» координатах: u — уздовж фасаду (0…A-1), v — углиб від фасаду (0 — фасад, D-1 — задня стіна)
+  const horiz = b.front === 'n' || b.front === 's', A = horiz ? b.w : b.h, D = horiz ? b.h : b.w;
+  const toGrid = (u0, v0, cu, cv) => {
+    const us = [u0, u0 + cu - 1], vs = [v0, v0 + cv - 1];
+    const X = (u, v) => (b.front === 'n' ? b.x + u : b.front === 's' ? b.x + u : b.front === 'w' ? b.x + v : b.x + b.w - 1 - v);
+    const Y = (u, v) => (b.front === 'n' ? b.y + v : b.front === 's' ? b.y + b.h - 1 - v : b.y + u);
+    const xs = [X(us[0], vs[0]), X(us[1], vs[1])], ys = [Y(us[0], vs[0]), Y(us[1], vs[1])];
+    return { x: Math.min(...xs), y: Math.min(...ys), w: Math.abs(xs[1] - xs[0]) + 1, h: Math.abs(ys[1] - ys[0]) + 1 };
+  };
+  // Г (один задній кут), Т (обидва задні кути), П (виїмка-дворик посередині ззаду), сходинка (задній кут + передній з іншого боку)
+  const shapes = { L: 4.5, T: A >= 9 ? 2 : 0, U: A >= 10 && D >= 8 ? 1.5 : 0, Z: A >= 8 && D >= 8 ? 2 : 0 };
+  let roll = r.next() * Object.values(shapes).reduce((a, c) => a + c, 0), shape = 'L';
+  for (const [k, v] of Object.entries(shapes)) { if (roll < v) { shape = k; break; } roll -= v; }
+  const left = r.chance(0.5), rects = [];
+  if (shape === 'L') { const cu = r.int(3, Math.floor(A / 2)), cv = r.int(3, Math.floor(D / 2)); rects.push(toGrid(left ? 0 : A - cu, D - cv, cu, cv)); }
+  else if (shape === 'T') { const cu = r.int(3, Math.floor((A - 3) / 2)), cv = r.int(3, Math.floor(D / 2)); rects.push(toGrid(0, D - cv, cu, cv), toGrid(A - cu, D - cv, cu, cv)); }
+  else if (shape === 'U') { const cu = r.int(3, A - 7), cv = r.int(3, D - 5), u0 = r.int(3, A - 3 - cu); rects.push(toGrid(u0, D - cv, cu, cv)); }
+  else { const cu = r.int(3, Math.floor(A / 2) - 1), cv = r.int(3, Math.floor(D / 2)), fu = r.int(2, Math.max(2, Math.floor(A / 2) - 2)), fv = r.int(2, Math.max(2, Math.floor(D / 2) - 2));
+    rects.push(toGrid(left ? 0 : A - cu, D - cv, cu, cv), toGrid(left ? A - fu : 0, 0, fu, fv)); }
+  const inCut = (x, y) => rects.some((q) => x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h);
   const inB = (x, y) => x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h;
+  // Двері не можуть опинитися у вирізі чи біля нього
+  for (const d of [b.door, b.inner].filter(Boolean)) for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (inCut(d.x + i, d.y + j)) return false;
+  const { x: x0, y: y0, w: cw, h: ch } = rects[0];
   // Знімок, щоб відкотити
   const snap = [];
   for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) { const i = y * w + x; snap.push([x, y, g.get(x, y), heights[i], tone[i], win[i]]); }
@@ -950,8 +987,9 @@ function cutCorner(b, ctx, hh, col) {
     const corner = [[1, 0], [-1, 0]].some(([dx]) => g.get(x + dx, y) === T.WALL) && [[0, 1], [0, -1]].some(([, dy]) => g.get(x, y + dy) === T.WALL);
     if (out && inner && !corner) { heights[y * w + x] = 0.45; win[y * w + x] = 1; }
   });
-  for (const t of ['flowers', 'bush', 'barrel', 'log']) if (r.chance(0.5)) pp.add(t, r.int(x0, x0 + cw - 1), r.int(y0, y0 + ch - 1));
+  for (const q of rects) for (const t of ['flowers', 'bush', 'barrel', 'log']) if (r.chance(0.45)) pp.add(t, r.int(q.x, q.x + q.w - 1), r.int(q.y, q.y + q.h - 1));
   b.cut = { x: x0, y: y0, w: cw, h: ch };
+  b.shape = shape;
   return true;
 }
 
@@ -972,10 +1010,14 @@ function buildRound(b, ctx) {
   g.set(d.x, d.y, T.DOOR); heights[d.y * w + d.x] = 0;
   const out = { n: [0, -1], s: [0, 1], w: [-1, 0], e: [1, 0] }[b.front];
   for (let k = 1, x = d.x + out[0], y = d.y + out[1]; k < 6 && x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h; k++, x += out[0], y += out[1]) if (g.get(x, y) === T.GRASS) g.set(x, y, T.PATH);
-  ctx.round.push({ x: cx, y: cy, r: rad, h: hh, solid: false, top: 'cone', tone: col, door: [d.x, d.y], t: b.type });
+  // Гвинтові сходи вздовж стіни: починаються праворуч від дверей і йдуть угору проти годинникової стрілки
+  const doorA = Math.atan2(d.y + 0.5 - cy, d.x + 0.5 - cx), stair = doorA + 0.7;
+  ctx.round.push({ x: cx, y: cy, r: rad, h: hh, solid: false, top: 'cone', tone: col, door: [d.x, d.y], t: b.type, stair });
   // Обстава: під стінами — шафи й скрині, посередині — стіл
   const floor = cs.filter((c) => !c.edge && !(Math.abs(c.x - d.x) + Math.abs(c.y - d.y) <= 1));
-  const byWall = floor.filter((c) => cs.some((o) => o.edge && Math.abs(o.x - c.x) + Math.abs(o.y - c.y) === 1)).sort(() => r.next() - 0.5);
+  // Під низькими сходинками (перші ~200° підйому) меблів не ставимо
+  const low = (c) => { const a = Math.atan2(c.y + 0.5 - cy, c.x + 0.5 - cx); const t = ((a - stair) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2); return t < 3.5; };
+  const byWall = floor.filter((c) => !low(c) && cs.some((o) => o.edge && Math.abs(o.x - c.x) + Math.abs(o.y - c.y) === 1)).sort(() => r.next() - 0.5);
   const mid = floor.sort((a, c) => Math.hypot(a.x + 0.5 - cx, a.y + 0.5 - cy) - Math.hypot(c.x + 0.5 - cx, c.y + 0.5 - cy))[0];
   const kit = b.type === 'tower' ? ['shelf', 'shelf', 'chest', 'cauldron', 'crystal', 'candles', 'bed'] : ['weapons', 'barrel', 'crate', 'torch', 'bed', 'chest'];
   for (const t of kit) { const c = byWall.pop(); if (c) pp.add(t, c.x, c.y); }
