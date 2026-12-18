@@ -294,7 +294,7 @@ async function buildMap(resetCamera) {
   board.setWallHeight(state.wallHeight);
   board.setGridVisible(state.grid);
   // 🏠 Дахи над будинками вуличної карти
-  board.roofs = map.cells ? buildRoofs({ ...map, roofs: state.map.roofs, city: state.map.city, style: map.style || state.map.style }, board) : null;
+  board.roofs = map.cells && !board.overlay ? buildRoofs({ ...map, roofs: state.map.roofs, city: state.map.city, style: map.style || state.map.style }, board) : null;
   if (board.roofs?.userData.list.length) board.group.add(board.roofs); else board.roofs = null;
   // 💧 Калюжі (зникають разом з group при перебудові)
   const pdl = map.cells ? puddles.build({ ...map, roofs: state.map.roofs }, board) : null;
@@ -418,10 +418,13 @@ $('#city-build').addEventListener('click', async () => {
   await new Promise((r) => setTimeout(r, 30));
   await buildMap(true);
   cityLayout();
+  // Поверхи й підвали домів — одразу: у кожному домі сходи нагору й униз
+  if (board.roofs) { await addHouseLevels(true); state.roofMode = 'on'; roofSig = ''; }
   renderLore();
   renderCityInfo();
   relocateTokens();
   syncMapForm();
+  renderLevels();
   log(`🏰 ${esc(state.map.layout.name)}: ${map.width}×${map.height}, зерно «${esc(seed)}»`, 'info');
   save();
 });
@@ -641,7 +644,7 @@ const getToken = (id) => state.tokens.find((t) => t.id === id);
 function tokenWorld(t) {
   const s = occ(t);
   const x = t.x + s / 2 - map.width / 2, z = t.y + s / 2 - map.height / 2;
-  const y = surfaceY(x, z, !!t.roof, t.id);
+  const y = surfaceY(x, z, !!t.roof || (state.roofMode === 'on' && !!board.roofs && !!roofAt(board.roofs, t.x, t.y)), t.id);
   return new THREE.Vector3(x, y + altOf(t), z);
 }
 // Де фігурка стоїть зараз (для сходів у баштах: на сходинку можна ступити лише з сусідньої, не стрибнути нагору)
@@ -2818,17 +2821,32 @@ function renderLevels() {
   // Зверху вниз: верхній поверх угорі, підвал унизу — як у будівлі
   bar.innerHTML = `<span class="lv-title">🏰 Поверхи</span>
     ${host ? '<button class="lv-add" data-where="above" title="Додати поверх над усіма">＋ поверх вище</button>' : ''}
-    ${state.levels.map((l, i) => `
-    <button class="lv ${i === viewLevel ? 'on' : ''}" data-i="${i}" title="${host ? 'Подвійний клік — перейменувати' : ''}">${esc(l.name)}${counts[i] ? ` <small>👤${counts[i]}</small>` : ''}</button>`).reverse().join('')}
+    ${levelEntries().map(({ i, name, roof }) => {
+    const on = i === viewLevel && (roof == null || (roof ? state.roofMode !== 'off' : state.roofMode === 'off'));
+    const n = roof ? state.tokens.filter((t) => (t.level ?? 0) === i && t.roof).length : roof === false ? counts[i] - state.tokens.filter((t) => (t.level ?? 0) === i && t.roof).length : counts[i];
+    return `
+    <button class="lv ${on ? 'on' : ''}" data-i="${i}" ${roof != null ? `data-roof="${roof ? 1 : 0}"` : ''} title="${roof ? 'Усе місто з дахами — фігурки стають просто на дахи' : roof === false ? 'Усе місто без дахів — перші поверхи домів' : host ? 'Подвійний клік — перейменувати' : ''}">${esc(name)}${n ? ` <small>👤${n}</small>` : ''}</button>`;
+  }).reverse().join('')}
     ${host && board.roofs && !state.levels[viewLevel]?.housesDone && !state.levels[viewLevel]?.houses ? '<button class="lv-houses" title="Другий поверх і підвал під кожним будинком, зі сходами">🏚️ Поверхи й підвали домів</button>' : ''}
     ${host ? `<button class="lv-add" data-where="below" title="Додати підвал під усіма">＋ підвал</button>
     ${state.levels.length > 1 ? '<button class="lv-del" title="Видалити поточний поверх">🗑 видалити</button>' : ''}` : ''}`;
   bar.classList.toggle('single', state.levels.length < 2 && !host);
 }
+// Кнопки поверхів знизу догори. У місті з поверхами домів: «Підвали», «Поверх 1» (без дахів), «Поверх 2»…, «Дахи»
+function levelEntries() {
+  const out = state.levels.map((l, i) => ({ i, name: l.name, roof: l.housesDone ? false : null }));
+  const g = state.levels.findIndex((l) => l.housesDone);
+  if (g >= 0) out.push({ i: g, name: 'Дахи', roof: true });
+  return out;
+}
 $('#levels-bar').addEventListener('click', async (e) => {
   const b = e.target.closest('button');
   if (!b) return;
-  if (b.classList.contains('lv')) return setViewLevel(+b.dataset.i);
+  if (b.classList.contains('lv')) {
+    if (b.dataset.roof != null) { state.roofMode = b.dataset.roof === '1' ? 'on' : 'off'; roofSig = ''; if ($('#roofs-toggle')) $('#roofs-toggle').checked = state.roofMode !== 'off'; }
+    if (+b.dataset.i !== viewLevel) return setViewLevel(+b.dataset.i);
+    renderLevels(); save(); return;
+  }
   if (net.role === 'client') return;
   if (b.classList.contains('lv-houses')) return addHouseLevels();
   if (b.classList.contains('lv-add')) {
@@ -3009,7 +3027,7 @@ function updateRoofs() {
   for (const m of R.userData.list) {
     const b = m.userData.box;
     const inside = here.some((t) => t.x >= b.x && t.x < b.x + b.w && t.y >= b.y && t.y < b.y + b.h);
-    m.visible = mode !== 'off' && !editTool && !inside;
+    m.visible = mode !== 'off' && !editTool && (mode === 'on' || !inside);
   }
   R.userData.apply();
   // Високі будинки без даху — «в розрізі» до першого поверху, щоб не стирчали порожні верхні поверхи
@@ -3075,22 +3093,22 @@ function insertLevel(i, lv) {
   state.tokens.forEach((t) => { if ((t.level ?? 0) >= i) t.level = (t.level ?? 0) + 1; });
   if (viewLevel >= i) viewLevel++;
 }
-async function addHouseLevels() {
+async function addHouseLevels(silent = false) {
   const m = materializeLevel(viewLevel);
   if (!m) return;
   const hl = houseLevels({ ...computeMap(m), seed: m.seed, style: m.style, roofs: m.roofs });
-  if (!hl) return toast('Не знайшов будинків, де можна поставити сходи', true);
-  if (!confirm(`Додати другий поверх і підвал до ${hl.count} будинків? З'являться два нові рівні й сходи 🪜 у кожному домі.`)) return;
+  if (!hl) { if (!silent) toast('Не знайшов будинків, де можна поставити сходи', true); return; }
+  if (!silent && !confirm(`Додати другий поверх і підвал до ${hl.count} будинків? З'являться два нові рівні й сходи 🪜 у кожному домі.`)) return;
   for (const { up, down } of hl.links) m.props.push({ type: 'stairs', x: up.x, y: up.y, dir: 'up' }, { type: 'stairs', x: down.x, y: down.y, dir: 'down' });
   const g = viewLevel;
-  insertLevel(g + 1, { id: uid(), name: 'Другі поверхи', map: hl.upper, houses: true });
+  insertLevel(g + 1, { id: uid(), name: 'Поверх 2', map: hl.upper, houses: true });
   insertLevel(g, { id: uid(), name: 'Підвали', map: hl.cellar, basement: true, houses: true });
   state.level = viewLevel;
   state.map = state.levels[viewLevel].map;
   state.levels[viewLevel].housesDone = true;
   await buildMap(false);
   save();
-  log(`🏚️ Будинків: ${hl.count} — додано «Другі поверхи» й «Підвали»; у кожному домі сходи 🪜 нагору й униз`, 'info');
+  if (!silent) log(`🏚️ Будинків: ${hl.count} — додано «Поверх 2» й «Підвали»; у кожному домі сходи 🪜 нагору й униз`, 'info');
 }
 
 function checkStairs(t) {
@@ -4082,7 +4100,7 @@ async function resizeAll(r) {
 const puddles = new Puddles();
 const smoke = new Smoke();
 const marks = new Marks(scene); // 📍 пінги, лінійки, малюнки, шпильки
-const fog = new FogLayer(scene, { slices: matchMedia('(max-width: 760px)').matches ? 5 : 7 });
+const fog = new FogLayer(scene, { slices: 2 });
 let fogRev = 0;          // лічильник змін, після яких туман треба перемалювати
 let lastFogSig = '';
 let fogPreview = false;  // майстер дивиться на карту очима гравців
@@ -4163,6 +4181,7 @@ function refreshFog() {
     fogVis = Uint8Array.from(shown, (c) => (c === '1' ? 1 : 0));
   }
   fog.update(map, shown, fogVis, { dm: host && !fogPreview, height: fogHeight(), elev: board.hasElev ? (x, y) => board.cellElev(x, y) : null });
+  fog.group.position.y = board.yOff || 0;
   const reveal = host && !fogPreview;
   // Предмети в нерозвіданих клітинках гравцям не показуємо (вони вищі за завісу туману)
   for (const o of board.propObjects || []) {
@@ -4296,8 +4315,9 @@ $('#wall-h').addEventListener('input', (e) => {
   save();
 });
 $('#roofs-toggle')?.addEventListener('change', (e) => {
-  state.roofMode = e.target.checked ? 'auto' : 'off';
+  state.roofMode = e.target.checked ? 'on' : 'off';
   roofSig = '';
+  renderLevels();
   save();
 });
 $('#props3d-toggle').addEventListener('change', async (e) => {

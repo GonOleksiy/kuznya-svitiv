@@ -343,6 +343,8 @@ export class Board {
     const plateGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.012, 10);
     const jambGeo = new THREE.BoxGeometry(0.07, 1.04, 0.16);
     const lintelGeo = new THREE.BoxGeometry(1.06, 0.08, 0.17);
+    // Обшивка прорізу на всю товщу стіни — двері сидять у стіні, а не стоять окремою рамкою
+    const liningGeo = new THREE.BoxGeometry(0.03, 1.06, 0.98), liningTopGeo = new THREE.BoxGeometry(1.07, 0.03, 0.98);
     const barGeo = new THREE.BoxGeometry(0.012, 0.16, 0.02);
     const winGeo = new THREE.BoxGeometry(0.2, 0.18, 0.075);
     const bandGeo = new THREE.BoxGeometry(0.96, 0.06, 0.1);
@@ -398,6 +400,11 @@ export class Board {
       const fr = lam(tint(base, 0.6));
       for (const jx of [-0.5, 0.5]) { const j = new THREE.Mesh(jambGeo, fr); j.position.set(jx, 0.52, 0); j.castShadow = true; root.add(j); }
       const li = new THREE.Mesh(lintelGeo, fr); li.position.set(0, 1.02, 0); li.castShadow = true; root.add(li);
+      if (!ro) {
+        const lc = lam(tint(base, 0.5));
+        for (const jx of [-0.52, 0.52]) { const j = new THREE.Mesh(liningGeo, lc); j.position.set(jx, 0.53, 0); j.receiveShadow = true; root.add(j); }
+        const lt = new THREE.Mesh(liningTopGeo, lc); lt.position.set(0, 1.065, 0); root.add(lt);
+      }
       const k = onLeaf(pivot, studGeo, knob, 0.8, 0.47, 0.06);
       k.visible = false;
       // Окуття й замок (видно, поки двері замкнені)
@@ -478,10 +485,14 @@ export class Board {
       const col = new THREE.Color(o.tone || pal.wall), capC = col.clone().multiplyScalar(1.12);
       const P = (a, r, y) => [cx + Math.cos(a) * r, y, cz + Math.sin(a) * r];
       const out = (a) => new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
-      // Проріз для дверей: зсередини завширшки ~1.2 клітинки, назовні ширше (укіс у товщі стіни)
-      let gapA = null, gapW = 0;
-      if (o.door && !o.solid) { gapA = Math.atan2(o.door[1] + 0.5 - o.y, o.door[0] + 0.5 - o.x); gapW = Math.min(0.5, 0.62 / Ri); }
-      const inDoor = (a) => gapA != null && Math.abs(Math.atan2(Math.sin(a - gapA), Math.cos(a - gapA))) < gapW;
+      // Проріз для дверей — рівний, з паралельними укосами, точно по ширині одвірка (рама дверей щільно в ньому);
+      // стіна над дверима — частина того самого циліндра
+      let gapA = null;
+      const DHW = 0.54, dA = (a) => Math.atan2(Math.sin(a - gapA), Math.cos(a - gapA));
+      if (o.door && !o.solid) gapA = Math.atan2(o.door[1] + 0.5 - o.y, o.door[0] + 0.5 - o.x);
+      const gO = gapA != null ? Math.asin(Math.min(0.99, DHW / Ro)) : 0, gI = gapA != null ? Math.asin(Math.min(0.99, DHW / Ri)) : 0;
+      const lint = o.h > 1.5, yl = base + Math.min(o.h - 0.1, 1.06 * Math.min(1.3, Math.max(0.25, o.h * 0.92)) + 0.02);
+      const inDoor = (a) => gapA != null && Math.abs(dA(a)) < gI + 0.06;
       // Башточка при куті дому: частина кола, що всередині дому, не будується (там спільна кімната)
       const att = o.attach, inHouse = (a, r = Ro) => {
         if (!att) return false;
@@ -513,9 +524,21 @@ export class Board {
       const sillC = new THREE.Color(0xd8cfbf).lerp(col, 0.3), glassW = new THREE.Color(0xffffff);
       for (let k = 0; k < N; k++) {
         const a0 = (k / N) * Math.PI * 2, a1 = ((k + 1) / N) * Math.PI * 2, am = (a0 + a1) / 2;
-        if (inGap(am)) continue;
+        if (inHouse(am)) continue;
         const win = wseg.get(k);
-        if (win) {
+        const near = gapA != null && Math.abs(dA(am)) < gI + segA;
+        if (near) {
+          // Сегмент біля дверей: ріжемо точно по краю прорізу (зовні й усередині різні кути — укоси паралельні)
+          for (const [r, gg, inner] of [[Ro, gO, false], [Ri, gI, true]]) {
+            const r0 = dA(a0), cuts = [r0, ...[-gg, gg].filter((c) => c > r0 && c < r0 + segA), r0 + segA];
+            for (let i = 0; i + 1 < cuts.length; i++) {
+              const sA = cuts[i], eA = cuts[i + 1], inG = Math.abs((sA + eA) / 2) < gg;
+              if (inG && !lint) continue;
+              const nrm = out(gapA + (sA + eA) / 2);
+              wallQ(gapA + sA, gapA + eA, r, inG ? yl : y0, y1, inner ? nrm.negate() : nrm, inner);
+            }
+          }
+        } else if (win) {
           // Проріз: стіна нижче й вище вікна, укоси (підвіконня, перемичка, бокові), скло посередині товщі
           const [yb, yt] = win, b0 = a0 + segA * 0.12, b1 = a1 - segA * 0.12;
           for (const [ya, yz] of [[y0, yb], [yt, y1]]) { wallQ(a0, a1, Ro, ya, yz, out(am), false); wallQ(a0, a1, Ri, ya, yz, out(am).negate(), true); }
@@ -534,21 +557,20 @@ export class Board {
           if (!o.solid) wallQ(a0, a1, Ri, y0, y1, out(am).negate(), true);
         }
         if (!o.solid) {
-          g.poly([P(a0, Ri, y1), P(a1, Ri, y1), P(a1, Ro, y1), P(a0, Ro, y1)], [[0, 0], [1, 0], [1, 1], [0, 1]], capC, up);
-          // Торці біля дверей
-          if (inGap(a0 - (a1 - a0) / 2)) g.poly([P(a0, Ri, y0), P(a0, Ro, y0), P(a0, Ro, y1), P(a0, Ri, y1)], [[0, y0], [1, y0], [1, y1], [0, y1]], col, out(a0 - Math.PI / 2));
-          if (inGap(a1 + (a1 - a0) / 2)) g.poly([P(a1, Ro, y0), P(a1, Ri, y0), P(a1, Ri, y1), P(a1, Ro, y1)], [[0, y0], [1, y0], [1, y1], [0, y1]], col, out(a1 + Math.PI / 2));
+          if (!near || lint || Math.abs(dA(am)) > gO) g.poly([P(a0, Ri, y1), P(a1, Ri, y1), P(a1, Ro, y1), P(a0, Ro, y1)], [[0, 0], [1, 0], [1, 1], [0, 1]], capC, up);
+          // Торці там, де башточка входить у дім
+          if (inHouse(a0 - (a1 - a0) / 2)) g.poly([P(a0, Ri, y0), P(a0, Ro, y0), P(a0, Ro, y1), P(a0, Ri, y1)], [[0, y0], [1, y0], [1, y1], [0, y1]], col, out(a0 - Math.PI / 2));
+          if (inHouse(a1 + (a1 - a0) / 2)) g.poly([P(a1, Ro, y0), P(a1, Ri, y0), P(a1, Ri, y1), P(a1, Ro, y1)], [[0, y0], [1, y0], [1, y1], [0, y1]], col, out(a1 + Math.PI / 2));
         } else g.poly([[cx, y1, cz], P(a1, Ro, y1), P(a0, Ro, y1)], [[0, 0], [1, 0], [0, 1]], capC, up);
       }
-      // Над дверима — кам'яна перемичка (двері зі своєю рамою стоять у прорізі, їх ставить buildDoors)
+      // Укоси дверного прорізу (пласкі, паралельні осі дверей) і низ перемички — в обидва боки, щоб не зникали
       if (gapA != null) {
-        const a0 = gapA - gapW, a1 = gapA + gapW, yl = base + Math.min(o.h - 0.1, 1.42);
-        if (o.h > 1.5) for (let k = 0; k < 4; k++) {
-          const b0 = a0 + ((a1 - a0) * k) / 4, b1 = a0 + ((a1 - a0) * (k + 1)) / 4, bm = (b0 + b1) / 2;
-          wallQ(b0, b1, Ro, yl, y1, out(bm), false);
-          wallQ(b0, b1, Ri, yl, y1, out(bm).negate(), true);
-          g.poly([P(b0, Ri, y1), P(b1, Ri, y1), P(b1, Ro, y1), P(b0, Ro, y1)], [[0, 0], [1, 0], [1, 1], [0, 1]], capC, up);
-          g.poly([P(b0, Ro, yl), P(b1, Ro, yl), P(b1, Ri, yl), P(b0, Ri, yl)], [[0, 0], [1, 0], [1, 1], [0, 1]], col, dn);
+        const two = (pts, uv, c, n) => { g.poly(pts, uv, c, n); g.poly([...pts].reverse(), [...uv].reverse(), c, n.clone().negate()); };
+        const yt = lint ? yl : y1;
+        for (const sg of [-1, 1]) two([P(gapA + sg * gI, Ri, y0), P(gapA + sg * gO, Ro, y0), P(gapA + sg * gO, Ro, yt), P(gapA + sg * gI, Ri, yt)], [[0, y0], [1, y0], [1, yt], [0, yt]], col, out(gapA - sg * Math.PI / 2));
+        if (lint) for (let k = 0; k < 6; k++) {
+          const t0 = -1 + k / 3, t1 = -1 + (k + 1) / 3;
+          two([P(gapA + t0 * gI, Ri, yl), P(gapA + t1 * gI, Ri, yl), P(gapA + t1 * gO, Ro, yl), P(gapA + t0 * gO, Ro, yl)], [[0, 0], [1, 0], [1, 1], [0, 1]], col, dn);
         }
       }
       // Зубці нагорі (вежі муру)

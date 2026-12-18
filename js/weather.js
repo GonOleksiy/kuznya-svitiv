@@ -88,22 +88,15 @@ export class Weather {
     this.scene.fog = new THREE.FogExp2(0xcfd4da, 0); // завжди є (щільність 0) — без перекомпіляції матеріалів
     this.group = new THREE.Group();
     this.scene.add(this.group);
-    const n = this.mobile ? 1400 : 3000;
-    // 🌧️ Дощ: короткі відрізки
-    const rp = new Float32Array(n * 6);
+    // 🌧️ Дощ (короткі відрізки) і 🌨️ сніг (м'які пластівці) — над усією картою, див. fit()
     this.rainGeo = new THREE.BufferGeometry();
-    this.rainGeo.setAttribute('position', new THREE.BufferAttribute(rp, 3));
     this.rain = new THREE.LineSegments(this.rainGeo, new THREE.LineBasicMaterial({ color: 0xaecbe8, transparent: true, opacity: 0.55, depthWrite: false }));
     this.rain.frustumCulled = false;
-    this.rainN = n;
-    this.drops = Array.from({ length: n }, () => [(Math.random() - 0.5) * BOX.x, Math.random() * BOX.y, (Math.random() - 0.5) * BOX.z]);
-    // 🌨️ Сніг: м'які пластівці
-    const sp = new Float32Array(n * 3);
     this.snowGeo = new THREE.BufferGeometry();
-    this.snowGeo.setAttribute('position', new THREE.BufferAttribute(sp, 3));
     this.snow = new THREE.Points(this.snowGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.3, map: dotTexture(), transparent: true, depthWrite: false, opacity: 0.9 }));
     this.snow.frustumCulled = false;
-    this.flakes = Array.from({ length: n }, () => [(Math.random() - 0.5) * BOX.x, Math.random() * BOX.y, (Math.random() - 0.5) * BOX.z, Math.random() * 6.28]);
+    this.box = { ...BOX };
+    this.alloc();
     // ☁️ Тіні хмар і 🌫️ пасма туману — площини над картою
     this.shadowTex = blobTexture(7, true);
     this.clouds = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: this.shadowTex, transparent: true, depthWrite: false, opacity: 0 }));
@@ -119,11 +112,23 @@ export class Weather {
     this.group.add(this.rain, this.snow, this.clouds, ...this.mist);
     this.tint = new THREE.Color();
   }
+  // Скільки крапель: густота як раніше в кубі 44×44, але на всю площу карти
+  alloc() {
+    const B = this.box, dens = (this.mobile ? 1400 : 3000) / (BOX.x * BOX.z);
+    const n = Math.round(Math.min(this.mobile ? 4000 : 12000, Math.max(this.mobile ? 1400 : 3000, B.x * B.z * dens)));
+    this.rainN = n;
+    this.rainGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 6), 3));
+    this.snowGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    this.drops = Array.from({ length: n }, () => [(Math.random() - 0.5) * B.x, Math.random() * B.y, (Math.random() - 0.5) * B.z]);
+    this.flakes = Array.from({ length: n }, () => [(Math.random() - 0.5) * B.x, Math.random() * B.y, (Math.random() - 0.5) * B.z, Math.random() * 6.28]);
+  }
   setBase(L) { this.base = L; }
   set(cfg) { this.cfg = { ...DEFAULT_WEATHER, ...cfg }; }
 
   // Розмір карти — для тіней хмар і туману
   fit(w, h) {
+    const bx = Math.max(BOX.x, w + 6), bz = Math.max(BOX.z, h + 6);
+    if (bx !== this.box.x || bz !== this.box.z) { this.box = { x: bx, y: BOX.y, z: bz }; this.alloc(); }
     this.clouds.scale.set(w, 1, h);
     this.clouds.position.y = 0.06;
     this.shadowTex.repeat.set(w / 30, h / 30);
@@ -178,7 +183,7 @@ export class Weather {
       m.material.map.offset.x += dt * (i ? -0.006 : 0.004);
       m.material.map.offset.y += dt * 0.002;
     });
-    const c = this.target();
+    const c = { x: 0, z: 0 }, BX = this.box; // опади — над усією картою (центр карти — 0, 0)
     // 🌧️ Дощ і гроза
     const rainOn = (type === 'rain' || type === 'storm') && p > 0.02;
     this.rain.visible = rainOn;
@@ -191,8 +196,8 @@ export class Weather {
         const d = this.drops[i];
         if (i >= count) { a.fill(0, i * 6, i * 6 + 6); continue; }
         d[1] -= speed * dt; d[0] += wind * dt;
-        if (d[1] < 0) { d[1] += BOX.y; d[0] = (Math.random() - 0.5) * BOX.x; d[2] = (Math.random() - 0.5) * BOX.z; }
-        if (d[0] > BOX.x / 2) d[0] -= BOX.x;
+        if (d[1] < 0) { d[1] += BX.y; d[0] = (Math.random() - 0.5) * BX.x; d[2] = (Math.random() - 0.5) * BX.z; }
+        if (d[0] > BX.x / 2) d[0] -= BX.x;
         const x = c.x + d[0], y = d[1], z = c.z + d[2];
         a[i * 6] = x; a[i * 6 + 1] = y; a[i * 6 + 2] = z;
         a[i * 6 + 3] = x - wind * 0.03 * len; a[i * 6 + 4] = y + len; a[i * 6 + 5] = z;
@@ -211,8 +216,8 @@ export class Weather {
         const d = this.flakes[i];
         if (i >= count) { a[i * 3 + 1] = -50; continue; }
         d[1] -= fall * dt; d[0] += wind * dt;
-        if (d[1] < 0) { d[1] += BOX.y; d[0] = (Math.random() - 0.5) * BOX.x; d[2] = (Math.random() - 0.5) * BOX.z; }
-        if (d[0] > BOX.x / 2) d[0] -= BOX.x;
+        if (d[1] < 0) { d[1] += BX.y; d[0] = (Math.random() - 0.5) * BX.x; d[2] = (Math.random() - 0.5) * BX.z; }
+        if (d[0] > BX.x / 2) d[0] -= BX.x;
         a[i * 3] = c.x + d[0] + Math.sin(t + d[3]) * 0.3;
         a[i * 3 + 1] = d[1];
         a[i * 3 + 2] = c.z + d[2] + Math.cos(t * 0.8 + d[3]) * 0.3;

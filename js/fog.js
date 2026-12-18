@@ -134,8 +134,48 @@ void main() {
   gl_FragColor = vec4(c, clamp(a, 0.0, 1.0));
 }`;
 
+// Бічна «завіса» туману вздовж його краю: збоку туман виглядає суцільною стіною хмар, а не стосом площин
+const CVERT = /* glsl */ `
+attribute float aKind;
+varying float vKind;
+varying vec3 vW;
+void main() {
+  vKind = aKind;
+  vec4 w = modelMatrix * vec4(position, 1.0);
+  vW = w.xyz;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+const CFRAG = /* glsl */ `
+uniform float uTime, uDm, uH;
+varying float vKind;
+varying vec3 vW;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.03 + 17.1; a *= 0.5; } return v; }
+void main() {
+  float t = uTime;
+  vec2 q = vec2(vW.x * 0.7 + vW.z * 0.7, vW.y * 1.3);
+  float n = fbm(q * 0.8 + vec2(t * 0.05, -t * 0.08)) * 0.65 + fbm(q * 1.7 - vec2(t * 0.07, t * 0.04)) * 0.35;
+  float h = clamp(vW.y / max(uH, 0.1), 0.0, 1.0);
+  bool dark = vKind > 1.5;
+  float a; vec3 col;
+  if (uDm > 0.5) {
+    a = dark ? 0.42 : 0.16;
+    col = mix(vec3(0.1, 0.13, 0.26), vec3(0.5, 0.56, 0.78), smoothstep(0.3, 0.85, n) * (0.4 + 0.6 * h));
+  } else {
+    a = dark ? 0.97 : 0.55;
+    col = dark ? mix(vec3(0.03, 0.035, 0.055), vec3(0.17, 0.18, 0.24), smoothstep(0.35, 0.85, n) * (0.35 + 0.65 * h))
+               : mix(vec3(0.02, 0.025, 0.05), vec3(0.08, 0.1, 0.16), n);
+  }
+  a *= 0.82 + 0.18 * n;
+  gl_FragColor = vec4(col, a);
+}`;
+
 export class FogLayer {
-  constructor(scene, { slices = 7 } = {}) {
+  constructor(scene, { slices = 2 } = {}) {
     this.group = new THREE.Group();
     this.group.renderOrder = 5;
     scene.add(this.group);
@@ -148,6 +188,7 @@ export class FogLayer {
   clear() {
     for (const o of this.group.children) { o.geometry.dispose(); o.material.dispose(); }
     this.group.clear();
+    this.curtain = null;
     this.key = '';
   }
 
@@ -158,7 +199,7 @@ export class FogLayer {
     if (!this.group.children.length) return;
     this.time += dt;
     if (this.mix < 1) this.mix = Math.min(1, this.mix + dt / 0.45);
-    for (const m of this.group.children) { m.material.uniforms.uTime.value = this.time; m.material.uniforms.uMix.value = this.mix; }
+    for (const m of this.group.children) { m.material.uniforms.uTime.value = this.time; if (m.material.uniforms.uMix) m.material.uniforms.uMix.value = this.mix; }
   }
 
   // explored — рядок '0'/'1', vis — Uint8Array, dm — показ для майстра, height — висота завіси
@@ -185,6 +226,7 @@ export class FogLayer {
     if (fresh) this.prev.image.data.set(D);
     this.prev.needsUpdate = this.next.needsUpdate = true;
     this.mix = fresh ? 1 : 0;
+    this.buildCurtain(map, explored, vis, { dm, height, elev });
     if (!fresh) return;
     this.key = key;
     const seg = eMax > 0 ? [w, h] : [1, 1];
@@ -202,10 +244,49 @@ export class FogLayer {
         },
       });
       const m = new THREE.Mesh(k ? geo.clone() : geo, mat);
+      m.userData.slice = true;
       m.position.y = 0.02 + t * (height - 0.02);
       m.renderOrder = 5 + k;
       m.frustumCulled = false;
       this.group.add(m);
     }
+  }
+
+  // Вертикальні грані між клітинкою в тумані й світлішою сусідньою (2 — нерозвідане, 1 — розвідане, 0 — видно)
+  buildCurtain(map, explored, vis, { dm, height, elev }) {
+    const { width: w, height: h } = map;
+    const st = (x, y) => { const i = y * w + x; return vis[i] ? 0 : explored[i] === '1' ? 1 : 2; };
+    const pos = [], kind = [], idx = [];
+    const E = (x, y) => (elev ? elev(Math.min(w - 1, Math.max(0, x)), Math.min(h - 1, Math.max(0, y))) : 0);
+    const quad = (x0, z0, x1, z1, e, k) => {
+      const b = pos.length / 3, y0 = e + 0.02, y1 = e + height;
+      pos.push(x0, y0, z0, x1, y0, z1, x1, y1, z1, x0, y1, z0);
+      kind.push(k, k, k, k);
+      idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    };
+    const ox = -w / 2, oz = -h / 2;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const s0 = st(x, y);
+      if (!s0) continue;
+      const e = E(x, y);
+      if (x + 1 < w && st(x + 1, y) < s0) quad(ox + x + 1, oz + y, ox + x + 1, oz + y + 1, e, s0);
+      if (x > 0 && st(x - 1, y) < s0) quad(ox + x, oz + y + 1, ox + x, oz + y, e, s0);
+      if (y + 1 < h && st(x, y + 1) < s0) quad(ox + x + 1, oz + y + 1, ox + x, oz + y + 1, e, s0);
+      if (y > 0 && st(x, y - 1) < s0) quad(ox + x, oz + y, ox + x + 1, oz + y, e, s0);
+    }
+    if (this.curtain) { this.group.remove(this.curtain); this.curtain.geometry.dispose(); this.curtain.material.dispose(); this.curtain = null; }
+    if (!idx.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('aKind', new THREE.Float32BufferAttribute(kind, 1));
+    g.setIndex(idx);
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: CVERT, fragmentShader: CFRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      uniforms: { uTime: { value: this.time }, uDm: { value: dm ? 1 : 0 }, uH: { value: height } },
+    });
+    this.curtain = new THREE.Mesh(g, mat);
+    this.curtain.renderOrder = 5;
+    this.curtain.frustumCulled = false;
+    this.group.add(this.curtain);
   }
 }
