@@ -22,15 +22,16 @@ def fragments(text):
         part = part.strip(' \t·—:,.;()«»').strip()
         if CYR.search(part):
             yield part
-    for a in re.finditer(r'(?:title|placeholder|aria-label)=["\']([^"\'\x00]*)', text):
-        if CYR.search(a.group(1)):
-            yield a.group(1).strip()
+    for a in re.finditer(r'(?:title|placeholder|aria-label)=(?:"([^"\x00]*)|\'([^\'\x00]*))', text):
+        t = a.group(1) or a.group(2) or ''
+        if CYR.search(t):
+            yield t.strip()
 
 
 frags = {}
 for p in [os.path.join(ROOT, 'index.html')] + sorted(glob.glob(os.path.join(ROOT, 'js', '*.js'))):
     name = os.path.basename(p)
-    if name in ('translate.js', 'lang-ru.js', 'i18n.js'):
+    if name in ('translate.js', 'lang-ru.js', 'lang-en.js', 'i18n.js'):
         continue
     s = io.open(p, encoding='utf-8').read()
     if name.endswith('.html'):

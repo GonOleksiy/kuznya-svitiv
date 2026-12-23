@@ -1,11 +1,11 @@
 // 📖 Книжечка-гайд: як користуватися Кузнею Світів і основи D&D для новачків.
-// Тексти одразу двома мовами (переклад на льоту тут не потрібен — блок позначено data-no-tr).
+// Тексти одразу трьома мовами (переклад на льоту тут не потрібен — блок позначено data-no-tr).
 import { lang } from './i18n.js';
 
-const L = (uk, ru) => (lang === 'ru' ? ru : uk);
+const L = (uk, ru, en) => (lang === 'ru' ? ru : lang === 'en' ? en : uk);
 
 const CH = () => [
-  ['start', '⚒', L('З чого почати', 'С чего начать'), L(`
+  ['start', '⚒', L('З чого почати', 'С чего начать', 'Getting started'), L(`
     <p><b>Кузня Світів</b> — віртуальний стіл для настільних рольових ігор: 3D-карта, фігурки, кубики, бій, магія й музика. Усе працює просто в браузері, без встановлення.</p>
     <h5>Майстру (ДМ)</h5>
     <ol><li>Вкладка <b>🗺️ Карта</b> → «Нова локація»: обери розмір і стиль, натисни генератор — підземелля, ліс, таверна чи печера з'являться одразу.</li>
@@ -27,9 +27,20 @@ const CH = () => [
     <ol><li>Открой ссылку от мастера и впиши своё имя.</li>
     <li>Вкладка <b>📜 Герои</b> → «Новый герой»: собери персонажа шаг за шагом.</li>
     <li>Нажми <b>📨 Отправить мастеру</b> — фигурка появится на карте.</li></ol>
-    <p class="gd-tip">💡 Всё сохраняется в этом браузере автоматически. Чтобы перенести на другой компьютер — «Экспорт» во вкладке «Игра».</p>`)],
+    <p class="gd-tip">💡 Всё сохраняется в этом браузере автоматически. Чтобы перенести на другой компьютер — «Экспорт» во вкладке «Игра».</p>`, `
+    <p><b>World Forge</b> is a virtual table for tabletop role-playing games: a 3D map, tokens, dice, combat, magic and music. Everything runs right in your browser, with nothing to install.</p>
+    <h5>For the GM (DM)</h5>
+    <ol><li><b>🗺️ Map</b> tab → “New location”: pick a size and style, press a generator — a dungeon, forest, tavern or cave appears at once.</li>
+    <li>Touch up the map with the editor tools (brush, doors, objects, fog).</li>
+    <li><b>🌐 Game</b> tab → “Create room”, send your players the link.</li>
+    <li>Place monsters from the <b>📚 Library</b> and heroes from <b>📜 Heroes</b>, then roll initiative in <b>⚔️ Combat</b>.</li></ol>
+    <h5>For players</h5>
+    <ol><li>Open the GM's link and enter your name.</li>
+    <li><b>📜 Heroes</b> tab → “New hero”: build your character step by step.</li>
+    <li>Press <b>📨 Send to GM</b> — your token appears on the map.</li></ol>
+    <p class="gd-tip">💡 Everything is saved in this browser automatically. To move it to another computer, use “Export” on the “Game” tab.</p>`)],
 
-  ['map', '🗺', L('Карта й редактор', 'Карта и редактор'), L(`
+  ['map', '🗺', L('Карта й редактор', 'Карта и редактор', 'Map and editor'), L(`
     <p>Карту можна <b>згенерувати</b> (🎲), описати словами для <b>ШІ</b> (✨) або завантажити свою <b>картинку</b> (🖼️).</p>
     <h5>Інструменти редактора</h5>
     <ul><li><b>Пензель і гумка</b> — малюй підлогу, стіни, воду, траву. Галочка «Обнести стенами» сама будує кімнату.</li>
@@ -83,9 +94,36 @@ const CH = () => [
     <p>🔮 <b>Круглые башни</b>: стены города с круглыми башнями и зубцами, в городах стоят 🔮 башни магов и 🗼 сторожевые башни с коническими крышами, а у поместий и храмов — круглые башенки по углам. Их можно поставить и редактором («Генерация» → здание).</p>
     <p>📍 <b>Отметки на столе</b> (панель слева): 📍 пинг или Alt+клик — все видят, куда ты показываешь; 📏 линейка (R) меряет от клетки до клетки в футах; ✏️ маркер (D) рисует на карте для всех; 📌 заметка-булавка оставляет надпись (мастер может сделать её тайной); 🧽 стирает твои рисунки. Цвет маркера — под кнопками.</p>
     <p>🌫️ <b>Туман войны</b> теперь — живые клубы дыма, которые медленно плывут: рваные края с лёгким свечением, разведанные места под тонкой дымкой, а новое открывается плавно. Мастер видит сквозь него голубоватую пелену.</p>
-    <p>⚡ <b>Скорость</b>: одинаковые предметы (деревья, бочки, доски дверей) рисуются вместе, а мебель под закрытой крышей не рисуется вовсе — большой город идёт в несколько раз плавнее.</p>`)],
+    <p>⚡ <b>Скорость</b>: одинаковые предметы (деревья, бочки, доски дверей) рисуются вместе, а мебель под закрытой крышей не рисуется вовсе — большой город идёт в несколько раз плавнее.</p>`, `
+    <p>You can <b>generate</b> a map (🎲), describe it in words to the <b>AI</b> (✨) or upload your own <b>picture</b> (🖼️).</p>
+    <h5>Editor tools</h5>
+    <ul><li><b>Brush and eraser</b> — paint floor, walls, water, grass. The “Surround with walls” checkbox builds a room for you.</li>
+    <li><b>Doors and windows</b> — click a wall. Doors open with a click and can be locked with a key (4 colors).</li>
+    <li><b>Ground</b> — hills, hollows, terraces.</li>
+    <li><b>Object</b> — furniture, decor, trees (over 360 models). <b>Position</b> — move, rotate, resize (G / R / S).</li>
+    <li><b>Stairs</b> — a way to another floor; switch floors beside the map.</li>
+    <li><b>Copy / Paste</b> — move an area with its buildings (with rotation and mirroring).</li>
+    <li><b>AI brush</b> — select an area and describe what should be there.</li>
+    <li><b>Fog of war</b> — reveal and hide parts of the map. Heroes see only what is in their line of sight.</li></ul>
+    <h5>Camera</h5>
+    <p>T — top, I — isometric, S — side, Q / E — rotate, F — whole map. Ctrl+Z / Ctrl+Y — undo and redo an edit.</p>
+    <h5>City and journey</h5>
+    <p>The <b>🏰 City</b> tab builds a village, city or capital in one click. The <b>🧭 Journey</b> button opens a world map with days, weather, hunger and thirst; use “Enter” to step into a place.</p>
+    <p>🌦️ <b>Weather and time of day</b> (the button above the map or the <b>W</b> key): the weather wheel has clouds, fog, rain, thunderstorm and snow; drag the handle to set the strength in percent. 🕒 switches to time: drag the handle around the circle — morning, day, evening, night — and the light on the map changes. Players see the same thing.</p>
+    <p>🏠 <b>Roofs</b>: city buildings have roofs, which hide when a token stands inside. The 🪜 button by a token lets you climb onto a roof (stand right next to the building) or get down; step off the edge and you take 1d6 falling damage for every 10 ft. <b>🏚️ Upper floors and cellars</b> (bottom of the map) add a second floor and a cellar under every house with stairs.</p>
+    <p>🌳 <b>Trees</b>: groves in the forest, avenues along main streets and small parks in cities. In the editor, placing a tree on a selected area plants a natural grove instead of a wall of trees. 🔥 by a token is a torch that shines at night.</p>
+    <p>🏘️ <b>Varied roofs</b>: tile and slate in cities, shingle and thatch in villages, flat with a parapet in the desert, snow-covered in the frost style; hip roofs on square houses, timber-framed gables, chimneys and dormer windows. Behind village houses are 🏡 fenced yards with vegetable beds, hay and firewood; crops grow in the fields, a signpost stands at the crossroads and benches in the park.</p>
+    <p>🎯 <b>Purpose of a settlement</b>: before building, a city or village chooses what it lives on, based on the terrain (river, hills, crossroads) and its size. Trade — a big market and a caravan camp; harbor — piers and warehouses by the water; crafts — workshops by the gate; mining — a mine in a hill; farming — fields and a threshing floor; logging — a sawmill and groves; border fortress — walls, a drill yard and ballistae; pilgrimage — a temple on the square and an old graveyard. As in olden times: the temple stands on the market square, the manor on the highest ground, smithies and warehouses by the gates and the river. You can also choose yourself (“City” tab).</p>
+    <p>🪵 <b>Walls of old</b>: villages and small towns are ringed by a palisade of sharpened logs with wooden towers under pyramid roofs, cities by stone walls with round towers; every gate has two towers.</p>
+    <p>🍺 <b>Little things</b>: shelves and cupboards hold items that suit the place — mugs, bottles, trophy cups and drinking horns in a tavern, potions, skulls and hourglasses at the alchemist's, books and scrolls in a library, coins and jugs in a shop; tables and counters carry food, mugs and dice. Taverns, inns, smithies, shops, alchemists, guardhouses and temples hang signs with a picture of their trade by the door, and entrances have flower pots, buckets and barrels.</p>
+    <p>🏘️ <b>Varied buildings</b>: cottages are low, while cities have two- and three-story stone houses with bands between floors and windows up top; temples and manors are the tallest. Some buildings are L-shaped, with a little yard in the corner and a cross-shaped roof. Roofs can be gabled, hipped, gambrel, asymmetrical, lean-to or flat; made of tile, slate, wood shingle, thatch, grassy turf or southern barrel tile, and large city buildings have copper roofs with a green patina. The roofs are old and alive: slightly sagging, with patches of dirt, streaks, moss and lichen; the bottoms of walls are grimy and mossy, ivy climbs them, flower boxes hang under windows and grass grows along the foot. Streets have cart ruts, mud and trampled grass along the edges, and puddles in the dips: dark and glossy in rain, icy in snow.</p>
+    <p>🪜 <b>Inside the towers</b>: round towers are hollow — in watchtowers and mage towers a spiral stair built into the wall, with a handrail, leads to a gallery with a roof hatch, while the turrets on the corners of temples and manors are round rooms that open straight from the house, with a spiral stair around a central post. Windows line up in neat columns and face only outward. When roofs are hidden, tall buildings are shown “cut away” down to the ground floor, so you can see the rooms.</p>
+    <p>🔮 <b>Round towers</b>: city walls have round towers with battlements, cities have 🔮 mage towers and 🗼 watchtowers with conical roofs, and manors and temples have round turrets at the corners. You can also place them with the editor (“Generation” → building).</p>
+    <p>📍 <b>Table marks</b> (left panel): 📍 ping or Alt+click — everyone sees where you are pointing; 📏 ruler (R) measures from square to square in feet; ✏️ marker (D) draws on the map for everyone; 📌 pinned note leaves a message (the GM can make it secret); 🧽 erases your drawings. The marker color is under the buttons.</p>
+    <p>🌫️ <b>Fog of war</b> is now living, slowly drifting clouds of smoke: ragged edges with a soft glow, explored places under a thin haze, and newly revealed areas open up smoothly. The GM sees through it as a bluish veil.</p>
+    <p>⚡ <b>Speed</b>: identical objects (trees, barrels, door planks) are drawn together, and furniture under a closed roof isn't drawn at all — a big city runs several times more smoothly.</p>`)],
 
-  ['heroes', '📜', L('Герої', 'Герои'), L(`
+  ['heroes', '📜', L('Герої', 'Герои', 'Heroes'), L(`
     <p>У вкладці <b>📜 Герої</b> — конструктор персонажа за правилами SRD 5.2: клас, вид, передісторія, характеристики, навички, спорядження, заклинання й рівні 1–20.</p>
     <ul><li>Праворуч — <b>живий аркуш</b>: усе перераховується одразу. Червоні зауваження показують, що ще не вибрано, — клік веде до потрібного поля.</li>
     <li>Можна зробити <b>свій варіант</b> класу, виду чи передісторії, а також свою зброю й обладунок.</li>
@@ -105,9 +143,19 @@ const CH = () => [
     <li><b>Заметки</b> имеют кнопки форматирования: жирный, курсив, списки, заголовки.</li>
     <li><b>📄 PDF</b> — сохранить лист (в окне печати выбери «Сохранить как PDF» и включи фоновую графику).</li>
     <li>Другие игроки могут открыть лист твоего героя кнопкой 📜 в списке или двойным кликом по фигурке.</li></ul>
-    <p class="gd-tip">💡 В режиме «Реверс» конструктор свой — анкета вместо классов (см. раздел «Реверс»).</p>`)],
+    <p class="gd-tip">💡 В режиме «Реверс» конструктор свой — анкета вместо классов (см. раздел «Реверс»).</p>`, `
+    <p>The <b>📜 Heroes</b> tab is a character builder based on the SRD 5.2 rules: class, species, background, ability scores, skills, equipment, spells and levels 1–20.</p>
+    <ul><li>On the right is a <b>live sheet</b>: everything is recalculated instantly. Red notes show what you haven't chosen yet — click one to jump to that field.</li>
+    <li>You can make your <b>own version</b> of a class, species or background, as well as your own weapons and armor.</li>
+    <li>Besides the 12 SRD classes there are <b>44 original ones</b> (marked “new”): Runecarver, Alchemist, Onmyoji, Kazeblade, Bloodmage, Chronomancer, Wandering Xia, Mantrik, Griot, Red Earth Walker, Frostwarden, Duat Keeper, Jaguar Warrior, Seidr Seer, Pythia, Kharakternyk, Bogatyr, Volkhv, Tengri Shaman, Pahlavan, Mudang, Djinnbinder and others. The original species come from the myths of Japan, China, Korea, India, Persia, Mesopotamia, Africa, Australia, Polynesia, the Philippines, Egypt, Greece, Scandinavia, Ireland, Mesoamerica and Ukraine; under the selected species you can read what its name means.</li>
+    <li>There is even more original content: <b>44 backgrounds</b> (Pilgrim, Kobzar, Chumak, falconer, witch's apprentice…), <b>over 100 new items</b> from world cultures (kobza, kantele, water of life, cap of invisibility, Firebird feather), <b>22 kinds of weapons</b> (khopesh, macuahuitl, shashka, chakram…), <b>10 sets of armor</b> and <b>60 new spells</b> — from “Perun's Arrow” to “Shears of the Moirai”. Every class has a drawn figure.</li>
+    <li><b>Portrait</b>: “Generate from description” draws your hero from the whole sheet and notes; or upload your own picture.</li>
+    <li><b>Notes</b> have formatting buttons: bold, italic, lists, headings.</li>
+    <li><b>📄 PDF</b> — save the sheet (in the print window choose “Save as PDF” and turn on background graphics).</li>
+    <li>Other players can open your hero's sheet with the 📜 button in the list or by double-clicking the token.</li></ul>
+    <p class="gd-tip">💡 In “Reverse” mode the builder is different — a questionnaire instead of classes (see the “Reverse” section).</p>`)],
 
-  ['fight', '⚔', L('Бій і магія', 'Бой и магия'), L(`
+  ['fight', '⚔', L('Бій і магія', 'Бой и магия', 'Combat and magic'), L(`
     <ul><li><b>Фігурки</b> рухаються як у шахах: підняв, переніс, поставив. При 0 хітів фігурка падає — далі рятівні кидки від смерті.</li>
     <li>Вкладка <b>⚔️ Бій</b>: «Кинути ініціативу» — порядок ходів складеться сам. Наступний хід — кнопкою.</li>
     <li><b>Кубики</b>: панель кубиків або клік по будь-якому числу з 🎲 на аркуші — кидок піде в журнал.</li>
@@ -125,9 +173,18 @@ const CH = () => [
     <li>В списке зон: <b>✥</b> — перенести зону в другое место, <b>⌛</b> — продлить на раунд. Эффект со спасброском может сам ставить <b>состояние</b> (сбит с ног, опутан, отравлен).</li>
     <li><b>🩸 Состояния</b> (классические правила): кнопка 🩸 в карточке фигурки — ослеплён, очарован, испуган, схвачен, парализован, сбит с ног, истощение и другие. Можно задать число раундов — состояние пройдёт само в начале хода. Значки состояний видны над фигуркой, клик по состоянию в карточке снимает его. Долгий отдых снимает 1 уровень истощения.</li>
     <li><b>🤖 ИИ-игрок</b> может сам управлять героем или монстром: ходит, открывает двери, атакует, говорит.</li>
-    <li><b>🎵 Автомузыка</b> подстраивается под локацию и сама включает боевую тему.</li></ul>`)],
+    <li><b>🎵 Автомузыка</b> подстраивается под локацию и сама включает боевую тему.</li></ul>`, `
+    <ul><li><b>Tokens</b> move like chess pieces: pick up, carry, put down. At 0 hit points a token falls — then come death saving throws.</li>
+    <li><b>⚔️ Combat</b> tab: “Roll initiative” — the turn order sorts itself out. Press the button for the next turn.</li>
+    <li><b>Dice</b>: use the dice panel or click any number with 🎲 on the sheet — the roll goes to the log.</li>
+    <li><b>Spells</b>: the ✨ button by a hero opens a panel — pick a target, and the effect appears on the map (areas, illusions, invisibility, teleport, summons).</li>
+    <li><b>🔮 Field effects</b> (“Combat” tab, for the GM): ice, fire, fog, webs, magic circles and your own effects. “📍 Place zone” affects everyone who enters it or starts their turn there (it rolls the saving throw and counts the damage itself), and you can set a duration in rounds. “💥 One-off effect” is a single burst of damage or healing for everyone in the area.</li>
+    <li>In the zone list: <b>✥</b> moves a zone elsewhere, <b>⌛</b> extends it by a round. An effect with a saving throw can apply a <b>condition</b> on its own (Prone, Restrained, Poisoned).</li>
+    <li><b>🩸 Conditions</b> (classic rules): the 🩸 button on a token's card — Blinded, Charmed, Frightened, Grappled, Paralyzed, Prone, Exhaustion and others. You can set a number of rounds — the condition ends by itself at the start of a turn. Condition icons show above the token, and clicking a condition on the card removes it. A Long Rest removes 1 Exhaustion level.</li>
+    <li><b>🤖 AI player</b> can run a hero or monster on its own: it moves, opens doors, attacks and talks.</li>
+    <li><b>🎵 Auto music</b> adapts to the location and switches to the battle theme by itself.</li></ul>`)],
 
-  ['net', '🌐', L('Гра з друзями', 'Игра с друзьями'), L(`
+  ['net', '🌐', L('Гра з друзями', 'Игра с друзьями', 'Playing with friends'), L(`
     <ol><li>Майстер: вкладка <b>🌐 Гра</b> → впиши ім'я → «Створити кімнату». З'явиться посилання 🔗 — надішли його гравцям.</li>
     <li>Гравці відкривають посилання й заходять зі своїм ім'ям. З'єднання пряме між браузерами, сервер не потрібен.</li>
     <li>Щоб гравець керував своїм героєм, у вкладці «Персонажі» вибери його в полі «Гравець» біля фігурки.</li></ol>
@@ -137,9 +194,14 @@ const CH = () => [
     <li>Игроки открывают ссылку и заходят со своим именем. Соединение прямое между браузерами, сервер не нужен.</li>
     <li>Чтобы игрок управлял своим героем, во вкладке «Персонажи» выбери его в поле «Игрок» возле фигурки.</li></ol>
     <p>📲 <b>На телефон и ПК</b>: во вкладке «Игра» кнопка «Установить» ставит стол как приложение со своей иконкой на весь экран; после первого открытия он работает и без интернета. На iPhone: Safari → «Поделиться» → «На экран „Домой“». Зажми иконку — быстрые пункты: кубики, новый герой, бой, игра с друзьями. На ПК — в Chrome или Edge: «Установить» или значок установки в адресной строке; получится отдельная программа с иконкой на рабочем столе, быстрые пункты — правой кнопкой на иконке в панели задач.</p>
-    <p class="gd-tip">🔑 Ключи ИИ нужны только мастеру. Не выкладывай файл с ключами в открытый доступ.</p>`)],
+    <p class="gd-tip">🔑 Ключи ИИ нужны только мастеру. Не выкладывай файл с ключами в открытый доступ.</p>`, `
+    <ol><li>GM: <b>🌐 Game</b> tab → enter your name → “Create room”. A link 🔗 appears — send it to your players.</li>
+    <li>Players open the link and join under their own names. The connection goes directly between browsers, no server needed.</li>
+    <li>To let a player control their hero, go to the “Characters” tab and choose them in the “Player” field next to the token.</li></ol>
+    <p>📲 <b>On phone and PC</b>: on the “Game” tab, the “Install” button adds the table as a full-screen app with its own icon; after you open it once, it also works offline. On iPhone: Safari → “Share” → “Add to Home Screen”. Press and hold the icon for shortcuts: dice, new hero, combat, play with friends. On PC, in Chrome or Edge: use “Install” or the install icon in the address bar; you get a separate program with a desktop icon, and right-clicking its taskbar icon shows the shortcuts.</p>
+    <p class="gd-tip">🔑 Only the GM needs AI keys. Never share the file with your keys publicly.</p>`)],
 
-  ['rev', '🔄', L('Реверс', 'Реверс'), L(`
+  ['rev', '🔄', L('Реверс', 'Реверс', 'Reverse'), L(`
     <p><b>Реверс</b> — альтернативні правила нашої кампанії. Вмикаються кнопкою ⚔️ над картою (оформлення стає фіолетовим).</p>
     <ul><li>Немає класів і рівнів: герой росте <b>тренуваннями й боями</b>.</li>
     <li>Характеристики: <b>Статура, Спритність, Інтелект, Мудрість</b> (Харизми немає).</li>
@@ -175,9 +237,27 @@ const CH = () => [
     <li>В книге: <b>🔎 поиск</b>, <b>⧉ копия</b> строки, <b>− / ＋</b> количество предмета, <b>🧹 убрать</b> прошедшие состояния.</li>
     <li>Зелья могут <b>давать состояние</b> (эликсир спешки) или <b>снимать</b> его (противоядие, бинты).</li>
     <li>Новые наборы: паладин, монах, бард, жрец света, теневик, друид, берсерк и зверь (для монстров); магия света ☀️, тени 🌑, природы 🌿 и звука 🎶; 14 новых состояний и 23 предмета.</li>
-    <li><b>🌦️ Погода и время суток меняют цену стихий</b> (мана): в дождь 💧 дешевле, 🔥 дороже; в бурю дешевле 🌪️; днём дешевле ☀️, ночью — 🌑. Стрелка ↓ / ↑ у цены показывает, что действует сейчас.</li></ul>`)],
+    <li><b>🌦️ Погода и время суток меняют цену стихий</b> (мана): в дождь 💧 дешевле, 🔥 дороже; в бурю дешевле 🌪️; днём дешевле ☀️, ночью — 🌑. Стрелка ↓ / ↑ у цены показывает, что действует сейчас.</li></ul>`, `
+    <p><b>Reverse</b> is the alternative rule set of our campaign. Turn it on with the ⚔️ button above the map (the interface turns purple).</p>
+    <ul><li>No classes or levels: a hero grows through <b>training and battles</b>.</li>
+    <li>Stats: <b>Body, Dexterity, Intelligence, Wisdom</b> (there is no Charisma).</li>
+    <li>Instead of actions and reactions there are <b>AP</b> (12 + 2×DEX + INT) and <b>RP</b>; instead of spell slots, <b>mana</b> (120 + 10×INT), which is restored every round.</li>
+    <li>Magic is one of four elements (💧 Water, 🪨 Earth, 🌪️ Air, 🔥 Fire), rarely two, or a type of your own agreed with the DM.</li>
+    <li>The Reverse builder is a <b>questionnaire</b>: who the hero is, their magic, past, motivation, fighting and fears. Without all the answers the hero can't be placed on the map. The GM can add campaign questions of their own on a separate tab.</li>
+    <li>Moves the hero is still <b>training hard</b> have a requirement (“10 hours of training”) — progress grows during the game, and the move unlocks.</li>
+    <li>In the game every hero has a <b>book</b>: moves, conditions, items, weight, food spoilage.</li>
+    <li><b>📚 Templates</b>: in the form for a new move or item, pick a ready-made one (strike, parry, fireball, healing potion, shield…) — the fields fill themselves in, and you can change them afterwards.</li>
+    <li><b>🎲 Move roll</b>: enter a formula like <code>1d20+BOD</code> or <code>2d6+DEX</code> — the abbreviations become modifiers, and the dice roll on ▶ or with the 🎲 button.</li>
+    <li><b>⚡ Quick moves</b>: combat moves appear as buttons right in the combat panel and on the token's card — one click spends AP/RP and mana and rolls the dice. A faded button means you don't have enough points.</li>
+    <li><b>🧰 Ready-made sets</b>: in the book, add a set of moves in one click — warrior, archer, brigand, mage of water, earth, air or fire, healer. The templates include elemental spells too, and the conditions include burning, freezing, blindness, rage and others.</li>
+    <li><b>📤 / 📥 Book to file</b> (“🧍 Stats” tab): save your hero's book or load a ready one — handy for sharing builds.</li>
+    <li><b>⌨️ Keys 1–9</b> use the selected hero's quick moves (the number is shown on the button). Made a mistake? <b>↶ Undo</b> in the combat panel gives back AP, RP and mana.</li>
+    <li>In the book: <b>🔎 search</b>, <b>⧉ copy</b> a row, <b>− / ＋</b> item quantity, <b>🧹 clear</b> expired conditions.</li>
+    <li>Potions can <b>apply a condition</b> (elixir of haste) or <b>remove</b> one (antidote, bandages).</li>
+    <li>New sets: paladin, monk, bard, priest of light, shadow wielder, druid, berserker and beast (for monsters); magic of light ☀️, shadow 🌑, nature 🌿 and sound 🎶; 14 new conditions and 23 items.</li>
+    <li><b>🌦️ Weather and time of day change the cost of elements</b> (mana): in rain 💧 is cheaper and 🔥 costs more; in a storm 🌪️ is cheaper; by day ☀️ is cheaper, by night — 🌑. An ↓ / ↑ arrow by the price shows what is in effect right now.</li></ul>`)],
 
-  ['dnd', '🎲', L('Що таке D&D', 'Что такое D&D'), L(`
+  ['dnd', '🎲', L('Що таке D&D', 'Что такое D&D', 'What is D&D'), L(`
     <p><b>Dungeons & Dragons</b> — настільна рольова гра. Ви разом розповідаєте історію: <b>майстер (ДМ)</b> описує світ і грає за всіх інших персонажів і монстрів, а кожен <b>гравець</b> — за одного героя.</p>
     <p>Гра — це розмова: майстер описує, що ви бачите, гравці кажуть, що роблять їхні герої. Коли результат не очевидний, кидають <b>кубики</b>.</p>
     <h5>Кубики</h5>
@@ -191,9 +271,16 @@ const CH = () => [
     <p>к4, к6, к8, к10, к12 и главный — <b>к20</b>. «2к6+3» значит: брось два шестигранника и прибавь 3.</p>
     <h5>Главное правило</h5>
     <p>Брось к20, прибавь модификатор. Если вышло не меньше <b>Сложности (СЛ)</b> — успех. Легко — 10, средне — 15, трудно — 20.</p>
-    <p><b>Преимущество</b>: бросаешь к20 дважды и берёшь больше. <b>Помеха</b> — меньше.</p>`)],
+    <p><b>Преимущество</b>: бросаешь к20 дважды и берёшь больше. <b>Помеха</b> — меньше.</p>`, `
+    <p><b>Dungeons & Dragons</b> is a tabletop role-playing game. You tell a story together: the <b>GM (DM)</b> describes the world and plays all the other characters and monsters, and each <b>player</b> plays one hero.</p>
+    <p>The game is a conversation: the GM describes what you see, and the players say what their heroes do. When the outcome isn't obvious, you roll <b>dice</b>.</p>
+    <h5>Dice</h5>
+    <p>d4, d6, d8, d10, d12 and the main one — the <b>d20</b>. “2d6+3” means: roll two six-sided dice and add 3.</p>
+    <h5>The main rule</h5>
+    <p>Roll a d20 and add your modifier. If you get at least the <b>Difficulty Class (DC)</b>, you succeed. Easy is 10, medium 15, hard 20.</p>
+    <p><b>Advantage</b>: roll the d20 twice and take the higher. <b>Disadvantage</b> — take the lower.</p>`)],
 
-  ['hero', '💪', L('Герой у D&D', 'Герой в D&D'), L(`
+  ['hero', '💪', L('Герой у D&D', 'Герой в D&D', 'Heroes in D&D'), L(`
     <h5>Шість характеристик</h5>
     <ul><li><b>Сила</b> — бити, тягти, лізти. <b>Спритність</b> — влучність, ухилення, скритність.</li>
     <li><b>Статура</b> — здоров'я й витривалість. <b>Інтелект</b> — знання, логіка.</li>
@@ -213,9 +300,19 @@ const CH = () => [
     <ul><li><b>Класс</b> — кем герой является в бою (воин, волшебник, плут…). <b>Раса</b> и <b>предыстория</b> — откуда он.</li>
     <li><b>Бонус мастерства</b> (+2 на 1 уровне) прибавляется ко всему, чем герой владеет.</li>
     <li><b>Навыки</b> — как Атлетика или Скрытность; <b>спасброски</b> — сопротивление яду, магии, падению.</li>
-    <li><b>КД</b> (класс доспеха) — во сколько нужно попасть. <b>Хиты</b> — здоровье.</li></ul>`)],
+    <li><b>КД</b> (класс доспеха) — во сколько нужно попасть. <b>Хиты</b> — здоровье.</li></ul>`, `
+    <h5>The six abilities</h5>
+    <ul><li><b>Strength</b> — hitting, hauling, climbing. <b>Dexterity</b> — accuracy, dodging, stealth.</li>
+    <li><b>Constitution</b> — health and stamina. <b>Intelligence</b> — knowledge, logic.</li>
+    <li><b>Wisdom</b> — awareness, intuition. <b>Charisma</b> — persuasion, force of personality.</li></ul>
+    <p>Modifier = (score − 10) / 2, rounded down. 10 → +0, 14 → +2, 8 → −1.</p>
+    <h5>What else is on the sheet</h5>
+    <ul><li><b>Class</b> — what your hero is in a fight (fighter, wizard, rogue…). <b>Species</b> and <b>background</b> — where they come from.</li>
+    <li><b>Proficiency bonus</b> (+2 at level 1) is added to everything your hero is proficient in.</li>
+    <li><b>Skills</b> are things like Athletics or Stealth; <b>saving throws</b> are how you resist poison, magic or a fall.</li>
+    <li><b>AC</b> (Armor Class) — the number needed to hit you. <b>Hit points</b> — your health.</li></ul>`)],
 
-  ['combat', '🗡', L('Бій у D&D', 'Бой в D&D'), L(`
+  ['combat', '🗡', L('Бій у D&D', 'Бой в D&D', 'Combat in D&D'), L(`
     <ol><li>Усі кидають <b>ініціативу</b> (к20 + Спритність) — так складається черга ходів.</li>
     <li>У свій хід герой має: <b>рух</b> (зазвичай 30 футів = 6 клітинок), одну <b>дію</b> (атака, заклинання, ривок, допомога…) і, якщо є, <b>бонусну дію</b>. Ще одна <b>реакція</b> — у чужий хід.</li>
     <li><b>Атака</b>: к20 + бонус атаки проти КЗ цілі. Влучив — кидаєш шкоду. Натуральна 20 — <b>критичне влучання</b> (кубики шкоди подвоюються), натуральна 1 — промах.</li>
@@ -231,9 +328,17 @@ const CH = () => [
     <h5>Отдых</h5>
     <p><b>Короткий</b> (1 час) — можно потратить кости хитов на лечение. <b>Долгий</b> (8 часов) — возвращает все хиты и ячейки заклинаний.</p>
     <h5>Заклинания</h5>
-    <p>Заговоры — без ограничений. Более сильные заклинания тратят <b>ячейки</b>. Некоторые требуют <b>концентрации</b>: два одновременно не удержишь, а при получении урона нужно пройти спасбросок Телосложения.</p>`)],
+    <p>Заговоры — без ограничений. Более сильные заклинания тратят <b>ячейки</b>. Некоторые требуют <b>концентрации</b>: два одновременно не удержишь, а при получении урона нужно пройти спасбросок Телосложения.</p>`, `
+    <ol><li>Everyone rolls <b>initiative</b> (d20 + Dexterity) — this sets the turn order.</li>
+    <li>On its turn a hero has: <b>movement</b> (usually 30 feet = 6 squares), one <b>action</b> (Attack, a spell, Dash, Help…) and, if available, a <b>bonus action</b>. There is also one <b>reaction</b>, used on someone else's turn.</li>
+    <li><b>Attack</b>: d20 + attack bonus against the target's AC. If you hit, roll damage. A natural 20 is a <b>Critical Hit</b> (damage dice are doubled), a natural 1 is a miss.</li>
+    <li>At 0 hit points a hero falls and makes <b>death saving throws</b>: 10+ is a success. Three successes — stable, three failures — dead.</li></ol>
+    <h5>Rest</h5>
+    <p>A <b>Short Rest</b> (1 hour) lets you spend Hit Dice to heal. A <b>Long Rest</b> (8 hours) restores all hit points and spell slots.</p>
+    <h5>Spells</h5>
+    <p>Cantrips are unlimited. Stronger spells use up <b>spell slots</b>. Some require <b>Concentration</b>: you can't hold two at once, and when you take damage you must make a Constitution saving throw.</p>`)],
 
-  ['tips', '⭐', L('Поради новачкам', 'Советы новичкам'), L(`
+  ['tips', '⭐', L('Поради новачкам', 'Советы новичкам', 'Tips for beginners'), L(`
     <ul><li>Не бійся питати майстра: «Що я бачу?», «Чи можу я…?» — це нормальна частина гри.</li>
     <li>Описуй дії героя, а не лише кидки: «Перекочуюсь під стіл і стріляю з арбалета» цікавіше, ніж «атакую».</li>
     <li>Бій — не єдиний шлях. Переговори, хитрість і втеча теж працюють.</li>
@@ -247,7 +352,14 @@ const CH = () => [
     <li>Играйте вместе: дай другим игрокам тоже побыть в центре истории.</li>
     <li>Правила — инструмент. Последнее слово за мастером, главное — чтобы всем было интересно.</li>
     <li>Для первой игры выбери простой класс: <b>Воин</b>, <b>Варвар</b> или <b>Плут</b>.</li></ul>
-    <p class="gd-credit">Правила D&D — по SRD 5.2 от Wizards of the Coast (CC BY 4.0).</p>`)],
+    <p class="gd-credit">Правила D&D — по SRD 5.2 от Wizards of the Coast (CC BY 4.0).</p>`, `
+    <ul><li>Don't be afraid to ask the GM: “What do I see?”, “Can I…?” — that's a normal part of the game.</li>
+    <li>Describe what your hero does, not just the rolls: “I roll under the table and fire my crossbow” is more fun than “I attack”.</li>
+    <li>Fighting isn't the only way. Talking, trickery and running away work too.</li>
+    <li>Play together: let other players be the center of the story too.</li>
+    <li>Rules are a tool. The GM has the last word, and what matters most is that everyone has fun.</li>
+    <li>For your first game, pick a simple class: <b>Fighter</b>, <b>Barbarian</b> or <b>Rogue</b>.</li></ul>
+    <p class="gd-credit">D&D rules are based on SRD 5.2 by Wizards of the Coast (CC BY 4.0).</p>`)],
 ];
 
 let cur = 'start';
@@ -258,10 +370,10 @@ export function openGuide(id) {
   const w = document.createElement('div');
   w.className = 'gd-wrap';
   w.innerHTML = `<div class="gd-book">
-    <div class="gd-top"><b>📖 ${L('Книга порад', 'Книга советов')}</b><button class="gd-x" title="${L('Закрити', 'Закрыть')}">✖</button></div>
+    <div class="gd-top"><b>📖 ${L('Книга порад', 'Книга советов', 'Book of tips')}</b><button class="gd-x" title="${L('Закрити', 'Закрыть', 'Close')}">✖</button></div>
     <div class="gd-main"><nav class="gd-nav" data-no-tr>${ch.map(([k, ic, t]) => `<button data-ch="${k}">${ic} ${t}</button>`).join('')}</nav>
       <article class="gd-page" data-no-tr></article></div>
-    <div class="gd-foot"><button data-go="-1">◀ ${L('Назад', 'Назад')}</button><span class="gd-pn"></span><button data-go="1">${L('Далі', 'Далее')} ▶</button></div></div>`;
+    <div class="gd-foot"><button data-go="-1">◀ ${L('Назад', 'Назад', 'Back')}</button><span class="gd-pn"></span><button data-go="1">${L('Далі', 'Далее', 'Next')} ▶</button></div></div>`;
   const page = w.querySelector('.gd-page');
   const show = (k) => {
     cur = k;

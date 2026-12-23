@@ -24,6 +24,8 @@ import { CONDITIONS, COND, condSvg, cleanConds } from './conditions.js';
 import { randomName } from './names.js';
 import { sideOf, gap, bestAttack, critFormula, canSee, planMove, botPlan, aiPrompt, parsePlan } from './aiplayer.js';
 import { aiLangWord, tr } from './i18n.js';
+import { Backdrop } from './backdrop.js';
+import { demoMap, demoTokens, startCoach, guestPill, DEMO_VIEW, DEMO_AIM } from './demo.js';
 import { openGuide } from './guide.js';
 import { RULES, COST, revMax, revEnsure, revStartTurn, revRegen, revRest, spellCost, revBadge, rvOf, rvPanelHtml, rvSaveForm, useSkill, skillCost, sanitizeRv, STATE_PRESETS, rid, STATS, revMods, revInitStats, revAC, revTrain, revPassDays, grantTemp, learning, revRollFormula, SKILL_TPL, ITEM_TPL, revQuickHtml, SKILL_KITS, revQuickList, REV_ENV } from './reverse.js';
 import { Net, hashStr } from './net.js';
@@ -47,14 +49,15 @@ const stage = $('#stage');
 // Якщо браузер вимкнув 3D (після збою відеокарти Chrome блокує WebGL для сайту) — пояснюємо, що робити
 function noWebGL(e) {
   console.error(e);
-  const ru = document.documentElement.lang === 'ru';
+  const gl = document.documentElement.lang, ru = gl === 'ru';
   const d = document.createElement('div');
   d.className = 'gl-fail';
-  d.innerHTML = ru
-    ? '<h2>3D-графика недоступна</h2><p>Браузер отключил 3D для этого сайта — обычно после сбоя видеокарты.</p><ol><li>Введите в адресной строке <b>chrome://restart</b> (в Edge — <b>edge://restart</b>) и нажмите Enter — браузер перезапустится полностью, вкладки вернутся. Обычно этого достаточно.</li><li>Не помогло — перезагрузите компьютер.</li><li>Если не помогло — в настройках браузера включите <b>«Использовать аппаратное ускорение»</b> и перезапустите его.</li><li>Обновите драйвер видеокарты.</li></ol><p>Ваши карты, герои и сцена сохранены — ничего не потеряно.</p><button onclick="location.reload()">Попробовать снова</button>'
+  d.innerHTML = gl === 'en' ? '<h2>3D graphics unavailable</h2><p>The browser has turned off 3D for this site, usually after a graphics card crash.</p><ol><li>Type <b>chrome://restart</b> in the address bar (<b>edge://restart</b> in Edge) and press Enter. The browser restarts completely and your tabs come back. This is usually enough.</li><li>If that did not help, restart your computer.</li><li>Still not working? Turn on <b>“Use graphics acceleration when available”</b> in the browser settings and restart it.</li><li>Update your graphics card driver.</li></ol><p>Your maps, heroes and scene are saved. Nothing is lost.</p><button onclick="location.reload()">Try again</button>'
+    : ru ? '<h2>3D-графика недоступна</h2><p>Браузер отключил 3D для этого сайта — обычно после сбоя видеокарты.</p><ol><li>Введите в адресной строке <b>chrome://restart</b> (в Edge — <b>edge://restart</b>) и нажмите Enter — браузер перезапустится полностью, вкладки вернутся. Обычно этого достаточно.</li><li>Не помогло — перезагрузите компьютер.</li><li>Если не помогло — в настройках браузера включите <b>«Использовать аппаратное ускорение»</b> и перезапустите его.</li><li>Обновите драйвер видеокарты.</li></ol><p>Ваши карты, герои и сцена сохранены — ничего не потеряно.</p><button onclick="location.reload()">Попробовать снова</button>'
     : '<h2>3D-графіка недоступна</h2><p>Браузер вимкнув 3D для цього сайту — зазвичай після збою відеокарти.</p><ol><li>Введіть в адресному рядку <b>chrome://restart</b> (в Edge — <b>edge://restart</b>) і натисніть Enter — браузер перезапуститься повністю, вкладки повернуться. Зазвичай цього досить.</li><li>Не допомогло — перезавантажте комп’ютер.</li><li>Якщо не допомогло — у налаштуваннях браузера ввімкніть <b>«Використовувати апаратне прискорення»</b> і перезапустіть його.</li><li>Оновіть драйвер відеокарти.</li></ol><p>Ваші карти, герої й сцена збережені — нічого не втрачено.</p><button onclick="location.reload()">Спробувати знову</button>';
   d.dataset.noTr = '';
   document.getElementById('stage')?.append(d);
+  window.kzWelcome?.close(); // пояснення має бути видно, а не вітрину
   throw e;
 }
 let renderer;
@@ -101,6 +104,8 @@ function resize() {
   const w = stage.clientWidth, h = stage.clientHeight;
   renderer.setSize(w, h, false);
   camera.aspect = w / Math.max(1, h);
+  // Під вітриною текст ліворуч (на телефоні — знизу), тож сцену зсуваємо у вільне місце
+  if (window.kzWelcome?.active) { const wide = w > 760; camera.setViewOffset(w, h, wide ? -w * 0.2 : 0, wide ? 0 : h * 0.2, w, h); } else camera.clearViewOffset();
   camera.updateProjectionMatrix();
 }
 new ResizeObserver(resize).observe(stage);
@@ -115,6 +120,7 @@ const boardH = (x, z) => board.heightAt(x, z) + (board.yOff || 0);
 board.sun = sun;
 // 🌦️ Погода й час доби (state.weather) — діє на світло, опади, туман
 const weather = new Weather({ scene, hemi, sun, board, camera, target: () => controls.target, mobile: matchMedia('(max-width: 760px)').matches });
+const backdrop = new Backdrop(scene); // стіл під картою й тло
 let map = null;
 
 /* ---------- Плавні рухи камери ---------- */
@@ -181,7 +187,11 @@ function defaultState() {
     musicMood: 'auto',
   };
 }
-let state = (await store.load()) || defaultState();
+const savedScene = await store.load();
+const bootDemo = !!window.kzWelcome?.active || document.documentElement.classList.contains('kz-demo');
+let guest = bootDemo; // пробна сцена ще не збережена: свій стіл людини (якщо є) лишається як був
+let coach = null;
+let state = bootDemo ? { ...defaultState(), map: demoMap() } : savedScene || defaultState();
 state = { ...defaultState(), ...state };
 let selectedId = null;
 
@@ -228,6 +238,7 @@ addEventListener('pagehide', () => { if (saveTimer) flushSave(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && saveTimer) flushSave(); });
 function save() {
   if (net.role === 'client') return; // гравець бачить сцену майстра, у себе її не зберігає
+  if (guest) { if (net.role === 'host') scheduleBroadcast(); return; }
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flushSave, 300);
   if (net.role === 'host') scheduleBroadcast();
@@ -326,6 +337,7 @@ async function buildMap(resetCamera) {
   }
   roofSig = '';
   weather.fit(map.width, map.height);
+  { const b = board.overlay && bgBoard?.map ? bgBoard : board; backdrop.fit(b.map.width, b.map.height, b.slabBottom ?? -0.53); }
   board.group.updateMatrixWorld(true);
   if (typeof ghostIllusionProps === 'function') ghostIllusionProps();
   syncLevelTokens();
@@ -1108,6 +1120,7 @@ window.addEventListener('pointerup', (e) => {
       const t = getToken(drag.id);
       if (t && net.role !== 'client') { checkKeys(t); checkStairs(t); checkFields(t); checkRoof(t); }
       save();
+      coach?.on('move', t);
     }
     drag = null;
     renderer.domElement.style.cursor = '';
@@ -1702,7 +1715,8 @@ const bestIcon = (m) => (BEST_ICON.find(([re]) => re.test(m.en)) || [])[1] || BE
 async function loadBestiary() {
   if (BEST) return BEST;
   BEST = await import('./bestiary.js');
-  $('#best-type').innerHTML = '<option value="">Усі типи</option>' + Object.entries(BEST.TYPES).sort((a, b) => a[1].localeCompare(b[1])).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+  if (document.documentElement.lang === 'en') for (const m of BEST.MONSTERS) m.n = m.en || m.n; // офіційні назви SRD
+  $('#best-type').innerHTML = '<option value="">Усі типи</option>' + Object.entries(BEST.TYPES).sort((a, b) => tr(a[1]).localeCompare(tr(b[1]))).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
   $('#best-credit').textContent = `${BEST.BESTIARY_CREDIT} ${FIG_CREDIT}`;
   return BEST;
 }
@@ -1746,7 +1760,7 @@ async function renderBestiary() {
   const q = $('#best-search').value.trim().toLowerCase(), ty = $('#best-type').value, cr = $('#best-cr').value;
   const [lo, hi] = cr ? cr.split('-').map(Number) : [0, 99];
   const list = BEST.MONSTERS.filter((m) => (!ty || m.t === ty) && m.cr >= lo && m.cr <= hi && (!q || m.n.toLowerCase().includes(q) || m.en.toLowerCase().includes(q) || tr(m.n).toLowerCase().includes(q)));
-  list.sort((a, b) => a.cr - b.cr || a.n.localeCompare(b.n));
+  list.sort((a, b) => a.cr - b.cr || tr(a.n).localeCompare(tr(b.n)));
   const MAX = 80;
   $('#best-count').textContent = `(${list.length})`;
   $('#best-list').innerHTML = list.slice(0, MAX).map((m) => `
@@ -2013,7 +2027,7 @@ async function aiTurn(t, auto) {
     const others = state.tokens.filter((o) => o.id !== t.id && (o.level ?? 0) === (t.level ?? 0) && o.hp > 0);
     const foes = others.filter((o) => sideOf(o) !== sideOf(t));
     let plan = null;
-    if (hasFreeAI()) {
+    if (!coach && hasFreeAI()) {
       toast(`🤖 ${t.name} обмірковує хід…`);
       const { system, user } = aiPrompt(world, t, s, P, others, { round: state.init.round || 1, lang: aiLangWord(), rev: isRev() ? { od: t.od, mana: t.mana, skills: (t.rv?.skills || []).filter((x) => x.cat !== 'ps' && (!x.prog || x.learned)).map((x) => { const c = skillCost(x); return `${c.name} (${c.pts} ${c.type === 'or' ? 'ОР' : 'ОД'}${c.mana ? `, ${c.mana} мани` : ''}${c.desc ? `: ${c.desc.slice(0, 80)}` : ''})`; }).slice(0, 12) } : null });
       const text = await Promise.race([askFreeText(system, user).catch(() => null), sleep(25000).then(() => null)]);
@@ -2023,6 +2037,7 @@ async function aiTurn(t, auto) {
     if (!plan || needsTarget(plan)) plan = { ...botPlan(world, t, s, P, foes), say: plan?.say || '' };
     if (!foes.length) {
       goOn = false; // ворогів не лишилось — не крутимо ходи далі
+      coach?.on('over');
       log(`🏁 ${esc(t.name)}: ворогів більше немає. Заверши бій ✖ у вкладці «Бій»`, 'info');
       return;
     }
@@ -2758,13 +2773,14 @@ function nextTurn() {
   }
   renderInit();
   if (t) { condsStartTurn(t); fieldsStartTurn(t); }
-  if (t) { selectToken(t.id); focusToken(t.id); toast(`Хід: ${t.name}`); }
+  if (t) { selectToken(t.id); if (!coach) focusToken(t.id); toast(`Хід: ${t.name}`); }
   if (t && dying(t) && !t.ds?.dead && !t.ds?.stable) {
     t.ds ||= { s: 0, f: 0 };
     if (t.ai) deathSave(t); // ШІ-герой кидає сам
     else { log(`💀 Хід ${esc(t.name)}: кидок від смерті — кнопка 🎲 у списку фігурок`, 'info'); renderTokenList(); }
   }
   save();
+  coach?.on('turn', t);
   maybeAiTurn();
 }
 $('#init-clear').addEventListener('click', () => {
@@ -3800,8 +3816,8 @@ function fillPropModels() {
   let items;
   if (q) {
     items = [
-      ...Object.entries(BASIC_PROPS).filter(([, l]) => l.toLowerCase().includes(q)).map(([k, l]) => [`t:${k}`, `✨ ${l}`]),
-      ...Object.entries(all).filter(([, c]) => c.label.toLowerCase().includes(q)).map(([id, c]) => [`m:${id}`, c.label]),
+      ...Object.entries(BASIC_PROPS).filter(([, l]) => l.toLowerCase().includes(q) || tr(l).toLowerCase().includes(q)).map(([k, l]) => [`t:${k}`, `✨ ${l}`]),
+      ...Object.entries(all).filter(([, c]) => c.label.toLowerCase().includes(q) || tr(c.label).toLowerCase().includes(q)).map(([id, c]) => [`m:${id}`, c.label]),
     ];
   } else if (cat === 'basic') items = Object.entries(BASIC_PROPS).map(([k, l]) => [`t:${k}`, l]);
   else items = Object.entries(all).filter(([, c]) => c.cat === cat).map(([id, c]) => [`m:${id}`, c.label]);
@@ -4562,12 +4578,81 @@ $('#scene-restore').addEventListener('click', async () => {
   await loadScene({ ...defaultState(), ...s });
   toast(`Повернуто сцену від ${when}`);
 });
+$('#scene-demo').addEventListener('click', () => { location.href = `${location.pathname}?demo`; });
 $('#scene-new').addEventListener('click', async () => {
   if (!confirm('Почати нову сцену? Поточна карта й персонажі зникнуть (якщо не зробиш експорт).')) return;
   await loadScene(defaultState());
 });
 
+/* ================= Пробна сцена для новачка (js/demo.js) ================= */
+let demoPill = null;
+function setupDemo() {
+  const foes = [];
+  for (const d of demoTokens()) {
+    const { x, y, ...src } = d;
+    const t = { ...src, id: uid(), desc: '', img: null, level: viewLevel, x: 0, y: 0 };
+    Object.assign(t, findFreeCell(occ(t), { x, y }));
+    t.initRoll = 20 - foes.length;
+    foes.push(t);
+    state.tokens.push(t);
+    upsertTokenView(t);
+  }
+  state.init = { order: state.tokens.map((t) => t.id), turn: 0, round: 1 };
+  renderInit();
+  demoCamera(1);
+  controls.autoRotate = bootDemo && !!window.kzWelcome?.active && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  controls.autoRotateSpeed = 0.35;
+}
+function demoCamera(ms) {
+  const v = DEMO_VIEW, deg = THREE.MathUtils.degToRad, x = v.x - map.width / 2, z = v.y - map.height / 2;
+  animateCamera(new THREE.Vector3(x, boardH(x, z), z), deg(v.phi), deg(v.theta), v.radius * (camera.aspect < 1 ? 1.35 : 1), ms);
+}
+// Шкода від заклинання, поки йдуть підказки: рятівні кидки й хіти рахуємо самі, щоб новачок не шукав кнопок у журналі
+function coachDamage(targets, amount, f, dc) {
+  const hits = targets.map((o) => {
+    const ok = f.save && rollFormula(`1d20${fmtMod(o.initBonus)}`).total >= dc;
+    return [o, ok ? (f.half ? Math.floor(amount / 2) : 0) : amount];
+  });
+  setTimeout(() => { for (const [o, d] of hits) if (d) changeHp(o, -d); renderTokenList(); save(); }, 900);
+}
+async function startDemo(kind) {
+  controls.autoRotate = false;
+  resize();
+  if (kind !== 'demo') {
+    if (savedScene) await backToOwnScene(); else await loadScene(defaultState());
+    showTab({ hero: 'heroes', code: 'scene' }[kind] || 'map');
+    if (isPhone()) setSideMin(false);
+    if (kind === 'hero') $('#hero-new').click();
+    if (kind === 'code') $('#net-code').focus();
+    return;
+  }
+  demoCamera(900);
+  if (savedScene) demoPill = guestPill(stage, () => backToOwnScene());
+  else { guest = false; save(); }
+  selectToken(null);
+  const at = (x, y) => ({ x: x - map.width / 2, z: y - map.height / 2 });
+  coach = startCoach(stage, {
+    aim: DEMO_AIM,
+    mark: (x, y) => showMark({ t: 'ping', ...at(x, y), lv: viewLevel, c: 0xffd23f }),
+    cast() { const t = getToken(state.init.order[0]); if (t) startCasting(t, SPELL.fireball, 3); },
+    view: () => demoCamera(700),
+    endTurn() { state.init.turn = 1; nextTurn(); },
+    done() { coach = null; document.documentElement.classList.remove('kz-demo'); showTab('fight'); if (isPhone()) setSideMin(true); },
+    async open(tab) {
+      if (tab !== 'fight' && savedScene && guest) await backToOwnScene();
+      showTab(tab);
+      if (isPhone() && tab !== 'fight') setSideMin(false);
+    },
+  });
+}
+function leaveDemo() {
+  guest = false;
+  demoPill?.remove(); demoPill = null;
+  coach?.stop();
+}
+
 async function loadScene(s) {
+  leaveDemo();
   [...views.keys()].forEach(removeTokenView);
   state = s;
   ensureLevels(state);
@@ -4703,6 +4788,7 @@ renderer.setAnimationLoop(() => {
   const wx = weatherOf(state);
   weather.set(wx);
   weather.update(dt);
+  if (weather.base) backdrop.update(performance.now() / 1000, camera, weather.base, weather.tint, weather.elev, weather.mult);
   puddles.setWeather(wx);
   smoke.update(dt, wx, renderer.domElement.height);
   Object.assign(REV_ENV, wx);
@@ -4975,7 +5061,7 @@ function renderSpellPanel() {
   if (!t) { spellPanel.classList.add('hidden'); return; }
   const host = net.role !== 'client';
   const q = spellQuery.toLowerCase();
-  const pool = (spellShowAll ? SPELLS : (t.spells || []).map((sid) => SPELL[sid]).filter(Boolean)).filter((x) => !q || x.name.toLowerCase().includes(q));
+  const pool = (spellShowAll ? SPELLS : (t.spells || []).map((sid) => SPELL[sid]).filter(Boolean)).filter((x) => !q || x.name.toLowerCase().includes(q) || tr(x.name).toLowerCase().includes(q));
   const byLv = {};
   for (const x of pool) (byLv[x.level] ||= []).push(x);
   const slots = slotState(t);
@@ -5135,6 +5221,7 @@ function startCasting(t, spell, slot, pact = false) {
   $('#hint').textContent = `✨ ${spell.name}: ${['ray', 'touch', 'target'].includes(f.shape) ? 'клікни по цілі' : 'наведи й клікни'} · Esc — скасувати`;
 }
 function cancelCasting() {
+  if (casting) setTimeout(() => coach?.on('cancel'));
   casting = null;
   spellFx.hidePreview();
   renderer.domElement.style.cursor = '';
@@ -5290,8 +5377,9 @@ function performCast(req, fromName) {
   const who = targets.length ? ` · цілі: ${targets.map((o) => esc(o.name)).join(', ')}` : area ? ' · нікого не зачепило' : '';
   log(`✨ ${esc(t.name)}: <b>${esc(sp.name)}</b>${sp.level ? ` (${slot} рів.)` : ''}${slotNote}${parts.length ? ` → ${parts.join(' · ')}${f.dmg && typeName ? ` ${typeName}` : ''}` : ''}${saveTxt}${who}`, '');
 
-  // Кнопки для майстра: застосувати шкоду / лікування
-  if ((f.dmg || f.heal) && targets.length) {
+  // Кнопки для майстра: застосувати шкоду / лікування (з підказками для новачка — застосовуємо самі)
+  if (coach && f.dmg && targets.length) coachDamage(targets, amount, f, ss.dc);
+  else if ((f.dmg || f.heal) && targets.length) {
     const key = uid();
     applyPending.set(key, { ids: targets.map((o) => o.id), amount, heal, half: !!f.half });
     const li = document.createElement('li');
@@ -5320,6 +5408,7 @@ function performCast(req, fromName) {
   renderSpellPanel();
   renderTokenList();
   save();
+  coach?.on('cast');
 }
 
 // Зміна хітів зі столу: шкода (з урахуванням тимчасових хітів і падіння) чи лікування — з рядком у журналі.
@@ -5914,7 +6003,7 @@ function captureThumb() {
   return c.toDataURL('image/webp', 0.8);
 }
 const mapInfo = () => `${state.map.width}×${state.map.height} · фігурок: ${state.tokens.length}`;
-const fmtDate = (ts) => new Date(ts).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const fmtDate = (ts) => new Date(ts).toLocaleString({ en: 'en-GB', ru: 'ru-RU' }[document.documentElement.lang] || 'uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
 async function renderMaps() {
   let list = [];
@@ -6640,6 +6729,17 @@ $('#tabs').addEventListener('click', (e) => {
   }
   showTab(b.dataset.tab);
 });
+// Шторку можна потягти: угору за вкладки — відкрити, вниз — сховати
+{
+  let y0 = null;
+  const bar = $('#tabs');
+  bar.addEventListener('touchstart', (e) => { y0 = isPhone() ? e.touches[0].clientY : null; }, { passive: true });
+  bar.addEventListener('touchmove', (e) => {
+    if (y0 == null) return;
+    const dy = e.touches[0].clientY - y0;
+    if (Math.abs(dy) > 28) { setSideMin(dy > 0); y0 = null; }
+  }, { passive: true });
+}
 let startTab = 'map';
 try { startTab = localStorage.getItem(TAB_KEY) || 'map'; } catch { /* нема сховища */ }
 // Швидкі пункти з іконки застосунку: ?tab=fight&dice=1, ?tab=heroes&new=1
@@ -6763,7 +6863,8 @@ onKitLoaded(() => { if (board.props3d && state.map.theme !== 'image') buildMap(f
 await buildMap(true);
 state.tokens.forEach(upsertTokenView);
 renderInit();
-if (!state.tokens.length) log('Ласкаво просимо! Згенеруй локацію зліва й додай персонажів 🎲', 'info');
+if (bootDemo) setupDemo();
+else if (!state.tokens.length) log('Ласкаво просимо! Згенеруй локацію зліва й додай персонажів 🎲', 'info');
 
 /* ================= 🧭 Режим подорожі ================= */
 var travel = null;
@@ -6837,7 +6938,7 @@ document.addEventListener('keydown', (e) => {
 
 // Вхід за посиланням від майстра: ...?room=KZ-XXXX
 const roomParam = new URLSearchParams(location.search).get('room');
-if (!roomParam && savedHost()) hostRoom(true);
+if (!roomParam && !bootDemo && savedHost()) hostRoom(true);
 if (roomParam) {
   showTab('scene');
   $('#net-code').value = roomParam;
@@ -7015,3 +7116,8 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'd' || k === 'в') setMarkTool('draw');
   else if (k === 'escape' && markTool) setMarkTool(markTool);
 });
+
+// Стіл готовий: вітрина може його відкрити (або одразу, якщо прийшли за ?demo)
+if (window.kzWelcome?.active) window.kzWelcome.ready(startDemo, !!savedScene);
+else if (bootDemo) startDemo('demo');
+if (/[?&](demo|welcome)\b/.test(location.search)) history.replaceState(null, '', location.pathname);

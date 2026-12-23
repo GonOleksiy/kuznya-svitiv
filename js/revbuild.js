@@ -3,7 +3,7 @@
 // стартові прийоми й уміння (з прогресом тренувань) і окремий блок питань кампанії.
 import { revMax, STATS, STAT_SHORT, CATS, smod } from './reverse.js';
 import { printSheetEl } from './charbuild.js';
-import { tr } from './i18n.js';
+import { tr, lang } from './i18n.js';
 import { SPECIES } from './srd.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -87,7 +87,7 @@ export const magicText = (s) => {
   if (m.own && m.ownName) els.push(`🌀 ${m.ownName}${m.approved ? ' (погоджено з ДМ)' : ' (не погоджено з ДМ)'}`);
   return els.join(' + ');
 };
-export const revSummaryLine = (s) => [s.race, s.age && `${s.age} р.`, magicText(s)].filter(Boolean).join(' · ') || 'Реверс';
+export const revSummaryLine = (s) => [s.race, s.age && (lang === 'en' ? `age ${s.age}` : `${s.age} р.`), magicText(s)].filter(Boolean).join(' · ') || 'Реверс';
 
 /* ---------------- Аркуш (праворуч, для інших гравців і PDF) ---------------- */
 export function revSheetHtml(s, warn = true) {

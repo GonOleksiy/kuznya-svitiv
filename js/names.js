@@ -1,4 +1,6 @@
 // 🎲 Генератор імен для фігурок: склади під вигляд персонажа (люди, ельфи, гноми, орки, нечисть, звірі, японський стиль)
+import { lang, tr, latin } from './i18n.js';
+
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
 const SETS = {
@@ -45,6 +47,11 @@ const SETS = {
     epithet: ['з гірського храму', 'Мандрівний клинок', 'Тихий Журавель', 'Вітер з півночі', 'Учень Лисиці'],
   },
 };
+// Звірині імена англійською складаються зі своїх слів
+const BEAST_EN = [
+  ['Grey', 'Sharp', 'Black', 'Moss', 'Crook', 'Shadow', 'Fang', 'Brown'],
+  ['tail', 'tooth', 'paw', 'ear', 'fur', 'claw', 'mane', 'back'],
+];
 const STYLE_OF = {
   elf: 'elf', wisp: 'elf', bard: 'elf',
   goblin: 'orc', ogre: 'orc', troll: 'orc',
@@ -58,5 +65,9 @@ export function randomName(iconId = '', withEpithet = Math.random() < 0.35) {
   const s = SETS[style];
   let n = pick(s.first) + pick(s.mid) + pick(s.end);
   n = n.charAt(0).toUpperCase() + n.slice(1).toLowerCase().replace(/(.)\1\1+/g, '$1$1').replace(/([аеиоуяюієї])\1/g, '$1');
+  if (lang === 'en') {
+    n = style === 'beast' ? pick(BEAST_EN[0]) + pick(BEAST_EN[1]) : latin(n);
+    return withEpithet ? `${n}${style === 'beast' ? ',' : ''} ${tr(pick(s.epithet))}` : n;
+  }
   return withEpithet ? `${n} ${pick(s.epithet)}` : n;
 }

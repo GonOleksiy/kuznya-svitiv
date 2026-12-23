@@ -152,6 +152,7 @@ export class Weather {
     }
     if (this.flash > 0) { flash = this.flash > 0.6 || (this.flash > 0.3 && this.flash < 0.4) ? 1 : 0; this.flash = Math.max(0, this.flash - dt * 2.2); }
     const mult = day * (1 - gloom) + flash * 1.4;
+    this.mult = mult; this.elev = e; // для тла (backdrop.js)
     this.hemi.intensity = L.hemi * mult;
     this.hemi.color.setHex(L.sky).multiply(this.tint);
     this.sun.intensity = L.sunInt * Math.max(0, e > 0 ? Math.min(1, e * 2.2) : 0.18) * (1 - gloom * 1.2 < 0.15 ? 0.15 : 1 - gloom * 1.2) + flash * 2;

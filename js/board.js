@@ -139,6 +139,7 @@ export class Board {
     // Основа-"стіл" під картою, щоб збоку карта мала товщину
     const slab = new THREE.Mesh(new THREE.BoxGeometry(w + 0.6, 0.5, h + 0.6), new THREE.MeshLambertMaterial({ color: 0x3a2a1e }));
     const floorMin = this.hasElev ? Math.min(0, ...this.corner) : 0;
+    this.slabBottom = floorMin - 0.53;
     slab.position.y = floorMin - 0.28; // трохи нижче підлоги, щоб на відстані не "мерехтіла" смуга (z-fighting)
     if (!this.overlay) this.group.add(slab);
     // ⛰️ Боки рельєфу по краю карти — щоб пагорби не «висіли» над столом

@@ -16,13 +16,16 @@
 //   states — тимчасові стани на N раундів: щоходу змінюють ОД/ОР, хіти й ману; можуть дати тимчасові хіти.
 //   items  — предмети з класом, вагою й кількістю; їжа псується з днями; активні дають бонуси.
 
+import { lang } from './i18n.js';
+
 export const RULES = { srd: 'Класика 5e', reverse: 'Реверс: ОД · ОР · мана' };
 export const COST = { action: 8, bonus: 4, reaction: 1 };
 export const MANA = { base: 5, perLevel: 10 };
 export const CATS = { mv: 'Прийоми', sp: 'Заклинання', ab: 'Уміння', ps: 'Пасивні' };
 // У «Реверсі» Харизми немає (за правилами автора)
-export const STATS = { body: 'Статура', dex: 'Спритність', int: 'Інтелект', wis: 'Мудрість' };
-export const STAT_SHORT = { body: 'СТА', dex: 'СПР', int: 'ІНТ', wis: 'МДР' };
+// Англійською Статура «Реверсу» (сила + витривалість) — Body, щоб не плутати з Constitution класики
+export const STATS = { body: lang === 'en' ? 'Body' : 'Статура', dex: 'Спритність', int: 'Інтелект', wis: 'Мудрість' };
+export const STAT_SHORT = { body: lang === 'en' ? 'BOD' : 'СТА', dex: 'СПР', int: 'ІНТ', wis: 'МДР' };
 export const ITEM_CLS = { misc: '📦 Різне', food: '🍞 Їжа', potion: '🧪 Зілля', weapon: '⚔️ Зброя', armor: '🛡️ Броня', tool: '🔧 Знаряддя', magic: '✨ Магічне' };
 const inFight = (cat) => cat === 'mv' || cat === 'sp';
 
@@ -263,11 +266,11 @@ export const STATE_PRESETS = [
 ];
 
 /* ---------- 🎲 Кидки прийомів: «1к20+СТА», «2к6+СПР» — скорочення характеристик стають модифікаторами ---------- */
-const ROLL_KEYS = { 'СТА': 'body', 'ТЕЛ': 'body', 'СПР': 'dex', 'ЛОВ': 'dex', 'ІНТ': 'int', 'ИНТ': 'int', 'МДР': 'wis' };
+const ROLL_KEYS = { 'СТА': 'body', 'ТЕЛ': 'body', 'СПР': 'dex', 'ЛОВ': 'dex', 'ІНТ': 'int', 'ИНТ': 'int', 'МДР': 'wis', BOD: 'body', DEX: 'dex', INT: 'int', WIS: 'wis' };
 export function revRollFormula(t, f) {
   const md = revMods(t);
   return String(f || '')
-    .replace(/СТА|ТЕЛ|СПР|ЛОВ|ІНТ|ИНТ|МДР/g, (k) => String(md[ROLL_KEYS[k]] ?? 0))
+    .replace(/СТА|ТЕЛ|СПР|ЛОВ|ІНТ|ИНТ|МДР|\b(?:BOD|DEX|INT|WIS)\b/gi, (k) => String(md[ROLL_KEYS[k.toUpperCase()]] ?? 0))
     .replace(/\+\s*-/g, '-').replace(/-\s*-/g, '+').replace(/\+\s*\+/g, '+');
 }
 

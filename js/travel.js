@@ -1,4 +1,4 @@
-import { tr } from './i18n.js';
+import { tr, lang } from './i18n.js';
 // 🧭 Режим подорожі: день і час, голод і спрага героїв, запаси, мапа світу з мітками, зонами й маршрутом.
 // Дані — у state.travel (синхронізується з гравцями як частина сцени); змінює їх лише майстер.
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -79,8 +79,15 @@ const NA = ['Біло', 'Чорно', 'Зелено', 'Старо', 'Ново', 
 const NB = ['град', 'поле', 'брід', 'гора', 'став', 'гай', 'бір', 'діл', 'вежа', 'долина', 'пристань', 'ярок', 'мир', 'слав', 'город', 'гірськ', 'лука', 'хутір'];
 const NR = ['Руїни', 'Забута вежа', 'Мертвий храм', 'Стара фортеця', 'Курган', 'Зруйнований форт'];
 const NC = ['Печера', 'Лігво', 'Стара копальня', 'Безодня', 'Грот'];
+// Англійською назви складаються зі своїх коренів: Whiteford, Oakhaven
+const NA_EN = ['White', 'Black', 'Green', 'Old', 'New', 'Bright', 'Still', 'Wolf', 'Eagle', 'Grey', 'Linden', 'Oak', 'Gold', 'Wind', 'Honey', 'Stag', 'Falcon', 'Silver', 'Raven', 'Cherry', 'Stone', 'Moss', 'Thorn', 'Amber'];
+const NB_EN = ['burg', 'field', 'ford', 'hill', 'mere', 'grove', 'wood', 'dale', 'tower', 'vale', 'haven', 'gate', 'stead', 'ton', 'wick', 'cliff', 'meadow', 'bridge'];
 function placeName(R, kind) {
   const pick = (a) => a[Math.floor(R() * a.length)];
+  if (lang === 'en') {
+    const base = pick(NA_EN) + pick(NB_EN);
+    return kind === 'ruins' || kind === 'cave' ? `${tr(pick(kind === 'ruins' ? NR : NC))} of ${base}` : base;
+  }
   const base = pick(NA) + pick(NB);
   if (kind === 'ruins') return `${pick(NR)} ${base}`;
   if (kind === 'cave') return `${pick(NC)} ${base}`;
@@ -570,7 +577,7 @@ export function createTravel(api) {
     const km = [10, 25, 50, 100, 200, 500].find((k) => k * view.z > 70) || 500, L = km * view.z;
     ctx.fillStyle = 'rgba(30,20,12,.75)'; ctx.fillRect(12, ch - 70, L + 16, 26);
     ctx.fillStyle = '#e9d7a8'; ctx.fillRect(20, ch - 54, L, 4);
-    ctx.font = '12px Alegreya, serif'; ctx.textAlign = 'left'; ctx.fillText(`${km} км`, 20, ch - 58);
+    ctx.font = '12px Alegreya, serif'; ctx.textAlign = 'left'; ctx.fillText(tr(`${km} км`), 20, ch - 58);
     compass(cw - 54, ch - 120);
     placePins();
     if (anim) {
@@ -587,7 +594,7 @@ export function createTravel(api) {
       ctx.beginPath(); ctx.moveTo(0, -22); ctx.lineTo(5, 0); ctx.lineTo(-5, 0); ctx.closePath();
       ctx.fillStyle = i === 3 ? '#d9a441' : '#e9d7a8'; ctx.fill();
     }
-    ctx.fillStyle = '#d9a441'; ctx.font = 'bold 11px Cinzel, serif'; ctx.textAlign = 'center'; ctx.fillText('Пн', 0, -28);
+    ctx.fillStyle = '#d9a441'; ctx.font = 'bold 11px Cinzel, serif'; ctx.textAlign = 'center'; ctx.fillText(tr('Пн'), 0, -28);
     ctx.restore();
   }
   function partyPos() {

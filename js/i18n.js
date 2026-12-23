@@ -1,29 +1,14 @@
-// 🌐 Мова інтерфейсу: російська (основна для відвідувачів) або українська (обирається в перемикачі).
-// Тексти в коді лишаються українськими; для російської цей модуль на льоту підміняє
+// 🌐 Мова інтерфейсу: англійська, російська або українська (обирається в перемикачі).
+// Тексти в коді лишаються українськими; для інших мов цей модуль на льоту підміняє
 // знайомі фрагменти в тексті сторінки, підказках (title/placeholder) і діалогах.
-// Словник — js/lang-ru.js (вантажиться лише для російської).
+// Словники — js/lang-en.js і js/lang-ru.js (вантажиться лише потрібний).
 
 import './icons.js'; // іконки ставляться раніше за переклад
 
-const LANG_KEY = 'kuznya-svitiv.lang';
-export const LANGS = { ru: 'Русский', uk: 'Українська' };
-
-// Обрана в перемикачі мова зберігається; без вибору — російська
-function detect() {
-  try {
-    const v = localStorage.getItem(LANG_KEY);
-    if (v && LANGS[v]) return v;
-  } catch { /* нема сховища */ }
-  return 'ru';
-}
-export const lang = detect();
-
-export function setLang(l) {
-  try { localStorage.setItem(LANG_KEY, l); } catch { /* нема сховища */ }
-  location.reload();
-}
+import { lang, LANGS, setLang } from './langpick.js';
+export { lang, LANGS, setLang };
 // Якою мовою ШІ пише назви, описи кімнат тощо
-export const aiLangWord = () => (lang === 'ru' ? 'російською (русский язык)' : 'українською');
+export const aiLangWord = () => ({ ru: 'російською (русский язык)', en: 'англійською (English)' }[lang] || 'українською');
 
 let dict = null;
 let re = null;
@@ -32,9 +17,21 @@ const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // Переклад довільного рядка: кожен знайомий фрагмент замінюється, решта (імена, описи гравців) лишається
 export function tr(s) {
   if (!re || !s || typeof s !== 'string') return s;
+  if (dict.has(s)) return dict.get(s);
   // Окремі сполучники «і» / «й» між словами (у словник не потрапляють — надто короткі)
-  return s.replace(re, (m) => dict.get(m) ?? m).replace(/(\s)[ій](?=\s)/g, '$1и');
+  const out = s.replace(re, (m) => dict.get(m) ?? m);
+  if (lang === 'en') return out.replace(/(\s)(?:і|й|та)(?=\s)/g, '$1and').replace(/(\d|^|[\s(+])к(?=\d)/g, '$1d');
+  return out.replace(/(\s)[ій](?=\s)/g, '$1и');
 }
+
+// Імена латинкою (для англійської): українська національна транслітерація
+const LAT = { а: 'a', б: 'b', в: 'v', г: 'h', ґ: 'g', д: 'd', е: 'e', є: 'ie', ж: 'zh', з: 'z', и: 'y', і: 'i', ї: 'i', й: 'i', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'shch', ь: '', ю: 'iu', я: 'ia', '’': '', ы: 'y', э: 'e', ё: 'yo', ъ: '' };
+const LAT0 = { є: 'ye', ї: 'yi', й: 'y', ю: 'yu', я: 'ya' };
+export const latin = (s) => String(s).replace(/[\u0400-\u04ff’]/g, (c, i, all) => {
+  const l = c.toLowerCase();
+  const t = (!i || !/\p{L}/u.test(all[i - 1])) && LAT0[l] ? LAT0[l] : (LAT[l] ?? c);
+  return c === l ? t : t.charAt(0).toUpperCase() + t.slice(1);
+});
 
 const SKIP = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'CODE', 'PRE', 'NOSCRIPT']);
 const ATTRS = ['title', 'placeholder', 'aria-label'];
@@ -81,11 +78,11 @@ function trTree(root) {
   }
 }
 
-if (lang === 'ru') {
-  document.documentElement.lang = 'ru';
+if (lang !== 'uk') {
+  document.documentElement.lang = lang;
   try {
-    const { default: RU } = await import('./lang-ru.js');
-    dict = new Map(Object.entries(RU).filter(([k, v]) => k && v && k !== v));
+    const { default: D } = await (lang === 'en' ? import('./lang-en.js') : import('./lang-ru.js'));
+    dict = new Map(Object.entries(D).filter(([k, v]) => k && v && k !== v));
     // Емодзі в тексті стають окремими іконками (icons.js), тож фрази ріжемо по емодзі на шматки
     const EMO = /[\p{Extended_Pictographic}←-⇿⬀-⯿️‍]+/u;
     for (const [k, v] of [...dict]) {
@@ -127,7 +124,7 @@ for (const slot of [document.querySelector('.brand'), document.querySelector('#l
   const sel = document.createElement('select');
   sel.className = 'lang-select';
   sel.dataset.noTr = '';
-  sel.title = 'Мова / Язык';
+  sel.title = 'Language / Мова / Язык';
   sel.innerHTML = Object.entries(LANGS).map(([k, v]) => `<option value="${k}"${k === lang ? ' selected' : ''}>${v}</option>`).join('');
   sel.addEventListener('change', () => setLang(sel.value));
   slot.append(sel);

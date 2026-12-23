@@ -28,7 +28,7 @@ const STYLE_PAL = {
   elven: { void: '#14201a', floor: '#b8b29a', wall: '#8a9a7a', grass: '#5f9a4a', path: '#c9b98a', water: '#4fa0b8' },
 };
 export const STYLE_LIGHT = {
-  classic: { bg: 0x0f0d14, sky: 0xfff4e0, ground: 0x302840, hemi: 1.2, sun: 0xffffff, sunInt: 1.4 },
+  classic: { bg: 0x120f1c, sky: 0xf3ecff, ground: 0x4a3648, hemi: 1.1, sun: 0xffe6bd, sunInt: 1.75 },
   gothic: { bg: 0x08060c, sky: 0x8a86a8, ground: 0x1a1424, hemi: 0.8, sun: 0xb8b0d8, sunInt: 0.9 },
   cartoon: { bg: 0x1d2440, sky: 0xffffff, ground: 0x6a6a9a, hemi: 1.5, sun: 0xfff2d0, sunInt: 1.6 },
   infernal: { bg: 0x140504, sky: 0xff9a6a, ground: 0x401008, hemi: 0.9, sun: 0xff7a4a, sunInt: 1.2 },
@@ -134,6 +134,7 @@ export function renderMapCanvas(map, { skip3d = null, doors3d = false } = {}) {
   const at = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? T.VOID : cells[y * w + x]);
 
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) drawCell(ctx, at, x, y, px, pal, theme, r);
+  paintNature(ctx, map, px, pal);
 
   // Бруд: колії вздовж доріг, багнисті плями й витоптана трава біля доріг (окреме зерно — решта текстури та сама)
   if (map.style !== 'frozen' && map.style !== 'desert') {
@@ -217,6 +218,92 @@ export function renderMapCanvas(map, { skip3d = null, doors3d = false } = {}) {
     else drawProp(ctx, p, px, r, pal);
   }
   return { canvas: cv, px };
+}
+
+// Природні переходи поверх клітинок: плавні береги з піском і глибиною, м'які краї доріг, плями на траві й підлозі.
+// Правила гри не змінюються: клітинки ті самі, округлюється лише малюнок.
+function paintNature(ctx, map, px, pal) {
+  const { width: w, height: h, cells, theme } = map;
+  const R = Math.max(4, Math.min(px, 20, Math.floor(Math.sqrt(6e5 / (w * h))))), W = w * R, H = h * R;
+  const rgb = (hex) => hexToRgb(hex), mix = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+  const G = rgb(pal.grass), P = rgb(pal.path), A = rgb(pal.water), hot = pal.style === 'infernal';
+  const deepC = mix(A, hot ? [90, 14, 4] : [8, 22, 52], 0.45), shoreC = mix(A, hot ? [255, 190, 60] : [150, 215, 205], 0.42);
+  const bank = mix(P, hot ? [30, 10, 6] : [226, 204, 150], 0.35), foam = hot ? [255, 226, 120] : [235, 248, 246];
+  // Будівлі й мости «тягнуть» воду та дорогу до себе — біля них край лишається рівним
+  const cave = theme === 'cave', soil = (t) => cave && t === T.FLOOR; // у печері берег м'який і до кам'яної підлоги
+  const nat = (t) => t === T.GRASS || t === T.PATH || t === T.WATER || soil(t);
+  if (cave) { const F = rgb(pal.floor); for (let k = 0; k < 3; k++) G[k] = F[k]; }
+  const mw = new Float32Array(w * h), mp = new Float32Array(w * h), dp = new Float32Array(w * h).fill(9);
+  let anyW = false;
+  for (let i = 0; i < w * h; i++) {
+    const t = cells[i];
+    mw[i] = t === T.WATER || !nat(t) ? 1 : 0;
+    mp[i] = t === T.GRASS || (cave && t !== T.PATH) ? 0 : 1;
+    if (t === T.WATER) anyW = true;
+    if (t === T.GRASS || t === T.PATH || soil(t)) dp[i] = 0;
+  }
+  // Відстань до берега (двома проходами) — вода темнішає вглиб
+  if (anyW) for (const dir of [1, -1]) for (let n = 0; n < w * h; n++) {
+    const i = dir > 0 ? n : w * h - 1 - n, x = i % w, y = (i / w) | 0;
+    if (x - dir >= 0 && x - dir < w) dp[i] = Math.min(dp[i], dp[i - dir] + 1);
+    if (y - dir >= 0 && y - dir < h) dp[i] = Math.min(dp[i], dp[i - dir * w] + 1);
+  }
+  let seed = 0;
+  for (const ch of String(map.seed)) seed = (seed * 31 + ch.charCodeAt(0)) | 0;
+  const N = 64, grid = new Float32Array(N * N), rn = makeRng(`nature|${seed}`);
+  for (let i = 0; i < N * N; i++) grid[i] = rn.next();
+  const noise = (x, y) => {
+    const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+    const g = (a, b) => grid[(b & 63) * N + (a & 63)];
+    return (g(xi, yi) * (1 - u) + g(xi + 1, yi) * u) * (1 - v) + (g(xi, yi + 1) * (1 - u) + g(xi + 1, yi + 1) * u) * v;
+  };
+  const c = makeCanvas(W, H), cx = c.getContext('2d'), img = cx.createImageData(W, H), d = img.data;
+  for (let y = 0; y < H; y++) {
+    const gy = (y + 0.5) / R - 0.5, y0 = Math.max(0, Math.floor(gy)), y1 = Math.min(h - 1, Math.floor(gy) + 1), fy = Math.max(0, gy - Math.floor(gy)), cy = (y / R) | 0;
+    for (let x = 0; x < W; x++) {
+      const t = cells[cy * w + ((x / R) | 0)];
+      if (t === T.VOID || t === T.WALL) continue;
+      const X = (x + 0.5) / R, Y = (y + 0.5) / R, o = (y * W + x) * 4;
+      const big = noise(X * 0.28 + 9, Y * 0.28), mid = noise(X * 0.9, Y * 0.9 + 5), fine = noise(X * 3.1, Y * 3.1);
+      let col, a;
+      if (!nat(t)) { // підлога: теплі й холодні плями замість рівного тону
+        const k = big * 0.65 + mid * 0.35 - 0.5;
+        col = k > 0 ? (theme === 'tavern' ? [255, 176, 90] : [255, 214, 160]) : [14, 12, 34];
+        a = Math.min(0.24, Math.abs(k) * (k > 0 ? 0.4 : 0.75));
+      } else {
+        const gx = X - 0.5, xf = Math.floor(gx), x0 = Math.max(0, xf), x1 = Math.min(w - 1, xf + 1), fx = gx - xf;
+        const lerp = (m) => (m[y0 * w + x0] * (1 - fx) + m[y0 * w + x1] * fx) * (1 - fy) + (m[y1 * w + x0] * (1 - fx) + m[y1 * w + x1] * fx) * fy;
+        const wob = (mid - 0.5) * 0.22 + (fine - 0.5) * 0.1;
+        const vw = anyW ? lerp(mw) + wob : 0, vp = lerp(mp) + wob;
+        if (vw > 0.5) {
+          const deep = Math.min(1, Math.max(0, (lerp(dp) - 0.45) / 1.9));
+          col = mix(shoreC, deepC, Math.min(1, deep * 0.85 + (big - 0.5) * 0.35 + 0.1));
+          if (vw < 0.55 && fine > 0.32) col = mix(col, foam, 0.55);
+          a = 0.93;
+        } else if (vw > 0.3) {
+          const k = (vw - 0.3) / 0.2;
+          col = mix(bank, [40, 28, 18], k > 0.75 ? 0.3 : 0.05); // мокрий пісок біля самої води темніший
+          a = t === T.WATER ? 1 : Math.min(1, k * 1.8);
+        } else if (vp > 0.5) {
+          col = mix(P, [54, 36, 20], vp < 0.6 ? 0.3 : (1 - big) * 0.35);
+          a = t === T.PATH ? (vp < 0.6 ? 0.45 : 0.28) : 1;
+        } else { // трава: від вологої темної до сонячної жовтуватої
+          const k = big * 0.6 + mid * 0.4;
+          const lit = mix(G, cave ? [230, 190, 140] : [206, 196, 88], cave ? 0.2 : 0.42), wet = mix(G, cave ? [16, 14, 34] : [10, 52, 50], 0.55);
+          col = k > 0.5 ? mix(G, lit, Math.min(1, (k - 0.5) * 3.2)) : mix(G, wet, Math.min(1, (0.5 - k) * 3.2));
+          if (vp > 0.4) col = mix(col, [30, 40, 16], 0.25);
+          a = t === T.GRASS ? 0.62 : soil(t) ? 0.45 : 1;
+        }
+      }
+      d[o] = col[0]; d[o + 1] = col[1]; d[o + 2] = col[2]; d[o + 3] = a * 255;
+    }
+  }
+  cx.putImageData(img, 0, 0);
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(c, 0, 0, w * px, h * px);
+  ctx.restore();
 }
 
 function drawCell(ctx, at, x, y, s, pal, theme, r) {

@@ -6,7 +6,7 @@ import {
 import { revFromSheet } from './reverse.js';
 import { openRevBuilder, revSheetToToken, revSummaryLine, revSheetHtml, revBuilderPortrait } from './revbuild.js';
 import { GEAR, GEAR_CATS, RARITY } from './gear.js';
-import { tr } from './i18n.js';
+import { tr, lang } from './i18n.js';
 import { SPELL, SCHOOLS, DMG_TYPES, spellsForClass } from './spells.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -704,7 +704,7 @@ function renderStep() {
       const sp = all[ci];
       const key = (k) => (sp.mi < 0 ? k : `multi.${sp.mi}.${k}`);
       const q = (ui.spellQ || '').toLowerCase();
-      const list = spellsForClass(sp.id).filter((x) => x.level <= sp.maxLevel && (!q || x.name.toLowerCase().includes(q)));
+      const list = spellsForClass(sp.id).filter((x) => x.level <= sp.maxLevel && (!q || x.name.toLowerCase().includes(q) || tr(x.name).toLowerCase().includes(q)));
       const byLv = {};
       for (const x of list) (byLv[x.level] ||= []).push(x);
       const row = (x) => {
@@ -844,8 +844,9 @@ function setPath(obj, path, val) {
 
 // ─── Форматування нотаток: прості позначки в тексті (як у месенджерах), на аркуші — гарний вигляд ───
 // **жирний**, _курсив_, ~~закреслений~~, «## » заголовок, «• » або «- » список, «1. » нумерований, «> » цитата, «---» лінія
+const en = lang === 'en';
 const FMT = [
-  ['bold', '<b>Ж</b>', 'Жирний (**текст**)'], ['italic', '<i>К</i>', 'Курсив (_текст_)'], ['strike', '<s>З</s>', 'Закреслений (~~текст~~)'],
+  ['bold', `<b>${en ? 'B' : 'Ж'}</b>`, 'Жирний (**текст**)'], ['italic', `<i>${en ? 'I' : 'К'}</i>`, 'Курсив (_текст_)'], ['strike', `<s>${en ? 'S' : 'З'}</s>`, 'Закреслений (~~текст~~)'],
   ['h', 'H', 'Заголовок (## на початку рядка)'], ['bullet', '•', 'Список з крапками'], ['num', '1.', 'Нумерований список'],
   ['quote', '❝', 'Цитата (> на початку рядка)'], ['hr', '―', 'Розділова лінія'],
 ];

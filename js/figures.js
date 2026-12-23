@@ -302,7 +302,8 @@ export function makeWoodenFigure(canvas, hgt, s = 1, ghost = false, pixel = fals
   tex.colorSpace = THREE.SRGBColorSpace;
   if (pixel) { tex.magFilter = THREE.NearestFilter; }
   tex.anisotropy = 8;
-  const face = new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, side: THREE.FrontSide, transparent: ghost, opacity: ghost ? 0.45 : 1 });
+  // Легке власне світіння малюнка: темні герої й монстри не зливаються в чорний силует
+  const face = new THREE.MeshLambertMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.55, alphaTest: 0.5, side: THREE.FrontSide, transparent: ghost, opacity: ghost ? 0.45 : 1 });
   const back = face.clone();
   back.side = THREE.BackSide; // ззаду той самий силует, малюнок — дзеркально (як крізь дощечку), тож торець не вилазить
   const edgeMat = new THREE.MeshLambertMaterial({ map: edgeTexture(canvas), alphaTest: 0.5, side: THREE.DoubleSide, transparent: ghost, opacity: ghost ? 0.45 : 1 });
